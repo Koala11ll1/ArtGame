@@ -131,7 +131,7 @@ public struct Pose
 public enum Outfit { Gunner, Sentry, Builder }
 
 /// <summary>
-/// A low-poly person made of jointed parts: soldiers of the gun crew, sentries and builders.
+/// A person: soldiers of the gun crew, sentries and builders. Uses the rigged Blender figure (SoldierRig.cs) when present, else jointed parts.
 /// Feet at the origin, faces −Z. Part meshes are shared between figures of the same outfit and team.
 /// </summary>
 public partial class Soldier : Node3D
@@ -162,6 +162,11 @@ public partial class Soldier : Node3D
     {
         var look = FigureLook.For(outfit, breathSeed);
         var s = new Soldier { Name = outfit.ToString(), Outfit = outfit, _breath = breathSeed, Look = look };
+        if (s.BuildRig(team, outfit, look))
+        {
+            s.Apply(s._current);
+            return s;
+        }
         MeshInstance3D M(string key) => new() { Mesh = Part(outfit, team, look, key) };
 
         s._hips = new Node3D { Name = "Hips", Position = new Vector3(0, Pose.Stand.HipsY, 0) };
@@ -256,6 +261,11 @@ public partial class Soldier : Node3D
     private void Apply(in Pose p)
     {
         float breathe = Mathf.Sin(_breath * 1.7f) * 1.2f;
+        if (_skel != null)
+        {
+            ApplyRig(p, breathe);
+            return;
+        }
         _hips.Position = new Vector3(0, p.HipsY, 0);
         _torso.RotationDegrees = new Vector3(p.Torso + breathe, 0, 0);
         _head.RotationDegrees = new Vector3(p.Head - breathe, 0, 0);

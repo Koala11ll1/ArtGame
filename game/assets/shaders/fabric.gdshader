@@ -13,11 +13,13 @@ uniform float scale = 9.0;
 uniform float rough = 0.92;
 // Moon-coloured edge light so figures read against the dark yard.
 uniform float rim = 0.45;
+// Skinned figures: the rest position is baked into UV (x, 1 - y) and UV2.x (z), so patterns don't swim when bones move.
+uniform bool use_uv_pos = false;
 
 varying vec3 lpos;
 
 void vertex() {
-	lpos = VERTEX;
+	lpos = use_uv_pos ? vec3(UV.x, 1.0 - UV.y, UV2.x) : VERTEX;
 }
 
 void fragment() {

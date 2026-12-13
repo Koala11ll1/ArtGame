@@ -355,7 +355,7 @@ def build_head():
         q = Vector((x * 0.092, y * 0.118, z * 0.104))
         if y < 0:  # jaw narrows and comes forward
             t = -y
-            q.x *= 1 - 0.2 * t * t
+            q.x *= 1 - 0.14 * t * t
             q.z = q.z * (1 - 0.25 * t * t) - 0.012 * t
         if z < -0.3 and -0.1 < y < 0.45:  # flatter face plane
             q.z *= 0.93
@@ -386,8 +386,8 @@ def build_head():
         parts.append(box("sideburn", "hair", (s * 0.089, hy + 0.165, -0.02), (0.012, 0.04, 0.03), 0.004))
     parts.append(ellipsoid("lip_top", "lips", (0, hy + 0.097, -0.097), (0.017, 0.0035, 0.006), 12, 6))
     parts.append(ellipsoid("lip_bottom", "lips", (0, hy + 0.0895, -0.095), (0.015, 0.0045, 0.0065), 12, 6))
-    parts.append(ellipsoid("chin", "face", (0, hy + 0.07, -0.062), (0.034, 0.026, 0.024), 12, 8))
-    head = join(parts, "head")
+    parts.append(ellipsoid("chin", "face", (0, hy + 0.072, -0.066), (0.042, 0.024, 0.026), 12, 8))
+    head = join(parts, "head_mesh")
     return rigid(head, "head")
 
 
@@ -533,7 +533,7 @@ def build_soldier_kit():
               box("radio", "gear2", (-0.205, 1.28, -0.02), (0.05, 0.14, 0.07), 0.008),
               tube("antenna", "metal_dark", (-0.205, 1.35, -0.02), (-0.215, 1.72, 0.02), 0.005, 0.003, 6),
               tube("ptt", "dark", (-0.2, 1.32, -0.05), (-0.09, 1.46, -0.12), 0.006, 0.006, 6)]
-    out.append(auto(join(parts, "kit_carrier")))
+    out.append(rigid(join(parts, "kit_carrier"), "torso"))
 
     # Belt with pouches and a canteen
     parts = [ring("belt", "gear", 1.0, 0.162, 0.115, 0.06, 0.012),
@@ -543,7 +543,7 @@ def build_soldier_kit():
              box("ifak", "tourniquet", (-0.175, 0.96, 0.0), (0.03, 0.09, 0.035), 0.005)]
     for s in (-1, 1):
         parts.append(box("pistol_mag", "gear2", (s * 0.13, 0.96, -0.11), (0.06, 0.1, 0.045), 0.01))
-    out.append(auto(join(parts, "kit_belt")))
+    out.append(rigid(join(parts, "kit_belt"), "hips"))
 
     # Knee and elbow pads (rigid to shins / forearms)
     for s, n in ((-1, "l"), (1, "r")):
@@ -551,7 +551,6 @@ def build_soldier_kit():
                                ring("knee_strap", "gear", 0.47, 0.066, 0.068, 0.014, 0.004)], f"kit_knee_{n}"), f"shin_{n}"))
         out.append(rigid(ellipsoid(f"kit_elbow_{n}", "gear2", (s * 0.235, 1.15, 0.042), (0.045, 0.055, 0.025), 12, 8), f"forearm_{n}"))
         out.append(rigid(box(f"kit_thigh_{n}", "gear2", (s * 0.175, 0.72, -0.005), (0.04, 0.13, 0.12), 0.012), f"thigh_{n}"))
-        out.append(rigid(box(f"kit_patch_{n}", "cloth", (s * 0.302, 1.37, 0), (0.008, 0.05, 0.07)), f"upper_arm_{n}"))
     out.append(rigid(ring("kit_armband", "cloth", 1.29, 0.065, 0.063, 0.05, 0.004), "upper_arm_l"))
     # The ring above is centred on x=0; move it onto the left arm
     arm = COL.objects["kit_armband"]
@@ -559,11 +558,11 @@ def build_soldier_kit():
         v.co.x -= 0.235
 
     # Shemagh round the neck with the knot in front
-    parts = [ring("wrap", "shemagh", 1.555, 0.098, 0.088, 0.05, 0.018),
-             ring("wrap2", "shemagh", 1.59, 0.088, 0.08, 0.03, 0.014, dz=-0.004),
-             ellipsoid("knot", "shemagh", (0.02, 1.5, -0.1), (0.05, 0.04, 0.03), 12, 8),
-             box("tail", "shemagh", (0.02, 1.43, -0.11), (0.07, 0.12, 0.02), 0.008)]
-    out.append(auto(join(parts, "acc_scarf")))
+    parts = [ring("wrap", "shemagh", 1.525, 0.112, 0.1, 0.045, 0.02),
+             ring("wrap2", "shemagh", 1.56, 0.096, 0.088, 0.025, 0.014, dz=-0.006),
+             ellipsoid("knot", "shemagh", (0.025, 1.5, -0.105), (0.04, 0.032, 0.025), 12, 8),
+             box("tail", "shemagh", (0.03, 1.44, -0.112), (0.05, 0.09, 0.016), 0.008)]
+    out.append(rigid(join(parts, "acc_scarf"), "torso"))
 
     # Rolled sleeve cuffs (shown with bare forearms)
     for s, n in ((-1, "l"), (1, "r")):
@@ -587,7 +586,7 @@ def build_builder_kit():
               box("badge", "cloth", (-0.09, 1.39, -0.148), (0.07, 0.04, 0.004)),
               box("chest_pocket", "dark", (0.09, 1.37, -0.146), (0.07, 0.07, 0.008)),
               tube("pencil", "metal", (0.11, 1.39, -0.152), (0.11, 1.45, -0.152), 0.006, 0.006, 6)]
-    out.append(auto(join(parts, "kit_vest")))
+    out.append(rigid(join(parts, "kit_vest"), "torso"))
 
     # Tool belt: leather, pouches with nails, tape measure, hammer loop
     parts = [ring("belt", "leather", 1.0, 0.163, 0.116, 0.07, 0.012)]
@@ -598,7 +597,7 @@ def build_builder_kit():
                               (s * (0.165 + 0.01 * (k % 2)), 1.05, -0.073 + k * 0.018), 0.003, 0.003, 4))
     parts += [tube("tape", "hardhat", (0.12, 0.96, 0.1), (0.12, 1.02, 0.1), 0.035, 0.035, 14),
               tube("loop", "metal_dark", (-0.15, 0.98, 0.09), (-0.15, 1.0, 0.09), 0.03, 0.03, 12)]
-    out.append(auto(join(parts, "kit_toolbelt")))
+    out.append(rigid(join(parts, "kit_toolbelt"), "hips"))
     for s, n in ((-1, "l"), (1, "r")):
         out.append(rigid(ellipsoid(f"kit_bknee_{n}", "leather", (s * 0.095, 0.5, -0.06), (0.058, 0.07, 0.03), 14, 10), f"shin_{n}"))
         out.append(rigid(ring(f"kit_glovecuff_{n}", "hivis", 0.915, 0.05, 0.046, 0.025, 0.004), f"forearm_{n}"))
