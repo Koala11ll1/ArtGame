@@ -20,6 +20,18 @@ godot --path game                                       # main menu: new game vs
 godot --path game -- --seed 7 --bots 7 --name Vlad --lang en   # straight into a match
 ```
 
+Multiplayer: main menu → Multiplayer → host a server (you play on it too) or join by `ip:port`; servers on the same
+network or VPN show up by themselves. How to play with friends over the internet: `docs/PLAY_ONLINE.md`.
+
+```bash
+godot --headless --path game -- --server --port 7777 --fill 6   # dedicated server, starts when everyone is ready
+godot --path game -- --connect 127.0.0.1:7777 --name Olena       # join a server at once
+godot --path game -- --host --port 7777 --fill 6                 # host a server at once
+godot --headless --path game --export-release "Windows Desktop" ../build/windows/NightArtillery.exe
+```
+
+The Windows zip is built by the "Windows build" workflow (run it by hand in Actions, or push a `v*` tag).
+
 Settings (language, window, forest density, volumetric fog, mouse sensitivity, volumes) and the last new-game choices
 are saved to `user://settings.cfg`. Any of `--seed`, `--bots`, `--name`, `--play`, `--screenshots`, `--preview`
 skips the menu and starts a match; Esc in a match opens the pause menu.
@@ -29,7 +41,9 @@ Client options (after `--`): `--seed N`, `--bots N` (1–9), `--name X`, `--play
 `--screenshots DIR` (scripted camera tour that saves PNGs and quits, use with `--fixed-fps 30`),
 `--preview DIR` (dev: renders figures, gun crews, builders at work and fortification levels to PNGs and quits; use with `--fixed-fps 10`),
 `--ui-shots DIR` (dev: renders the menu, its forms, the pause menu and the end screen to PNGs and quits),
-`--export-sounds DIR` (dev: writes every synthesized sound to a WAV file and quits).
+`--export-sounds DIR` (dev: writes every synthesized sound to a WAV file and quits),
+`--server`, `--host`, `--connect ip:port`, `--port N`, `--fill N` (multiplayer, see above),
+`--ready` (dev: mark ready in the lobby by itself; a `--host` then starts once a second player is ready).
 
 All sounds are synthesized at startup (`game/scripts/Client/Audio`), there are no audio files.
 Far guns and explosions are heard late (speed of sound, 343 m/s); unrevealed enemy guns are heard from the centre of their map circle.

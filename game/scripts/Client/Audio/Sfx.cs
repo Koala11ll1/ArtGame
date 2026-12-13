@@ -92,7 +92,7 @@ public static class Sfx
         else
         {
             var timer = parent.GetTree().CreateTimer(delay, processAlways: false);
-            timer.Timeout += () => { if (GodotObject.IsInstanceValid(p)) p.Play(); };
+            timer.Timeout += () => { if (GodotObject.IsInstanceValid(p) && p.IsInsideTree()) p.Play(); };
         }
         return p;
     }

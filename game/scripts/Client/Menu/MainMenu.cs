@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using Artillery.Core;
 using Godot;
@@ -11,10 +12,12 @@ public partial class MainMenu : Node
     private App _app = null!;
     private Control _root = null!;
     private Control? _side;
-    private enum Side { None, NewGame, Settings }
+    private enum Side { None, NewGame, Multiplayer, Settings }
+    private string? _notice;
     private Side _open = Side.None;
 
-    public static MainMenu Create(App app) => new() { Name = "MainMenu", _app = app };
+    /// <param name="notice">Shown under the title, e.g. why the connection ended.</param>
+    public static MainMenu Create(App app, string? notice = null) => new() { Name = "MainMenu", _app = app, _notice = notice };
 
     public override void _Ready()
     {
@@ -49,12 +52,17 @@ public partial class MainMenu : Node
         _root.AddChild(col);
         col.AddChild(UiStyle.Label(T("menu.title"), 68, UiStyle.Accent));
         col.AddChild(UiStyle.Label(T("menu.subtitle"), 22, UiStyle.Dim));
+        if (_notice != null)
+        {
+            var note = UiStyle.Label(_notice, 20, UiStyle.Danger);
+            note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            note.CustomMinimumSize = new Vector2(440, 0);
+            col.AddChild(note);
+        }
         col.AddChild(new Control { CustomMinimumSize = new Vector2(0, 50) });
 
         Button first = MenuButton(col, "menu.new_game", () => Toggle(Side.NewGame));
-        var mp = MenuButton(col, "menu.multiplayer", () => { });
-        mp.Disabled = true;
-        mp.Text = $"{T("menu.multiplayer")}  ·  {T("menu.soon")}";
+        MenuButton(col, "menu.multiplayer", () => Toggle(Side.Multiplayer));
         MenuButton(col, "menu.settings", () => Toggle(Side.Settings));
         MenuButton(col, "menu.quit", _app.Quit);
 
@@ -81,9 +89,9 @@ public partial class MainMenu : Node
     }
 
     /// <summary>Dev (menu screenshots): open the "new game" or the settings form.</summary>
-    public void OpenForm(bool settings)
+    public void OpenForm(bool settings, bool multiplayer = false)
     {
-        var side = settings ? Side.Settings : Side.NewGame;
+        var side = multiplayer ? Side.Multiplayer : settings ? Side.Settings : Side.NewGame;
         if (_open != side) Toggle(side);
     }
 
@@ -93,8 +101,13 @@ public partial class MainMenu : Node
         _side = null;
         if (_open == side) { _open = Side.None; return; }
         _open = side;
-        Control panel = side == Side.NewGame ? NewGamePanel() : SettingsForm();
-        panel.Position = new Vector2(600, 330);
+        Control panel = side switch
+        {
+            Side.NewGame => NewGamePanel(),
+            Side.Multiplayer => MultiplayerPanel(),
+            _ => SettingsForm(),
+        };
+        panel.Position = side == Side.Multiplayer ? new Vector2(780, 110) : new Vector2(600, 330);
         _root.AddChild(panel);
         _side = panel;
     }
@@ -173,6 +186,122 @@ public partial class MainMenu : Node
         go.SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd;
         col.AddChild(go);
         go.CallDeferred(Control.MethodName.GrabFocus);
+        return panel;
+    }
+
+    private Control MultiplayerPanel()
+    {
+        var s = _app.Settings;
+        var panel = new PanelContainer { CustomMinimumSize = new Vector2(640, 0) };
+        panel.AddThemeStyleboxOverride("panel", UiStyle.Box(new Color(0.03f, 0.04f, 0.06f, 0.9f), 1, 6, 26));
+        var col = new VBoxContainer();
+        col.AddThemeConstantOverride("separation", 12);
+        panel.AddChild(col);
+
+        var top = new GridContainer { Columns = 2 };
+        top.AddThemeConstantOverride("h_separation", 24);
+        col.AddChild(top);
+        var name = new LineEdit { Text = s.Name, MaxLength = NetCodec.MaxNameLength, CustomMinimumSize = new Vector2(260, 0) };
+        Row(top, "menu.name", name);
+        var error = UiStyle.Label("", 17, UiStyle.Danger);
+        error.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        error.Visible = false;
+
+        string Name()
+        {
+            s.Name = NetCodec.Name(string.IsNullOrWhiteSpace(name.Text) ? "Vlad" : name.Text);
+            return s.Name;
+        }
+        void Error(string text)
+        {
+            error.Text = text;
+            error.Visible = true;
+        }
+
+        // Host
+        col.AddChild(new HSeparator());
+        col.AddChild(UiStyle.Label(T("mp.host_title"), 24, UiStyle.Accent));
+        var hostGrid = new GridContainer { Columns = 2 };
+        hostGrid.AddThemeConstantOverride("h_separation", 24);
+        hostGrid.AddThemeConstantOverride("v_separation", 10);
+        col.AddChild(hostGrid);
+        var port = new SpinBox { MinValue = 1024, MaxValue = 65535, Value = s.Port, CustomMinimumSize = new Vector2(160, 0) };
+        Row(hostGrid, "mp.port", port);
+        var fill = new HBoxContainer();
+        var fillSlider = new HSlider
+        {
+            MinValue = 2, MaxValue = Balance.SpotCount, Step = 1, Value = s.FillTo, TickCount = Balance.SpotCount - 1,
+            TicksOnBorders = true, CustomMinimumSize = new Vector2(220, 28), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+        };
+        var fillLabel = UiStyle.Label(s.FillTo.ToString(), 22, UiStyle.Accent);
+        fillLabel.CustomMinimumSize = new Vector2(40, 0);
+        fillSlider.ValueChanged += v => fillLabel.Text = ((int)v).ToString();
+        fill.AddChild(fillSlider);
+        fill.AddChild(fillLabel);
+        Row(hostGrid, "mp.fill", fill);
+        var create = UiStyle.Button(T("mp.create"), () =>
+        {
+            s.Port = (int)port.Value;
+            s.FillTo = (int)fillSlider.Value;
+            string n = Name();
+            s.Save();
+            if (_app.HostGame(n, s.Port, s.FillTo) != Godot.Error.Ok) Error(T("mp.port_busy", s.Port));
+        }, 240);
+        create.SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd;
+        col.AddChild(create);
+
+        // Join
+        col.AddChild(new HSeparator());
+        col.AddChild(UiStyle.Label(T("mp.join_title"), 24, UiStyle.Accent));
+        var joinRow = new HBoxContainer();
+        joinRow.AddThemeConstantOverride("separation", 16);
+        col.AddChild(joinRow);
+        var address = new LineEdit
+        {
+            Text = s.LastAddress, PlaceholderText = T("mp.address_hint"), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+        };
+        joinRow.AddChild(address);
+        void Join(string text)
+        {
+            if (LanDiscovery.ParseAddress(text) is not { } a) { Error(T("mp.bad_address")); return; }
+            s.LastAddress = text.Trim();
+            string n = Name();
+            s.Save();
+            _app.JoinGame(a.Host, a.Port, n);
+        }
+        address.TextSubmitted += Join;
+        joinRow.AddChild(UiStyle.Button(T("mp.connect"), () => Join(address.Text), 220));
+        col.AddChild(error);
+
+        col.AddChild(UiStyle.Label(T("mp.lan"), 17, UiStyle.Dim));
+        var lan = new VBoxContainer();
+        lan.AddThemeConstantOverride("separation", 6);
+        col.AddChild(lan);
+        var browser = new Net.LanBrowser { Name = "LanBrowser" };
+        panel.AddChild(browser);
+        string shown = "-";
+        var timer = new Timer { WaitTime = 0.5, Autostart = true };
+        panel.AddChild(timer);
+        timer.Timeout += () =>
+        {
+            var found = browser.Servers.OrderBy(f => f.Address).ToList();
+            string key = string.Join("|", found.Select(f => $"{f.Address}{f.Server.Players}{f.Server.InMatch}"));
+            if (key == shown) return;
+            shown = key;
+            foreach (var c in lan.GetChildren()) c.QueueFree();
+            if (found.Count == 0) lan.AddChild(UiStyle.Label(T("mp.lan_none"), 17, UiStyle.Dim));
+            foreach (var f in found)
+            {
+                string text = T("mp.lan_entry", f.Server.Name, f.Server.Players) + (f.Server.InMatch ? $"  ·  {T("mp.lan_busy")}" : "")
+                              + $"  ·  {f.Address}";
+                var b = UiStyle.Button(text, () => Join(f.Address));
+                b.Alignment = HorizontalAlignment.Left;
+                b.Disabled = f.Server.InMatch;
+                lan.AddChild(b);
+            }
+        };
+        timer.EmitSignal(Timer.SignalName.Timeout);
         return panel;
     }
 

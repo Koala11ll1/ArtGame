@@ -1,21 +1,26 @@
 using System;
+using System.Linq;
 using Godot;
 using static NightArtillery.Client.Localization;
 
 namespace NightArtillery.Client;
 
-/// <summary>Esc menu during a match. Pauses the whole tree (the match is local, against bots); this node keeps running.</summary>
+/// <summary>
+/// Esc menu during a match. Offline it pauses the whole tree (this node keeps running);
+/// online the battle goes on, so nothing is paused.
+/// </summary>
 public partial class PauseMenu : Control
 {
     private App _app = null!;
+    private bool _online;
     private VBoxContainer _buttons = null!;
     private SettingsPanel? _settings;
     /// <summary>Raised after a settings change, so the match can pick up e.g. mouse sensitivity.</summary>
     public event Action<bool>? SettingsChanged;
 
-    public static PauseMenu Create(App app)
+    public static PauseMenu Create(App app, bool online = false)
     {
-        var m = new PauseMenu { _app = app, Name = "PauseMenu", Visible = false, ProcessMode = ProcessModeEnum.Always };
+        var m = new PauseMenu { _app = app, _online = online, Name = "PauseMenu", Visible = false, ProcessMode = ProcessModeEnum.Always };
         m.SetAnchorsPreset(LayoutPreset.FullRect);
         return m;
     }
@@ -34,13 +39,19 @@ public partial class PauseMenu : Control
         _buttons = new VBoxContainer();
         _buttons.AddThemeConstantOverride("separation", 14);
         center.AddChild(_buttons);
-        var title = UiStyle.Label(T("pause.title"), 52, UiStyle.Accent);
+        var title = UiStyle.Label(T(_online ? "menu.multiplayer" : "pause.title").ToUpperInvariant(), 52, UiStyle.Accent);
         title.HorizontalAlignment = HorizontalAlignment.Center;
         _buttons.AddChild(title);
+        if (_online)
+        {
+            var note = UiStyle.Label(T("pause.online"), 18, UiStyle.Dim);
+            note.HorizontalAlignment = HorizontalAlignment.Center;
+            _buttons.AddChild(note);
+        }
         _buttons.AddChild(new Control { CustomMinimumSize = new Vector2(0, 20) });
         Add("pause.resume", Close);
         Add("menu.settings", OpenSettings);
-        Add("pause.to_menu", _app.ShowMenu);
+        Add(_online ? "pause.leave" : "pause.to_menu", () => _app.ShowMenu());
         Add("pause.quit", _app.Quit);
     }
 
@@ -54,8 +65,8 @@ public partial class PauseMenu : Control
     public void Open()
     {
         Visible = true;
-        GetTree().Paused = true;
-        (_buttons.GetChild(2) as Control)?.GrabFocus();
+        if (!_online) GetTree().Paused = true;
+        (_buttons.GetChildren().OfType<Button>().FirstOrDefault())?.GrabFocus();
     }
 
     public void Close()

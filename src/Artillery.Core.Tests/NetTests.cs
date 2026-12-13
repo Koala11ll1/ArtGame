@@ -158,9 +158,15 @@ public class NetTests
         a.SetReady(true);
         net.Tick();
         Assert.Equal(ServerSession.Phase.Lobby, net.Server.Current);
+        // A third player still connecting holds the start
+        net.Server.Connect(12);
         b.SetReady(true);
-        net.Tick();
-        net.Tick();
+        for (int i = 0; i < 60 * 5; i++) net.Tick();
+        Assert.Equal(ServerSession.Phase.Lobby, net.Server.Current);
+        net.Server.Disconnect(12);
+        for (int i = 0; i < 60 * ServerSession.AutoStartDelay - 10; i++) net.Tick();
+        Assert.Equal(ServerSession.Phase.Lobby, net.Server.Current);
+        for (int i = 0; i < 20; i++) net.Tick();
         Assert.Equal(ClientSession.State.Match, b.Current);
     }
 
@@ -291,5 +297,45 @@ public class NetTests
         for (int i = 0; i < 60 * 60; i++) r.Tick();
         Assert.True(r.Player(0).Alive); // nobody shoots on a replica, not even bots
         Assert.Empty(r.Events);
+    }
+}
+
+public class LanDiscoveryTests
+{
+    [Fact]
+    public void AnswerRoundTrip()
+    {
+        var s = new LanServer("Влад | сервер", 3, 7777, true);
+        Assert.Equal(s with { Name = "Влад | сервер" }, LanDiscovery.Parse(LanDiscovery.Answer(s)));
+        Assert.True(LanDiscovery.IsProbe(LanDiscovery.Probe()));
+        Assert.Null(LanDiscovery.Parse(new byte[] { 1, 2, 3 }));
+        Assert.Null(LanDiscovery.Parse(System.Text.Encoding.UTF8.GetBytes("NIGHTART!0|7777|1|0|x")));
+    }
+
+    [Theory]
+    [InlineData("93.1.2.3", "93.1.2.3", 7777)]
+    [InlineData(" 93.1.2.3:7000 ", "93.1.2.3", 7000)]
+    [InlineData("myhost.net:7001", "myhost.net", 7001)]
+    public void Addresses(string text, string host, int port) => Assert.Equal((host, port), LanDiscovery.ParseAddress(text));
+
+    [Theory]
+    [InlineData("")] [InlineData("1.2.3.4:abc")] [InlineData(":7777")] [InlineData("1.2.3.4:70000")]
+    public void BadAddresses(string text) => Assert.Null(LanDiscovery.ParseAddress(text));
+}
+
+public class DedicatedServerTests
+{
+    [Fact]
+    public void SoloPlayerMatchDoesNotEndEarly()
+    {
+        var s = new ServerSession("x", 5, () => 123) { AutoStart = true };
+        var c = new ClientSession("Olena");
+        s.Connect(5);
+        foreach (var m in c.TakeOutgoing()) s.Receive(5, m);
+        s.Receive(5, new SetReady(true));
+        for (int i = 0; i < 400; i++) s.Tick();
+        Assert.Equal(ServerSession.Phase.Match, s.Current);
+        for (int i = 0; i < 60 * 30; i++) s.Tick();
+        Assert.False(s.Match!.IsOver, $"over at {s.Match.Time}, winner {s.Match.WinnerId}");
     }
 }

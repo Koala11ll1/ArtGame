@@ -64,7 +64,7 @@ public partial class ScreenshotDirector : Node
     private async Task Run()
     {
         var m = _main.Host.Match;
-        var me = m.Player(Main.LocalId);
+        var me = m.Player(_main.LocalId);
         var myPos = m.SpotOf(me).Position.ToGd();
         _main.Hud.ShowHints(true);
         await Frames(8);

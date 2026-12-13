@@ -1,17 +1,22 @@
 using System;
+using Artillery.Core;
 using Godot;
+using NightArtillery.Net;
+using static NightArtillery.Client.Localization;
 
 namespace NightArtillery.Client;
 
 /// <summary>
 /// Root node: loads settings, then shows the main menu or, when the command line asks for it, starts a match at once.
-/// Owns the switch between the menu and matches.
+/// Owns the switch between the menu, the network lobby and matches, and the network connection that outlives them.
 /// </summary>
 public partial class App : Node
 {
     public Settings Settings { get; private set; } = null!;
     private Node? _current;
     private GameArgs _cli = null!;
+    public NetNode Net { get; private set; } = null!;
+    public GameArgs Cli => _cli;
 
     public override void _Ready()
     {
@@ -27,17 +32,102 @@ public partial class App : Node
             return;
         }
         ProcessMode = ProcessModeEnum.Always;
+        Net = NetNode.Create();
+        AddChild(Net);
+        Net.Failed += key => ShowMenu(T(key));
+
+        if (_cli.Server)
+        {
+            RunDedicated();
+            return;
+        }
 
         bool scripted = _cli.ScreenshotDir != null || _cli.PreviewDir != null || _cli.UiShotsDir != null;
         if (!scripted) Settings.ApplyWindow();
 
         if (_cli.PreviewDir != null) Swap(ModelPreview.Create(_cli.PreviewDir));
         else if (_cli.UiShotsDir != null) _ = UiShots.Run(this, _cli.UiShotsDir);
+        else if (_cli.HostFromCli) HostGame(_cli.Name, _cli.Port, _cli.FillTo);
+        else if (_cli.Connect != null && LanDiscovery.ParseAddress(_cli.Connect) is { } a) JoinGame(a.Host, a.Port, _cli.Name);
         else if (_cli.StartsMatch) StartMatch(_cli);
         else ShowMenu();
     }
 
-    public void ShowMenu() => Swap(MainMenu.Create(this));
+    /// <summary>Main menu. Leaves any network game (a host's server closes with it).</summary>
+    public void ShowMenu(string? notice = null)
+    {
+        Net.Stop();
+        Swap(MainMenu.Create(this, notice));
+    }
+
+    // ───────────── Network ─────────────
+
+    /// <summary>Starts a server in this game and opens the lobby as its host.</summary>
+    public Error HostGame(string name, int port, int fillTo)
+    {
+        var err = Net.Host(name, port, fillTo);
+        if (err != Error.Ok) return err;
+        Follow(Net.Client!);
+        if (_cli.AutoReady)
+        {
+            // Dev: the host starts by itself once everyone is ready
+            Net.Server!.AutoStart = true;
+            Net.Server.MinHumans = 2;
+            Net.Client!.SetReady(true);
+        }
+        Swap(LobbyScreen.Create(this));
+        return Error.Ok;
+    }
+
+    public void JoinGame(string host, int port, string name)
+    {
+        if (Net.Join(host, port, name) != Error.Ok)
+        {
+            ShowMenu(T("net.failed"));
+            return;
+        }
+        Follow(Net.Client!);
+        Swap(LobbyScreen.Create(this, $"{host}:{port}"));
+    }
+
+    /// <summary>Switches screens as the server moves the client between the lobby and matches.</summary>
+    private void Follow(ClientSession client)
+    {
+        bool Current() => Net.Client == client;
+        client.MatchStarted += () => Callable.From(() =>
+        {
+            if (!Current() || client.Match == null) return;
+            GD.Print($"Match started: {client.Match.Players.Count} players, you are #{client.LocalId}");
+            var args = ArgsFromSettings();
+            args.TreeDensity = _cli.TreeDensity;
+            Swap(Main.CreateOnline(args, this, client));
+        }).CallDeferred();
+        client.LobbyChanged += () => Callable.From(() =>
+        {
+            if (!Current()) return;
+            if (_cli.AutoReady) client.SetReady(true);
+            if (_current is not LobbyScreen) Swap(LobbyScreen.Create(this));
+        }).CallDeferred();
+        client.RejectedByServer += () => Callable.From(() =>
+        {
+            if (Current()) ShowMenu(T($"reject.{client.Reason}"));
+        }).CallDeferred();
+    }
+
+    private void RunDedicated()
+    {
+        Engine.MaxFps = 60; // nothing to draw; don't burn a CPU core
+        string name = _cli.Name == "Vlad" ? "Night Artillery" : _cli.Name;
+        var err = Net.RunDedicated(name, _cli.Port, _cli.FillTo);
+        if (err != Error.Ok)
+        {
+            GD.PrintErr($"Could not listen on UDP {_cli.Port}: {err}");
+            GetTree().Quit(1);
+            return;
+        }
+        GD.Print($"Dedicated server \"{name}\" on UDP {_cli.Port}, bots fill up to {_cli.FillTo} players.");
+        GD.Print($"Same network: {string.Join(", ", NetNode.LocalAddresses())}. The match starts when every player is ready.");
+    }
 
     public void StartMatch(GameArgs args)
     {

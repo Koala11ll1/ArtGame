@@ -29,6 +29,17 @@ public sealed class GameArgs
     /// <summary>Dev: write every synthesized sound to a WAV file and quit.</summary>
     public string? ExportSoundsDir;
     public bool StartsMatch;
+    // Multiplayer (command line)
+    /// <summary>Run a headless dedicated server.</summary>
+    public bool Server;
+    public int Port = LanDiscovery.DefaultGamePort;
+    public int FillTo = 6;
+    /// <summary>Join this server at once ("ip:port").</summary>
+    public string? Connect;
+    /// <summary>Dev: mark ready in the lobby by itself (network tests).</summary>
+    public bool AutoReady;
+    /// <summary>Host a server at once (with the saved name, port and bot fill).</summary>
+    public bool HostFromCli;
 
     public static GameArgs FromSettings(Settings s) => new()
     {
@@ -61,6 +72,12 @@ public sealed class GameArgs
                 case "--preview": g.PreviewDir = Next(); g.StartsMatch = true; break;
                 case "--ui-shots": g.UiShotsDir = Next(); break;
                 case "--export-sounds": g.ExportSoundsDir = Next(); break;
+                case "--server": g.Server = true; break;
+                case "--port": g.Port = Math.Clamp(int.Parse(Next()), 1024, 65535); break;
+                case "--fill": g.FillTo = Math.Clamp(int.Parse(Next()), 2, Balance.SpotCount); break;
+                case "--connect": g.Connect = Next(); break;
+                case "--ready": g.AutoReady = true; break;
+                case "--host": g.HostFromCli = true; break;
             }
         }
         return g;
@@ -69,7 +86,10 @@ public sealed class GameArgs
 
 public partial class Main : Node3D
 {
-    public const int LocalId = 0;
+    public int LocalId { get; private set; }
+    /// <summary>Networked match: the client session whose replica this match shows. Null offline.</summary>
+    private ClientSession? _online;
+    public bool Online => _online != null;
 
     public GameArgs Args { get; private set; } = null!;
     public MatchHost Host { get; private set; } = null!;
@@ -83,6 +103,7 @@ public partial class Main : Node3D
     public NightEnvironment Night { get; private set; } = null!;
 
     private bool _rotating;
+    private int _loggedAt;
 
     private const double EndScreenDelay = 2.5;
     private double _overFor;
@@ -93,14 +114,21 @@ public partial class Main : Node3D
     /// <summary>A match with the local player and bots. The match logic lives in <see cref="MatchHost"/>.</summary>
     public static Main Create(GameArgs args, App app) => new() { Name = "Match", Args = args, _app = app };
 
+    /// <summary>A networked match: shows the client's replica; the server decides everything.</summary>
+    public static Main CreateOnline(GameArgs args, App app, ClientSession client) =>
+        new() { Name = "Match", Args = args, _app = app, _online = client, LocalId = client.LocalId };
+
     public override void _Ready()
     {
 
-        var slots = new List<PlayerSlot> { new(Args.Name, false) };
-        string[] botNames = { "Ворон", "Сокіл", "Беркут", "Яструб", "Пугач", "Шуліка", "Лунь", "Кречет", "Орлан" };
-        for (int i = 0; i < Args.Bots; i++) slots.Add(new PlayerSlot(botNames[i], true));
-
-        Host = MatchHost.Create(Args.Seed, slots);
+        if (_online?.Match is { } replica) Host = MatchHost.Wrap(replica);
+        else
+        {
+            var slots = new List<PlayerSlot> { new(Args.Name, false) };
+            string[] botNames = { "Ворон", "Сокіл", "Беркут", "Яструб", "Пугач", "Шуліка", "Лунь", "Кречет", "Орлан" };
+            for (int i = 0; i < Args.Bots; i++) slots.Add(new PlayerSlot(botNames[i], true));
+            Host = MatchHost.Create(Args.Seed, slots);
+        }
         AddChild(Host);
         var match = Host.Match;
 
@@ -143,7 +171,7 @@ public partial class Main : Node3D
         ui.AddChild(Map);
         Shop = ShopPanel.Create(Host, LocalId);
         ui.AddChild(Shop);
-        _pause = PauseMenu.Create(_app);
+        _pause = PauseMenu.Create(_app, Online);
         _pause.SettingsChanged += lang => { if (lang) Callable.From(_pause.Relabel).CallDeferred(); };
         ui.AddChild(_pause);
 
@@ -167,6 +195,13 @@ public partial class Main : Node3D
 
     public override void _Process(double delta)
     {
+        if (Online && _app.Cli.AutoReady && (int)(Host.Match.Time / 10) != _loggedAt)
+        {
+            _loggedAt = (int)(Host.Match.Time / 10);
+            var m = Host.Match;
+            GD.Print($"[net-test] t={m.Time:0} me={m.Player(LocalId).Name} shells={m.Shells.Count} " +
+                     string.Join(" ", m.Players.Select(p => $"{p.Name}:{p.Hp:0}hp/{p.Kills}k/{p.Coins:0}c")));
+        }
         var me = Host.Match.Player(LocalId);
         // Own weapon follows the aim live
         Field.BaseOf(LocalId).Weapon.SetAim((float)Aim.Azimuth, Aim.Pitch);
@@ -236,7 +271,7 @@ public partial class Main : Node3D
         Map.Visible = false;
         Shop.Visible = false;
         Hud.Visible = false;
-        _end = EndScreen.Create(Host.Match, LocalId, _app, Args);
+        _end = EndScreen.Create(Host.Match, LocalId, _app, Args, Online);
         _pause.GetParent().AddChild(_end);
     }
 

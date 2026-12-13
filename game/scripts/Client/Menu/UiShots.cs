@@ -32,6 +32,17 @@ public static class UiShots
             menu.OpenForm(settings: true);
             await Frames(6);
             Shot("menu_settings");
+            menu.OpenForm(settings: false, multiplayer: true);
+            await Frames(30);
+            Shot("menu_multiplayer");
+
+            // Host a server and wait for UPnP to give up or succeed
+            app.HostGame("Vlad", 7795, 6);
+            for (int i = 0; i < 60 && app.Net.Upnp.State == Net.PortMapper.Status.Working; i++) await Frames(10);
+            await Frames(20);
+            Shot("lobby_host");
+            app.ShowMenu();
+            await Frames(10);
 
             var args = app.ArgsFromSettings();
             args.Seed = 2024;

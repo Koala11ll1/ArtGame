@@ -10,6 +10,8 @@ public sealed class ServerSession
     public const int HostPeer = 1;
     public const int SnapshotEvery = 6; // ticks: 10 per second
     public const double LobbyAfterMatch = 12;
+    /// <summary>Dedicated server: everyone must stay ready this long before the match starts.</summary>
+    public const double AutoStartDelay = 3;
 
     public enum Phase { Lobby, Match }
 
@@ -31,12 +33,15 @@ public sealed class ServerSession
     private readonly Func<ulong> _newSeed;
     private int _tick;
     private double _overFor;
+    private double _readyFor;
 
     public string ServerName { get; set; }
     /// <summary>Bots fill the match up to this many players.</summary>
     public int FillTo { get; set; }
     /// <summary>Dedicated server: starts by itself once every connected player is ready.</summary>
     public bool AutoStart { get; set; }
+    /// <summary>With <see cref="AutoStart"/>: wait for at least this many players.</summary>
+    public int MinHumans { get; set; } = 1;
     public Phase Current { get; private set; } = Phase.Lobby;
     public MatchState? Match { get; private set; }
     public int HumanCount => _peers.Count(p => p.Name != null);
@@ -181,7 +186,14 @@ public sealed class ServerSession
     {
         if (Current == Phase.Lobby)
         {
-            if (AutoStart && HumanCount > 0 && _peers.Where(x => x.Name != null).All(x => x.Ready)) StartMatch();
+            // Someone still connecting (no hello yet) holds the start, so nobody is locked out by a race.
+            bool go = AutoStart && HumanCount >= Math.Max(1, MinHumans) && _peers.All(x => x.Name != null && x.Ready);
+            _readyFor = go ? _readyFor + Balance.Dt : 0;
+            if (_readyFor >= AutoStartDelay)
+            {
+                _readyFor = 0;
+                StartMatch();
+            }
             return;
         }
         var m = Match!;

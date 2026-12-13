@@ -24,6 +24,9 @@ public partial class MatchHost : Node
         return host;
     }
 
+    /// <summary>Shows a match owned by someone else (the replica of a networked client).</summary>
+    public static MatchHost Wrap(MatchState match) => new() { Name = "MatchHost", Match = match };
+
     public override void _PhysicsProcess(double delta)
     {
         if (AutoRun) Step();

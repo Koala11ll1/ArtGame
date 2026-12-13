@@ -8,15 +8,15 @@ namespace NightArtillery.Client;
 /// <summary>Shown when the match is over: result, final scoreboard, play again / main menu.</summary>
 public partial class EndScreen : Control
 {
-    public static EndScreen Create(MatchState m, int me, App app, GameArgs args)
+    public static EndScreen Create(MatchState m, int me, App app, GameArgs args, bool online = false)
     {
         var s = new EndScreen { Name = "EndScreen" };
         s.SetAnchorsPreset(LayoutPreset.FullRect);
-        s.Build(m, me, app, args);
+        s.Build(m, me, app, args, online);
         return s;
     }
 
-    private void Build(MatchState m, int me, App app, GameArgs args)
+    private void Build(MatchState m, int me, App app, GameArgs args, bool online)
     {
         AddChild(UiStyle.Veil(0.55f));
         var center = new CenterContainer();
@@ -66,6 +66,17 @@ public partial class EndScreen : Control
         var buttons = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
         buttons.AddThemeConstantOverride("separation", 24);
         col.AddChild(buttons);
+        if (online)
+        {
+            // The server takes everyone back to the lobby by itself
+            var soon = UiStyle.Label(T("end.lobby_soon"), 18, UiStyle.Dim);
+            soon.HorizontalAlignment = HorizontalAlignment.Center;
+            col.AddChild(soon);
+            var leave = UiStyle.Button(T("end.leave"), () => app.ShowMenu(), 260);
+            buttons.AddChild(leave);
+            leave.CallDeferred(Control.MethodName.GrabFocus);
+            return;
+        }
         var again = UiStyle.Button(T("end.again"), () =>
         {
             var next = args.Copy();
@@ -73,7 +84,7 @@ public partial class EndScreen : Control
             app.StartMatch(next);
         }, 260);
         buttons.AddChild(again);
-        buttons.AddChild(UiStyle.Button(T("end.menu"), app.ShowMenu, 260));
+        buttons.AddChild(UiStyle.Button(T("end.menu"), () => app.ShowMenu(), 260));
         again.CallDeferred(Control.MethodName.GrabFocus);
     }
 }

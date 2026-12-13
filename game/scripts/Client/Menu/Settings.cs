@@ -26,6 +26,11 @@ public sealed class Settings
     public int Bots = 5;
     public bool RandomSeed = true;
     public ulong Seed = 2024;
+    // Multiplayer
+    public int Port = Artillery.Core.LanDiscovery.DefaultGamePort;
+    /// <summary>Bots fill a hosted match up to this many players.</summary>
+    public int FillTo = 6;
+    public string LastAddress = "";
 
     public static Settings Load()
     {
@@ -47,6 +52,9 @@ public sealed class Settings
         s.Bots = Math.Clamp((int)cfg.GetValue("game", "bots", s.Bots), 1, 9);
         s.RandomSeed = (bool)cfg.GetValue("game", "random_seed", s.RandomSeed);
         s.Seed = (ulong)(long)cfg.GetValue("game", "seed", (long)s.Seed);
+        s.Port = Math.Clamp((int)cfg.GetValue("net", "port", s.Port), 1024, 65535);
+        s.FillTo = Math.Clamp((int)cfg.GetValue("net", "fill_to", s.FillTo), 2, 10);
+        s.LastAddress = (string)cfg.GetValue("net", "last_address", s.LastAddress);
         if (s.Locale != "uk" && s.Locale != "en") s.Locale = "uk";
         return s;
     }
@@ -68,6 +76,9 @@ public sealed class Settings
         cfg.SetValue("game", "bots", Bots);
         cfg.SetValue("game", "random_seed", RandomSeed);
         cfg.SetValue("game", "seed", (long)Seed);
+        cfg.SetValue("net", "port", Port);
+        cfg.SetValue("net", "fill_to", FillTo);
+        cfg.SetValue("net", "last_address", LastAddress);
         var err = cfg.Save(FilePath);
         if (err != Error.Ok) GD.PushWarning($"Could not save settings: {err}");
     }
