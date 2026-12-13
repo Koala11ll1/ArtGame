@@ -83,10 +83,52 @@ public static class Localization
         ["upgrade.1"] = ("Перезарядка (−15%)", "Reload (−15%)"),
         ["upgrade.2"] = ("Потужність (+20% шкоди)", "Power (+20% damage)"),
         ["upgrade.3"] = ("Радіус (+15%)", "Blast radius (+15%)"),
+
+        ["menu.title"] = ("НІЧНА АРТИЛЕРІЯ", "NIGHT ARTILLERY"),
+        ["menu.subtitle"] = ("Пристрілюйся. Влучай. Тримай замок.", "Range in. Hit hard. Hold the castle."),
+        ["menu.new_game"] = ("Нова гра", "New game"),
+        ["menu.multiplayer"] = ("Мережева гра", "Multiplayer"),
+        ["menu.soon"] = ("скоро", "soon"),
+        ["menu.settings"] = ("Налаштування", "Settings"),
+        ["menu.quit"] = ("Вихід", "Quit"),
+        ["menu.back"] = ("Назад", "Back"),
+        ["menu.start"] = ("В бій", "Deploy"),
+        ["menu.name"] = ("Позивний", "Call sign"),
+        ["menu.bots"] = ("Суперники (боти)", "Opponents (bots)"),
+        ["menu.map"] = ("Карта", "Map"),
+        ["menu.random_map"] = ("Випадкова", "Random"),
+        ["menu.seed"] = ("Зерно карти", "Map seed"),
+        ["menu.rules"] = ("Перемога: {0} знищень або найбільше за {1} хв", "Win: {0} kills, or the most after {1} min"),
+        ["menu.version"] = ("Одиночна гра з ботами · мережа в розробці", "Single player vs bots · networking in progress"),
+
+        ["settings.title"] = ("НАЛАШТУВАННЯ", "SETTINGS"),
+        ["settings.language"] = ("Мова", "Language"),
+        ["settings.fullscreen"] = ("На весь екран", "Fullscreen"),
+        ["settings.resolution"] = ("Розмір вікна", "Window size"),
+        ["settings.trees"] = ("Густота лісу", "Forest density"),
+        ["settings.fog"] = ("Об'ємний туман", "Volumetric fog"),
+        ["settings.mouse"] = ("Чутливість миші", "Mouse sensitivity"),
+        ["settings.next_match"] = ("Ліс змінюється з наступного матчу", "Forest changes from the next match"),
+
+        ["pause.title"] = ("ПАУЗА", "PAUSED"),
+        ["pause.resume"] = ("Продовжити", "Resume"),
+        ["pause.to_menu"] = ("Вийти в меню", "Exit to menu"),
+        ["pause.quit"] = ("Вийти з гри", "Quit game"),
+
+        ["end.victory"] = ("ПЕРЕМОГА", "VICTORY"),
+        ["end.defeat"] = ("ПОРАЗКА", "DEFEAT"),
+        ["end.winner"] = ("Переміг {0}: {1} знищень, {2} шкоди", "{0} wins: {1} kills, {2} damage"),
+        ["end.duration"] = ("Матч тривав {0}", "Match length {0}"),
+        ["end.again"] = ("Ще раз", "Play again"),
+        ["end.menu"] = ("В меню", "Main menu"),
     };
+
+    private static bool _installed;
 
     public static void Install(string locale = "uk")
     {
+        if (_installed) { TranslationServer.SetLocale(locale); return; }
+        _installed = true;
         var uk = new Translation { Locale = "uk" };
         var en = new Translation { Locale = "en" };
         foreach (var (key, (u, e)) in Strings)

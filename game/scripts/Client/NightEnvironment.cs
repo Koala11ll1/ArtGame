@@ -58,9 +58,9 @@ public partial class NightEnvironment : Node3D
             AdjustmentSaturation = 0.9f,
             AdjustmentContrast = 1.08f,
         };
-        if (volumetricFog)
+        // Fog parameters are always set so the settings menu can switch it on and off live.
         {
-            env.VolumetricFogEnabled = true;
+            env.VolumetricFogEnabled = volumetricFog;
             env.VolumetricFogDensity = 0.0012f;
             env.VolumetricFogAlbedo = new Color(0.45f, 0.5f, 0.62f);
             env.VolumetricFogLength = 180f;

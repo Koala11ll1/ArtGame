@@ -59,4 +59,70 @@ public static class UiStyle
         bar.AddThemeStyleboxOverride("fill", fg);
         return bar;
     }
+
+    /// <summary>Merges the game's look for buttons and inputs into the default theme, once at startup.</summary>
+    public static void InstallTheme()
+    {
+        var t = new Theme();
+        StyleBoxFlat Btn(Color bg, Color border, int bw = 1)
+        {
+            var b = Box(bg, bw, 3, 14);
+            b.BorderColor = border;
+            b.ContentMarginTop = 9; b.ContentMarginBottom = 9;
+            return b;
+        }
+        var dark = new Color(0.06f, 0.07f, 0.09f, 0.88f);
+        var hover = new Color(0.16f, 0.13f, 0.08f, 0.95f);
+        foreach (var type in new[] { "Button", "OptionButton", "MenuButton" })
+        {
+            t.SetStylebox("normal", type, Btn(dark, Border));
+            t.SetStylebox("hover", type, Btn(hover, Accent));
+            t.SetStylebox("pressed", type, Btn(new Color(0.28f, 0.2f, 0.08f, 0.95f), Accent, 2));
+            t.SetStylebox("focus", type, Btn(new Color(0, 0, 0, 0), Accent));
+            t.SetStylebox("disabled", type, Btn(new Color(0.04f, 0.04f, 0.05f, 0.6f), new Color(0.3f, 0.3f, 0.3f, 0.4f)));
+            t.SetColor("font_color", type, Text);
+            t.SetColor("font_hover_color", type, Accent);
+            t.SetColor("font_pressed_color", type, Accent);
+            t.SetColor("font_focus_color", type, Text);
+            t.SetColor("font_disabled_color", type, new Color(0.45f, 0.45f, 0.45f));
+            t.SetFontSize("font_size", type, 20);
+        }
+        foreach (var type in new[] { "CheckBox", "CheckButton" })
+        {
+            t.SetColor("font_color", type, Text);
+            t.SetColor("font_hover_color", type, Accent);
+            t.SetColor("font_pressed_color", type, Text);
+            t.SetFontSize("font_size", type, 18);
+        }
+        foreach (var type in new[] { "LineEdit", "SpinBox" })
+        {
+            t.SetStylebox("normal", type, Btn(new Color(0, 0, 0, 0.55f), Border));
+            t.SetStylebox("focus", type, Btn(new Color(0, 0, 0, 0), Accent));
+            t.SetColor("font_color", type, Text);
+            t.SetColor("caret_color", type, Accent);
+            t.SetFontSize("font_size", type, 20);
+        }
+        t.SetFontSize("font_size", "PopupMenu", 18);
+        t.SetStylebox("slider", "HSlider", Box(new Color(0, 0, 0, 0.6f), 1, 3, 3));
+        var fill = new StyleBoxFlat { BgColor = Accent, ContentMarginTop = 3, ContentMarginBottom = 3 };
+        fill.SetCornerRadiusAll(3);
+        t.SetStylebox("grabber_area", "HSlider", fill);
+        t.SetStylebox("grabber_area_highlight", "HSlider", fill);
+        ThemeDB.GetDefaultTheme().MergeWith(t);
+    }
+
+    public static Button Button(string text, System.Action onPressed, int minWidth = 0)
+    {
+        var b = new Button { Text = text, CustomMinimumSize = new Vector2(minWidth, 0), FocusMode = Control.FocusModeEnum.All };
+        b.Pressed += onPressed;
+        return b;
+    }
+
+    /// <summary>A full-screen dark veil behind modal menus.</summary>
+    public static ColorRect Veil(float alpha = 0.6f)
+    {
+        var v = new ColorRect { Color = new Color(0.01f, 0.012f, 0.02f, alpha), MouseFilter = Control.MouseFilterEnum.Stop };
+        v.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        return v;
+    }
 }

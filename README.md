@@ -16,14 +16,19 @@ dotnet test src/Artillery.Core.Tests                 # rules, ballistics, econom
 dotnet run --project src/Artillery.Sim -- 2024 6     # console match: seed, bot count
 
 godot --headless --path game --build-solutions --quit  # check that the Godot project builds
-godot --path game                                       # play offline against 5 bots
-godot --path game -- --seed 7 --bots 7 --name Vlad --lang en
+godot --path game                                       # main menu: new game vs bots, settings
+godot --path game -- --seed 7 --bots 7 --name Vlad --lang en   # straight into a match
 ```
 
-Client options (after `--`): `--seed N`, `--bots N` (1–9), `--name X`, `--lang uk|en`,
+Settings (language, window, forest density, volumetric fog, mouse sensitivity) and the last new-game choices
+are saved to `user://settings.cfg`. Any of `--seed`, `--bots`, `--name`, `--play`, `--screenshots`, `--preview`
+skips the menu and starts a match; Esc in a match opens the pause menu.
+
+Client options (after `--`): `--seed N`, `--bots N` (1–9), `--name X`, `--play`, `--lang uk|en`,
 `--no-volumetric` (turn off volumetric fog on weak GPUs), `--trees 0.5` (tree density),
 `--screenshots DIR` (scripted camera tour that saves PNGs and quits, use with `--fixed-fps 30`),
-`--preview DIR` (dev: renders figures, gun crews, builders at work and fortification levels to PNGs and quits; use with `--fixed-fps 10`).
+`--preview DIR` (dev: renders figures, gun crews, builders at work and fortification levels to PNGs and quits; use with `--fixed-fps 10`),
+`--ui-shots DIR` (dev: renders the menu, its forms, the pause menu and the end screen to PNGs and quits).
 
 ## Controls
 

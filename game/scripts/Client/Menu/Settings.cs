@@ -1,0 +1,80 @@
+using System;
+using Godot;
+
+namespace NightArtillery.Client;
+
+/// <summary>Player preferences, stored in user://settings.cfg.</summary>
+public sealed class Settings
+{
+    private const string FilePath = "user://settings.cfg";
+
+    public static readonly Vector2I[] Resolutions =
+    {
+        new(1280, 720), new(1600, 900), new(1920, 1080), new(2560, 1440),
+    };
+
+    public string Locale = "uk";
+    public bool Fullscreen = true;
+    public Vector2I Resolution = new(1920, 1080);
+    public float TreeDensity = 1f;
+    public bool VolumetricFog = true;
+    public float MouseSensitivity = 1f;
+
+    // Last "new game" choices
+    public string Name = "Vlad";
+    public int Bots = 5;
+    public bool RandomSeed = true;
+    public ulong Seed = 2024;
+
+    public static Settings Load()
+    {
+        var s = new Settings();
+        var cfg = new ConfigFile();
+        if (cfg.Load(FilePath) != Error.Ok) return s;
+        s.Locale = (string)cfg.GetValue("display", "locale", s.Locale);
+        s.Fullscreen = (bool)cfg.GetValue("display", "fullscreen", s.Fullscreen);
+        s.Resolution = (Vector2I)cfg.GetValue("display", "resolution", s.Resolution);
+        s.TreeDensity = Math.Clamp((float)cfg.GetValue("graphics", "trees", s.TreeDensity), 0f, 2f);
+        s.VolumetricFog = (bool)cfg.GetValue("graphics", "volumetric_fog", s.VolumetricFog);
+        s.MouseSensitivity = Math.Clamp((float)cfg.GetValue("input", "mouse_sensitivity", s.MouseSensitivity), 0.25f, 3f);
+        s.Name = (string)cfg.GetValue("game", "name", s.Name);
+        s.Bots = Math.Clamp((int)cfg.GetValue("game", "bots", s.Bots), 1, 9);
+        s.RandomSeed = (bool)cfg.GetValue("game", "random_seed", s.RandomSeed);
+        s.Seed = (ulong)(long)cfg.GetValue("game", "seed", (long)s.Seed);
+        if (s.Locale != "uk" && s.Locale != "en") s.Locale = "uk";
+        return s;
+    }
+
+    public void Save()
+    {
+        var cfg = new ConfigFile();
+        cfg.SetValue("display", "locale", Locale);
+        cfg.SetValue("display", "fullscreen", Fullscreen);
+        cfg.SetValue("display", "resolution", Resolution);
+        cfg.SetValue("graphics", "trees", TreeDensity);
+        cfg.SetValue("graphics", "volumetric_fog", VolumetricFog);
+        cfg.SetValue("input", "mouse_sensitivity", MouseSensitivity);
+        cfg.SetValue("game", "name", Name);
+        cfg.SetValue("game", "bots", Bots);
+        cfg.SetValue("game", "random_seed", RandomSeed);
+        cfg.SetValue("game", "seed", (long)Seed);
+        var err = cfg.Save(FilePath);
+        if (err != Error.Ok) GD.PushWarning($"Could not save settings: {err}");
+    }
+
+    /// <summary>Applies window mode and size. Does nothing without a real window (headless).</summary>
+    public void ApplyWindow()
+    {
+        if (DisplayServer.GetName() == "headless") return;
+        if (Fullscreen)
+        {
+            DisplayServer.WindowSetMode(DisplayServer.WindowMode.Fullscreen);
+            return;
+        }
+        DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
+        var screen = DisplayServer.ScreenGetUsableRect();
+        var size = new Vector2I(Math.Min(Resolution.X, screen.Size.X), Math.Min(Resolution.Y, screen.Size.Y));
+        DisplayServer.WindowSetSize(size);
+        DisplayServer.WindowSetPosition(screen.Position + (screen.Size - size) / 2);
+    }
+}

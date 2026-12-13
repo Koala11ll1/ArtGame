@@ -7,10 +7,16 @@ using NightArtillery.Server;
 
 namespace NightArtillery.Client;
 
-/// <summary>Command line: -- --seed 42 --bots 5 --name Vlad --lang en --no-volumetric --screenshots DIR --preview DIR</summary>
+/// <summary>
+/// Match setup. Defaults come from the saved <see cref="Settings"/>; the command line overrides them:
+/// -- --seed 42 --bots 5 --name Vlad --lang en --no-volumetric --trees 0.5 --play --screenshots DIR --preview DIR.
+/// Any of --seed, --bots, --name, --play, --screenshots, --preview skips the main menu and starts the match at once.
+/// </summary>
 public sealed class GameArgs
 {
     public ulong Seed = 2024;
+    /// <summary>Pick a new seed for every match ("play again" included).</summary>
+    public bool RandomSeed;
     public int Bots = 5;
     public string Name = "Vlad";
     public string Locale = "uk";
@@ -18,23 +24,40 @@ public sealed class GameArgs
     public float TreeDensity = 1f;
     public string? ScreenshotDir;
     public string? PreviewDir;
+    /// <summary>Dev: render the menus to PNG files and quit.</summary>
+    public string? UiShotsDir;
+    public bool StartsMatch;
 
-    public static GameArgs Parse(string[] a)
+    public static GameArgs FromSettings(Settings s) => new()
     {
-        var g = new GameArgs();
+        Name = s.Name, Bots = s.Bots, Locale = s.Locale, VolumetricFog = s.VolumetricFog, TreeDensity = s.TreeDensity,
+        RandomSeed = s.RandomSeed, Seed = s.RandomSeed ? NewSeed() : s.Seed,
+    };
+
+    public static ulong NewSeed() => (ulong)Random.Shared.Next(1, 1_000_000);
+
+    public GameArgs Copy() => (GameArgs)MemberwiseClone();
+
+    public static GameArgs Parse(string[] a, Settings defaults)
+    {
+        var g = FromSettings(defaults);
+        g.RandomSeed = false;
+        g.Seed = 2024;
         for (int i = 0; i < a.Length; i++)
         {
             string Next() => i + 1 < a.Length ? a[++i] : "";
             switch (a[i])
             {
-                case "--seed": g.Seed = ulong.Parse(Next()); break;
-                case "--bots": g.Bots = Math.Clamp(int.Parse(Next()), 1, 9); break;
-                case "--name": g.Name = Next(); break;
+                case "--seed": g.Seed = ulong.Parse(Next()); g.StartsMatch = true; break;
+                case "--bots": g.Bots = Math.Clamp(int.Parse(Next()), 1, 9); g.StartsMatch = true; break;
+                case "--name": g.Name = Next(); g.StartsMatch = true; break;
+                case "--play": g.StartsMatch = true; break;
                 case "--lang": g.Locale = Next(); break;
                 case "--no-volumetric": g.VolumetricFog = false; break;
                 case "--trees": g.TreeDensity = Math.Clamp(float.Parse(Next(), System.Globalization.CultureInfo.InvariantCulture), 0f, 4f); break;
-                case "--screenshots": g.ScreenshotDir = Next(); break;
-                case "--preview": g.PreviewDir = Next(); break;
+                case "--screenshots": g.ScreenshotDir = Next(); g.StartsMatch = true; break;
+                case "--preview": g.PreviewDir = Next(); g.StartsMatch = true; break;
+                case "--ui-shots": g.UiShotsDir = Next(); break;
             }
         }
         return g;
@@ -58,17 +81,17 @@ public partial class Main : Node3D
 
     private bool _rotating;
 
+    private const double EndScreenDelay = 2.5;
+    private double _overFor;
+    private App _app = null!;
+    private PauseMenu _pause = null!;
+    private EndScreen? _end;
+
+    /// <summary>A match with the local player and bots. The match logic lives in <see cref="MatchHost"/>.</summary>
+    public static Main Create(GameArgs args, App app) => new() { Name = "Match", Args = args, _app = app };
+
     public override void _Ready()
     {
-        Args = GameArgs.Parse(OS.GetCmdlineUserArgs());
-        Localization.Install(Args.Locale);
-        if (Args.PreviewDir != null)
-        {
-            SetProcess(false);
-            SetProcessUnhandledInput(false);
-            AddChild(ModelPreview.Create(Args.PreviewDir));
-            return;
-        }
 
         var slots = new List<PlayerSlot> { new(Args.Name, false) };
         string[] botNames = { "Ворон", "Сокіл", "Беркут", "Яструб", "Пугач", "Шуліка", "Лунь", "Кречет", "Орлан" };
@@ -117,6 +140,9 @@ public partial class Main : Node3D
         ui.AddChild(Map);
         Shop = ShopPanel.Create(Host, LocalId);
         ui.AddChild(Shop);
+        _pause = PauseMenu.Create(_app);
+        _pause.SettingsChanged += lang => { if (lang) Callable.From(_pause.Relabel).CallDeferred(); };
+        ui.AddChild(_pause);
 
         Host.EventRaised += e =>
         {
@@ -138,7 +164,14 @@ public partial class Main : Node3D
         // Own weapon follows the aim live
         Field.BaseOf(LocalId).Weapon.SetAim((float)Aim.Azimuth, Aim.Pitch);
 
-        if (Args.ScreenshotDir != null || Shop.Visible) return;
+        if (Host.Match.IsOver && Args.ScreenshotDir == null)
+        {
+            _overFor += delta;
+            // A short beat to watch the last explosion before the results come up
+            if (_end == null && _overFor > EndScreenDelay) ShowEndScreen();
+        }
+
+        if (Args.ScreenshotDir != null || Shop.Visible || _end != null) return;
         float dt = (float)delta;
         float fast = Input.IsKeyPressed(Key.Shift) ? 4f : 1f;
         if (Input.IsKeyPressed(Key.A)) Aim.Azimuth -= dt * 0.35 * fast;
@@ -151,7 +184,7 @@ public partial class Main : Node3D
 
     public override void _UnhandledInput(InputEvent e)
     {
-        if (Args.ScreenshotDir != null) return;
+        if (Args.ScreenshotDir != null || _end != null) return;
         if (e is InputEventKey { Pressed: true, Echo: false } k)
         {
             switch (k.Keycode)
@@ -170,6 +203,7 @@ public partial class Main : Node3D
                 case Key.Key4: Host.Match.EquipWeapon(LocalId, WeaponId.RocketLauncher); break;
                 case Key.Escape:
                     if (Map.Visible || Shop.Visible) { Map.Visible = false; Shop.Visible = false; }
+                    else if (_end == null) _pause.Open();
                     break;
                 case Key.F12: SaveScreenshot($"user://screenshot_{Time.GetUnixTimeFromSystem():0}.png"); break;
             }
@@ -183,10 +217,24 @@ public partial class Main : Node3D
         }
         else if (e is InputEventMouseMotion mm && _rotating)
         {
-            Aim.Azimuth += mm.Relative.X * 0.0025;
-            Cam.LookPitch = Mathf.Clamp(Cam.LookPitch - mm.Relative.Y * 0.003f, -0.6f, 0.9f);
+            float sens = _app.Settings.MouseSensitivity;
+            Aim.Azimuth += mm.Relative.X * 0.0025 * sens;
+            Cam.LookPitch = Mathf.Clamp(Cam.LookPitch - mm.Relative.Y * 0.003f * sens, -0.6f, 0.9f);
         }
     }
+
+    public void ShowEndScreen()
+    {
+        if (_end != null) return;
+        Map.Visible = false;
+        Shop.Visible = false;
+        Hud.Visible = false;
+        _end = EndScreen.Create(Host.Match, LocalId, _app, Args);
+        _pause.GetParent().AddChild(_end);
+    }
+
+    /// <summary>Dev (menu screenshots): open the pause menu.</summary>
+    public PauseMenu Pause => _pause;
 
     private void Fire()
     {
