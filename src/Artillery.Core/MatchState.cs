@@ -50,11 +50,15 @@ public sealed class MatchState
     public IReadOnlyList<Intent> Outbox => _outbox;
     public Vec2 CurrentWind => Wind.At(Seed, Time);
 
-    public MatchState(ulong seed, IReadOnlyList<PlayerSlot> slots, MapStyle style = default)
-        : this(GameMap.Generate(seed, style), slots) { }
+    public MatchState(ulong seed, IReadOnlyList<PlayerSlot> slots, MapStyle style = default, BotSkill botSkill = BotSkill.Normal)
+        : this(GameMap.Generate(seed, style), slots, botSkill) { }
 
-    public MatchState(GameMap map, IReadOnlyList<PlayerSlot> slots)
+    /// <summary>Difficulty of every bot in this match (also of bots that stand in for players who left).</summary>
+    public BotSkill BotSkill { get; }
+
+    public MatchState(GameMap map, IReadOnlyList<PlayerSlot> slots, BotSkill botSkill = BotSkill.Normal)
     {
+        BotSkill = botSkill;
         if (slots.Count > map.Spots.Count)
             throw new ArgumentException($"At most {map.Spots.Count} players");
         Map = map;
@@ -68,7 +72,7 @@ public sealed class MatchState
             var p = new PlayerState(i, slots[i].Name, slots[i].IsBot) { SpotIndex = free[k] };
             free.RemoveAt(k);
             _players.Add(p);
-            if (p.IsBot) _bots[p.Id] = new BotBrain(p.Id, Rng.Hash(map.Seed, (ulong)(1000 + i)));
+            if (p.IsBot) _bots[p.Id] = new BotBrain(p.Id, Rng.Hash(map.Seed, (ulong)(1000 + i)), botSkill);
         }
     }
 
@@ -352,7 +356,7 @@ public sealed class MatchState
     {
         var p = _players[playerId];
         p.IsBot = bot;
-        if (bot && !IsReplica) _bots[playerId] = new BotBrain(playerId, Rng.Hash(Seed, (ulong)(2000 + playerId) + (ulong)(Time * 60)));
+        if (bot && !IsReplica) _bots[playerId] = new BotBrain(playerId, Rng.Hash(Seed, (ulong)(2000 + playerId) + (ulong)(Time * 60)), BotSkill);
         else _bots.Remove(playerId);
     }
 

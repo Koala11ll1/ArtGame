@@ -1,24 +1,35 @@
 namespace Artillery.Core;
 
+/// <summary>Bot difficulty, from barely hitting anything to the prototype's sharp shooters.</summary>
+public enum BotSkill : byte { Recruit, Easy, Normal, Hard, Veteran }
+
+public sealed record BotSkillStats(double ErrorDecay, double Scatter, double WindMin, double WindMax, double Forget, double Slack);
+
 /// <summary>
-/// Server-side bot, like the prototype: the first shot lands somewhere inside the target's circle,
-/// each next shot halves the error, and the bot compensates for most of the wind drift.
+/// Server-side bot, like the prototype: the first shot lands somewhere inside the target's circle, each next shot
+/// shrinks the error and the bot compensates for part of the wind drift. How fast and how well depends on its
+/// <see cref="BotSkill"/> (<see cref="Balance.BotSkills"/>).
 /// </summary>
 public sealed class BotBrain
 {
     private readonly int _playerId;
     private readonly Rng _rng;
+    private readonly BotSkillStats _skill;
     private readonly double _windSkill;
     private int _targetId = -1;
     private int _targetSpot = -1;
     private Vec2 _error;
     private double _think;
 
-    public BotBrain(int playerId, ulong seed)
+    public BotSkill Skill { get; }
+
+    public BotBrain(int playerId, ulong seed, BotSkill skill = BotSkill.Normal)
     {
         _playerId = playerId;
         _rng = new Rng(seed);
-        _windSkill = _rng.Range(0.7, 1.0);
+        Skill = skill;
+        _skill = Balance.BotSkills[skill];
+        _windSkill = _rng.Range(_skill.WindMin, _skill.WindMax);
         _think = _rng.Range(1.5, 4.0);
     }
 
@@ -31,7 +42,7 @@ public sealed class BotBrain
 
         _think -= dt;
         if (_think > 0 || !me.CanFire) return;
-        _think = _rng.Range(Balance.BotThinkMin, Balance.BotThinkMax);
+        _think = _rng.Range(Balance.BotThinkMin, Balance.BotThinkMax) + _rng.Range(0, _skill.Slack);
 
         Shop(match, me);
 
@@ -56,8 +67,10 @@ public sealed class BotBrain
         double az = Ballistics.AzimuthTo(my2, aim);
         if (match.Fire(_playerId, az, dist) == FireResult.Ok)
         {
-            double decay = Balance.BotErrorDecay * _rng.Range(0.8, 1.2);
-            _error = _error * decay + _rng.InDisk(6);
+            double decay = Math.Min(0.97, _skill.ErrorDecay * _rng.Range(0.85, 1.15));
+            _error = _error * decay + _rng.InDisk(_skill.Scatter);
+            // Weak bots lose track of their corrections now and then.
+            if (_rng.NextDouble() < _skill.Forget) _error = _rng.InDisk(Balance.BotFirstShotError * 0.7);
         }
     }
 

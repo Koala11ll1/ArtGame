@@ -26,6 +26,24 @@ public sealed class MapPicker
         TimeRow.AddThemeConstantOverride("separation", 8);
     }
 
+    /// <summary>A row of toggle buttons, one per enum value; calls <paramref name="changed"/> on a new pick.</summary>
+    public static HBoxContainer Choice<TEnum>(TEnum value, Func<TEnum, string> name, Action<TEnum> changed, int width = 120)
+        where TEnum : struct, Enum
+    {
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 8);
+        var group = new ButtonGroup();
+        foreach (var v in Enum.GetValues<TEnum>())
+        {
+            var b = Toggle(name(v), group, v.Equals(value), () => changed(v));
+            b.CustomMinimumSize = new Vector2(width, 36);
+            row.AddChild(b);
+        }
+        return row;
+    }
+
+    public static string SkillName(BotSkill s) => T($"skill.{s}");
+
     public static string BiomeName(Biome b) => T($"biome.{b}");
     public static string TimeName(DayTime t) => T($"daytime.{t}");
     public static string Describe(MapStyle s) => $"{BiomeName(s.Biome)}, {TimeName(s.Time).ToLowerInvariant()}";

@@ -68,6 +68,7 @@ public partial class App : Node
         var err = Net.Host(name, port, fillTo);
         if (err != Error.Ok) return err;
         Net.Server!.SetStyle(style);
+        Net.Server.SetBotSkill(Settings.BotSkill);
         Follow(Net.Client!);
         if (_cli.AutoReady)
         {
@@ -127,7 +128,8 @@ public partial class App : Node
             return;
         }
         Net.Server!.SetStyle(_cli.Style);
-        GD.Print($"Dedicated server \"{name}\" on UDP {_cli.Port}, bots fill up to {_cli.FillTo} players, map {_cli.Style.Biome}, {_cli.Style.Time}.");
+        Net.Server.SetBotSkill(_cli.BotSkill);
+        GD.Print($"Dedicated server \"{name}\" on UDP {_cli.Port}, bots ({_cli.BotSkill}) fill up to {_cli.FillTo} players, map {_cli.Style.Biome}, {_cli.Style.Time}.");
         GD.Print($"Same network: {string.Join(", ", NetNode.LocalAddresses())}. The match starts when every player is ready.");
     }
 

@@ -38,6 +38,8 @@ public sealed class ServerSession
     public string ServerName { get; set; }
     /// <summary>Map type and lighting for the next match; the host can change it in the lobby.</summary>
     public MapStyle Style { get; private set; }
+    /// <summary>Difficulty of the bots in the next match.</summary>
+    public BotSkill BotSkill { get; private set; } = BotSkill.Normal;
     /// <summary>Bots fill the match up to this many players.</summary>
     public int FillTo { get; set; }
     /// <summary>Dedicated server: starts by itself once every connected player is ready.</summary>
@@ -157,6 +159,13 @@ public sealed class ServerSession
         if (Current == Phase.Lobby) BroadcastLobby();
     }
 
+    public void SetBotSkill(BotSkill skill)
+    {
+        if (BotSkill == skill) return;
+        BotSkill = skill;
+        if (Current == Phase.Lobby) BroadcastLobby();
+    }
+
     public bool StartMatch()
     {
         if (Current != Phase.Lobby) return false;
@@ -170,7 +179,7 @@ public sealed class ServerSession
             if (slots.Count >= total) break;
             if (!taken.Contains(bot)) slots.Add(new PlayerSlot(bot, true));
         }
-        Match = new MatchState(_newSeed(), slots, Style);
+        Match = new MatchState(_newSeed(), slots, Style, BotSkill);
         Current = Phase.Match;
         _tick = 0;
         _overFor = 0;
@@ -241,7 +250,7 @@ public sealed class ServerSession
         if (Current != Phase.Lobby) return;
         var players = _peers.Where(x => x.Name != null).Select(x => new LobbyPlayer(x.Name!, x.Ready, x.Id == HostPeer)).ToArray();
         foreach (var p in _peers.Where(x => x.Name != null))
-            Send(p, new LobbyInfo(ServerName, FillTo, players, Array.FindIndex(players, l => l.Name == p.Name), Style));
+            Send(p, new LobbyInfo(ServerName, FillTo, players, Array.FindIndex(players, l => l.Name == p.Name), Style, BotSkill));
     }
 
     /// <summary>Re-sends the lobby (after a host setting changed).</summary>

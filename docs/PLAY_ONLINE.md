@@ -43,6 +43,7 @@
 
 Для старого ПК чи VPS: `NightArtillery.exe --headless -- --server --port 7777 --fill 6`.
 Карту можна задати: `--map forest|desert|mountains --time night|day` (наприклад, `--map desert --time day`).
+Міткість ботів: `--difficulty recruit|easy|normal|hard|veteran` (у меню — «Боти»).
 
 Коли сервер створюєш із гри, місцевість і час доби вибираються в меню «Мультиплеєр» і ще можна змінити в лобі.
 

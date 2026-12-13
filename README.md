@@ -37,7 +37,7 @@ are saved to `user://settings.cfg`. Any of `--seed`, `--bots`, `--name`, `--play
 skips the menu and starts a match; Esc in a match opens the pause menu.
 
 Client options (after `--`): `--seed N`, `--bots N` (1–9), `--name X`, `--play`,
-`--map forest|desert|mountains`, `--time night|day` (also for `--host` and `--server`), `--lang uk|en`,
+`--map forest|desert|mountains`, `--time night|day`, `--difficulty recruit|easy|normal|hard|veteran` (bot accuracy; also for `--host` and `--server`), `--lang uk|en`,
 `--no-volumetric` (turn off volumetric fog on weak GPUs), `--trees 0.5` (tree density),
 `--screenshots DIR` (scripted camera tour that saves PNGs and quits, use with `--fixed-fps 30`),
 `--preview DIR` (dev: renders figures, gun crews, builders at work and fortification levels to PNGs and quits; use with `--fixed-fps 10`),

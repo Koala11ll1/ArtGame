@@ -9,7 +9,7 @@ namespace Artillery.Core;
 public static class NetCodec
 {
     /// <summary>Bump on any change to the messages or the rules, so old builds can't join.</summary>
-    public const int Protocol = 2;
+    public const int Protocol = 3;
 
     public const int MaxNameLength = 16;
 
@@ -32,6 +32,7 @@ public static class NetCodec
                 w.Write(l.Players.Length);
                 foreach (var p in l.Players) { w.Write(p.Name); w.Write(p.Ready); w.Write(p.IsHost); }
                 Write(w, l.Style);
+                w.Write((byte)l.BotSkill);
                 break;
             case MatchStart s:
                 w.Write((byte)M.Start); w.Write(s.Seed); w.Write(s.YourId);
@@ -96,7 +97,10 @@ public static class NetCodec
         int fill = r.ReadInt32(), you = r.ReadInt32();
         var players = new LobbyPlayer[Count(r, 64)];
         for (int i = 0; i < players.Length; i++) players[i] = new LobbyPlayer(r.ReadString(), r.ReadBoolean(), r.ReadBoolean());
-        return new LobbyInfo(name, fill, players, you, ReadStyle(r));
+        var style = ReadStyle(r);
+        var skill = (BotSkill)r.ReadByte();
+        if (!Enum.IsDefined(skill)) throw new InvalidDataException("Bad bot skill");
+        return new LobbyInfo(name, fill, players, you, style, skill);
     }
 
     private static void Write(BinaryWriter w, MapStyle s)

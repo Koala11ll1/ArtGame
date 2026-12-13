@@ -28,6 +28,7 @@ public sealed class Settings
     public ulong Seed = 2024;
     /// <summary>Map type and day or night, for offline matches and hosted ones.</summary>
     public Artillery.Core.MapStyle Style;
+    public Artillery.Core.BotSkill BotSkill = Artillery.Core.BotSkill.Normal;
     // Multiplayer
     public int Port = Artillery.Core.LanDiscovery.DefaultGamePort;
     /// <summary>Bots fill a hosted match up to this many players.</summary>
@@ -57,6 +58,8 @@ public sealed class Settings
         Artillery.Core.MapStyle.TryParseBiome((string)cfg.GetValue("game", "map", s.Style.Biome.ToString()), out var biome);
         Artillery.Core.MapStyle.TryParseTime((string)cfg.GetValue("game", "time", s.Style.Time.ToString()), out var time);
         s.Style = new Artillery.Core.MapStyle(biome, time);
+        if (Enum.TryParse<Artillery.Core.BotSkill>((string)cfg.GetValue("game", "bot_skill", s.BotSkill.ToString()), out var skill)
+            && Enum.IsDefined(skill)) s.BotSkill = skill;
         s.Port = Math.Clamp((int)cfg.GetValue("net", "port", s.Port), 1024, 65535);
         s.FillTo = Math.Clamp((int)cfg.GetValue("net", "fill_to", s.FillTo), 2, 10);
         s.LastAddress = (string)cfg.GetValue("net", "last_address", s.LastAddress);
@@ -83,6 +86,7 @@ public sealed class Settings
         cfg.SetValue("game", "seed", (long)Seed);
         cfg.SetValue("game", "map", Style.Biome.ToString());
         cfg.SetValue("game", "time", Style.Time.ToString());
+        cfg.SetValue("game", "bot_skill", BotSkill.ToString());
         cfg.SetValue("net", "port", Port);
         cfg.SetValue("net", "fill_to", FillTo);
         cfg.SetValue("net", "last_address", LastAddress);

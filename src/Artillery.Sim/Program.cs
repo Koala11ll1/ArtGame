@@ -1,14 +1,16 @@
 using Artillery.Core;
 
 // Console match: N bots play until someone reaches the kill limit or time runs out.
-// Usage: dotnet run --project src/Artillery.Sim -- [seed] [bots] [forest|desert|mountains]
+// Usage: dotnet run --project src/Artillery.Sim -- [seed] [bots] [forest|desert|mountains] [recruit|easy|normal|hard|veteran]
 ulong seed = args.Length > 0 ? ulong.Parse(args[0]) : 2024;
 int bots = args.Length > 1 ? int.Parse(args[1]) : 6;
 var biome = args.Length > 2 && MapStyle.TryParseBiome(args[2], out var b) ? b : Biome.ForestHills;
+var skill = args.Length > 3 && Enum.TryParse<BotSkill>(args[3], true, out var k) ? k : BotSkill.Normal;
 
 var slots = Enumerable.Range(0, bots).Select(i => new PlayerSlot($"Bot{i + 1}", true)).ToList();
-var m = new MatchState(seed, slots, new MapStyle(biome, DayTime.Night));
-Console.WriteLine($"Seed {seed}, {bots} bots, {biome}");
+var m = new MatchState(seed, slots, new MapStyle(biome, DayTime.Night), skill);
+Console.WriteLine($"Seed {seed}, {bots} bots, {biome}, {skill}");
+int shots = 0, hits = 0; double dmg = 0; var miss = new List<double>();
 foreach (var p in m.Players)
     Console.WriteLine($"  {p.Name,-6} spot {p.SpotIndex} at {m.SpotOf(p).Position}");
 
@@ -20,6 +22,11 @@ while (!m.IsOver)
     {
         switch (e)
         {
+            case ShotFired: shots++; break;
+            case BaseDamaged bd: hits++; dmg += bd.Damage; break;
+            case ShellImpact si:
+                miss.Add(m.Players.Where(p => p.Id != si.ShooterId && p.Alive).Select(p => Vec3.HorizontalDistance(m.SpotOf(p).Position, si.Position)).DefaultIfEmpty(9999).Min());
+                break;
             case BaseDestroyed d:
                 Console.WriteLine($"[{Fmt(m.Time)}] {m.Player(d.AttackerId).Name} destroyed {m.Player(d.TargetId).Name}");
                 break;
@@ -35,6 +42,8 @@ while (!m.IsOver)
 }
 
 Console.WriteLine();
+miss.Sort();
+Console.WriteLine($"Shots {shots}, damage/shot {dmg / Math.Max(1, shots):0}, median miss {(miss.Count > 0 ? miss[miss.Count / 2] : 0):0} m, time {Fmt(m.Time)}");
 Console.WriteLine("Name    Kills Deaths  Damage  Coins  Weapon          First buy");
 foreach (var p in m.Players.OrderByDescending(p => p.Kills))
     Console.WriteLine($"{p.Name,-7} {p.Kills,5} {p.Deaths,6} {p.DamageDealt,7:0} {p.Coins,6:0}  {p.Weapon,-15} {(firstBuy.TryGetValue(p.Id, out var t) ? Fmt(t) : "-")}");

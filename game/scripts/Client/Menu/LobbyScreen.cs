@@ -73,6 +73,12 @@ public partial class LobbyScreen : Node
             grid.AddThemeConstantOverride("v_separation", 8);
             SettingsPanel.AddRow(grid, "menu.landscape", picker.BiomeRow);
             SettingsPanel.AddRow(grid, "menu.daytime", picker.TimeRow);
+            SettingsPanel.AddRow(grid, "menu.difficulty", MapPicker.Choice(server.BotSkill, MapPicker.SkillName, v =>
+            {
+                Net.Server?.SetBotSkill(v);
+                _app.Settings.BotSkill = v;
+                _app.Settings.Save();
+            }, 104));
             col.AddChild(grid);
         }
 
@@ -129,7 +135,7 @@ public partial class LobbyScreen : Node
         _status.Text = Net.IsHost ? "" : T("lobby.waiting");
         _count.Text = T("lobby.players", lobby.Players.Length, Balance.SpotCount);
         _fill.Text = T("lobby.fill", lobby.FillTo);
-        _map.Text = T("lobby.map", MapPicker.Describe(lobby.Style));
+        _map.Text = T("lobby.map", MapPicker.Describe(lobby.Style)) + "  ·  " + T("lobby.bot_skill", MapPicker.SkillName(lobby.BotSkill));
 
         string key = string.Join("|", lobby.Players.Select(p => $"{p.Name}{p.Ready}{p.IsHost}")) + lobby.You;
         if (key != _shownPlayers)

@@ -247,3 +247,47 @@ public class MatchTests
         Assert.Contains(m.Players, p => p.Weapon != WeaponId.Mortar82);
     }
 }
+
+public class BotSkillTests
+{
+    /// <summary>Average damage per shot over a few short bot matches.</summary>
+    private static double DamagePerShot(BotSkill skill)
+    {
+        double dmg = 0;
+        int shots = 0;
+        foreach (ulong seed in new ulong[] { 5, 21, 404 })
+        {
+            var slots = Enumerable.Range(0, 6).Select(i => new PlayerSlot($"B{i}", true)).ToList();
+            var m = new MatchState(seed, slots, default, skill);
+            for (int t = 0; t < 60 * 180 && !m.IsOver; t++)
+            {
+                m.Tick();
+                foreach (var e in m.Events)
+                {
+                    if (e is ShotFired) shots++;
+                    else if (e is BaseDamaged d) dmg += d.Damage;
+                }
+                m.ClearEvents();
+            }
+        }
+        return dmg / Math.Max(1, shots);
+    }
+
+    [Fact]
+    public void HigherSkillHitsHarder()
+    {
+        double recruit = DamagePerShot(BotSkill.Recruit);
+        double normal = DamagePerShot(BotSkill.Normal);
+        double veteran = DamagePerShot(BotSkill.Veteran);
+        Assert.True(recruit < normal && normal < veteran, $"recruit {recruit:0}, normal {normal:0}, veteran {veteran:0}");
+        Assert.True(veteran > recruit * 1.6, $"recruit {recruit:0}, veteran {veteran:0}");
+    }
+
+    [Fact]
+    public void BotsThatReplaceLeaversUseTheMatchSkill()
+    {
+        var m = new MatchState(3, new[] { new PlayerSlot("A", false), new PlayerSlot("B", true) }, default, BotSkill.Easy);
+        m.SetBot(0, true);
+        Assert.Equal(BotSkill.Easy, m.BotSkill);
+    }
+}

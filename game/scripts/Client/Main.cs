@@ -9,7 +9,8 @@ namespace NightArtillery.Client;
 
 /// <summary>
 /// Match setup. Defaults come from the saved <see cref="Settings"/>; the command line overrides them:
-/// -- --seed 42 --bots 5 --name Vlad --map desert|forest|mountains --time day|night --lang en --no-volumetric --trees 0.5
+/// -- --seed 42 --bots 5 --name Vlad --map desert|forest|mountains --time day|night
+/// --difficulty recruit|easy|normal|hard|veteran --lang en --no-volumetric --trees 0.5
 /// --play --screenshots DIR --preview DIR.
 /// Any of --seed, --bots, --name, --play, --screenshots, --preview skips the main menu and starts the match at once.
 /// </summary>
@@ -21,6 +22,7 @@ public sealed class GameArgs
     public int Bots = 5;
     /// <summary>Map type and day or night (offline match, or the match a host starts).</summary>
     public MapStyle Style;
+    public BotSkill BotSkill = BotSkill.Normal;
     public string Name = "Vlad";
     public string Locale = "uk";
     public bool VolumetricFog = true;
@@ -47,7 +49,7 @@ public sealed class GameArgs
     public static GameArgs FromSettings(Settings s) => new()
     {
         Name = s.Name, Bots = s.Bots, Locale = s.Locale, VolumetricFog = s.VolumetricFog, TreeDensity = s.TreeDensity,
-        RandomSeed = s.RandomSeed, Seed = s.RandomSeed ? NewSeed() : s.Seed, Style = s.Style,
+        RandomSeed = s.RandomSeed, Seed = s.RandomSeed ? NewSeed() : s.Seed, Style = s.Style, BotSkill = s.BotSkill,
     };
 
     public static ulong NewSeed() => (ulong)Random.Shared.Next(1, 1_000_000);
@@ -69,6 +71,7 @@ public sealed class GameArgs
                 case "--name": g.Name = Next(); g.StartsMatch = true; break;
                 case "--play": g.StartsMatch = true; break;
                 case "--map": if (MapStyle.TryParseBiome(Next(), out var biome)) g.Style = g.Style with { Biome = biome }; break;
+                case "--difficulty": if (Enum.TryParse<BotSkill>(Next(), true, out var skill) && Enum.IsDefined(skill)) g.BotSkill = skill; break;
                 case "--time": if (MapStyle.TryParseTime(Next(), out var time)) g.Style = g.Style with { Time = time }; break;
                 case "--lang": g.Locale = Next(); break;
                 case "--no-volumetric": g.VolumetricFog = false; break;
@@ -117,11 +120,16 @@ public partial class Main : Node3D
     private EndScreen? _end;
 
     /// <summary>A match with the local player and bots. The match logic lives in <see cref="MatchHost"/>.</summary>
-    public static Main Create(GameArgs args, App app) => new() { Name = "Match", Args = args, _app = app };
+    /// <remarks>
+    /// The match must be Pausable explicitly: <see cref="App"/> runs with ProcessMode Always (network, menus), and
+    /// an inherited Always would keep the battle running under the pause menu.
+    /// </remarks>
+    public static Main Create(GameArgs args, App app) =>
+        new() { Name = "Match", Args = args, _app = app, ProcessMode = ProcessModeEnum.Pausable };
 
     /// <summary>A networked match: shows the client's replica; the server decides everything.</summary>
     public static Main CreateOnline(GameArgs args, App app, ClientSession client) =>
-        new() { Name = "Match", Args = args, _app = app, _online = client, LocalId = client.LocalId };
+        new() { Name = "Match", Args = args, _app = app, _online = client, LocalId = client.LocalId, ProcessMode = ProcessModeEnum.Pausable };
 
     public override void _Ready()
     {
@@ -132,7 +140,7 @@ public partial class Main : Node3D
             var slots = new List<PlayerSlot> { new(Args.Name, false) };
             string[] botNames = { "Ворон", "Сокіл", "Беркут", "Яструб", "Пугач", "Шуліка", "Лунь", "Кречет", "Орлан" };
             for (int i = 0; i < Args.Bots; i++) slots.Add(new PlayerSlot(botNames[i], true));
-            Host = MatchHost.Create(Args.Seed, slots, Args.Style);
+            Host = MatchHost.Create(Args.Seed, slots, Args.Style, Args.BotSkill);
         }
         AddChild(Host);
         var match = Host.Match;
