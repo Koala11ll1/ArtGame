@@ -1,0 +1,99 @@
+using System.Collections.Generic;
+using Godot;
+
+namespace NightArtillery.Client;
+
+/// <summary>Shared materials. Built once, reused by every model so draw calls batch well.</summary>
+public static class Materials
+{
+    private static Dictionary<string, Material>? _all;
+
+    public static IReadOnlyDictionary<string, Material> All => _all ??= Create();
+
+    public static Material Get(string key) => All[key];
+
+    private static ShaderMaterial Shader(string path, params (string name, Variant value)[] p)
+    {
+        var m = new ShaderMaterial { Shader = GD.Load<Shader>(path) };
+        foreach (var (name, value) in p) m.SetShaderParameter(name, value);
+        return m;
+    }
+
+    private static StandardMaterial3D Std(Color albedo, float roughness = 0.8f, float metallic = 0f)
+        => new() { AlbedoColor = albedo, Roughness = roughness, Metallic = metallic };
+
+    private static StandardMaterial3D Emissive(Color c, float energy)
+        => new()
+        {
+            AlbedoColor = c,
+            EmissionEnabled = true,
+            Emission = c,
+            EmissionEnergyMultiplier = energy,
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+        };
+
+    private static Dictionary<string, Material> Create()
+    {
+        const string sh = "res://assets/shaders/";
+        var d = new Dictionary<string, Material>
+        {
+            ["stone"] = Shader(sh + "stone.gdshader"),
+            ["stone_dark"] = Shader(sh + "stone.gdshader",
+                ("stone_color", new Color(0.30f, 0.29f, 0.28f)), ("block_size", new Vector2(0.9f, 0.45f))),
+            ["paving"] = Shader(sh + "stone.gdshader",
+                ("stone_color", new Color(0.32f, 0.29f, 0.25f)), ("block_size", new Vector2(0.75f, 0.75f)),
+                ("mortar_width", 0.05f), ("moss", 0.8f)),
+            ["roof"] = Shader(sh + "roof.gdshader"),
+            ["roof_slate"] = Shader(sh + "roof.gdshader", ("tile_color", new Color(0.13f, 0.14f, 0.17f))),
+            ["wood"] = Shader(sh + "wood.gdshader"),
+            ["wood_dark"] = Shader(sh + "wood.gdshader", ("wood_color", new Color(0.15f, 0.10f, 0.06f))),
+            ["metal"] = Shader(sh + "painted_metal.gdshader"),
+            ["metal_tan"] = Shader(sh + "painted_metal.gdshader", ("paint_color", new Color(0.33f, 0.30f, 0.20f))),
+            ["metal_dark"] = Std(new Color(0.08f, 0.08f, 0.08f), 0.45f, 0.8f),
+            ["steel"] = Std(new Color(0.45f, 0.45f, 0.46f), 0.3f, 0.95f),
+            ["rubber"] = Std(new Color(0.04f, 0.04f, 0.04f), 0.9f),
+            ["sandbag"] = Std(new Color(0.36f, 0.31f, 0.21f), 1.0f),
+            ["dark"] = Std(new Color(0.01f, 0.01f, 0.01f), 1.0f),
+            ["window"] = Emissive(new Color(1.0f, 0.62f, 0.25f), 2.2f),
+            ["flame"] = Emissive(new Color(1.0f, 0.55f, 0.15f), 6.0f),
+            ["rocket_tip"] = Std(new Color(0.45f, 0.08f, 0.05f), 0.5f, 0.3f),
+            ["brass"] = Std(new Color(0.55f, 0.42f, 0.18f), 0.35f, 0.9f),
+            ["foliage"] = new StandardMaterial3D
+            {
+                VertexColorUseAsAlbedo = true,
+                AlbedoColor = Colors.White,
+                Roughness = 1.0f,
+            },
+            ["bark"] = Std(new Color(0.16f, 0.11f, 0.08f), 1.0f),
+            ["rock"] = new StandardMaterial3D
+            {
+                VertexColorUseAsAlbedo = true,
+                AlbedoColor = new Color(0.36f, 0.35f, 0.34f),
+                Roughness = 0.95f,
+            },
+        };
+        return d;
+    }
+
+    /// <summary>Cloth material in a team color (banners).</summary>
+    public static Material Cloth(Color c) => new StandardMaterial3D
+    {
+        AlbedoColor = c,
+        Roughness = 0.9f,
+        CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+    };
+
+    public static ShaderMaterial Fx(Color color, float intensity)
+    {
+        var m = new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shaders/fx_additive.gdshader") };
+        m.SetShaderParameter("color", color);
+        m.SetShaderParameter("intensity", intensity);
+        return m;
+    }
+
+    public static IReadOnlyDictionary<string, Material> WithCloth(Color team)
+    {
+        var d = new Dictionary<string, Material>(All) { ["cloth"] = Cloth(team) };
+        return d;
+    }
+}

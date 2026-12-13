@@ -36,6 +36,23 @@ public static class Ballistics
         return wind * (0.5 * t * t);
     }
 
+    /// <summary>
+    /// Finds azimuth and nominal distance that land a shell on <paramref name="target"/> with the given wind
+    /// and real terrain, by iterating the simulation. Used by tools and as the reference for aim assists.
+    /// </summary>
+    public static (double azimuth, double distance) SolveAim(Vec3 muzzle, Vec2 target, double velocity, double maxRange, Vec2 wind, ITerrain terrain, int iterations = 8)
+    {
+        var from = new Vec2(muzzle.X, muzzle.Z);
+        var aim = target;
+        for (int k = 0; k < iterations; k++)
+        {
+            double d = Math.Clamp((aim - from).Length, Balance.MinFireDistance, maxRange);
+            var hit = PredictImpact(muzzle, AzimuthTo(from, aim), PitchFor(d, velocity), velocity, wind, terrain);
+            aim += target - new Vec2(hit.X, hit.Z);
+        }
+        return (AzimuthTo(from, aim), Math.Clamp((aim - from).Length, Balance.MinFireDistance, maxRange));
+    }
+
     /// <summary>Simulates a whole flight and returns the impact point (or the last point after the time limit).</summary>
     public static Vec3 PredictImpact(Vec3 origin, double azimuth, double pitch, double velocity, Vec2 wind, ITerrain terrain)
     {

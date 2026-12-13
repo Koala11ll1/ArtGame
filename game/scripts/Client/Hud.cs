@@ -1,0 +1,294 @@
+using System.Collections.Generic;
+using System.Linq;
+using Artillery.Core;
+using Godot;
+using NightArtillery.Server;
+using static NightArtillery.Client.Localization;
+
+namespace NightArtillery.Client;
+
+public partial class Hud : Control
+{
+    private MatchHost _host = null!;
+    private int _me;
+    private AimController _aim = null!;
+    private Camera3D _cam = null!;
+
+    private Label _name = null!, _hpText = null!, _coins = null!, _weapon = null!, _reloadText = null!, _aimText = null!;
+    private ProgressBar _hp = null!, _reload = null!;
+    private Label _incoming = null!, _center = null!, _centerSub = null!, _hint = null!;
+    private WindGauge _wind = null!;
+    private VBoxContainer _feed = null!;
+    private PanelContainer _scoreboard = null!;
+    private GridContainer _scoreGrid = null!;
+    private readonly List<(Label label, double until)> _feedItems = new();
+    private double _incomingUntil;
+    private double _now;
+
+    public static Hud Create(MatchHost host, int me, AimController aim, Camera3D cam)
+    {
+        var h = new Hud { _host = host, _me = me, _aim = aim, _cam = cam, Name = "Hud" };
+        h.SetAnchorsPreset(LayoutPreset.FullRect);
+        h.MouseFilter = MouseFilterEnum.Ignore;
+        h.Build();
+        return h;
+    }
+
+    private void Build()
+    {
+        // Top-left: player panel
+        var tl = new VBoxContainer { CustomMinimumSize = new Vector2(330, 0) };
+        _name = UiStyle.Label("", 20, UiStyle.Accent);
+        tl.AddChild(_name);
+        var hpRow = new HBoxContainer();
+        hpRow.AddChild(UiStyle.Label(T("hud.hp"), 15, UiStyle.Dim));
+        _hpText = UiStyle.Label("", 15);
+        _hpText.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _hpText.HorizontalAlignment = HorizontalAlignment.Right;
+        hpRow.AddChild(_hpText);
+        tl.AddChild(hpRow);
+        _hp = UiStyle.Bar(new Color(0.35f, 0.80f, 0.35f), 12);
+        tl.AddChild(_hp);
+        _coins = UiStyle.Label("", 22, new Color(1f, 0.84f, 0.35f));
+        tl.AddChild(_coins);
+        var tlp = UiStyle.PanelOf(tl);
+        tlp.Position = new Vector2(24, 24);
+        AddChild(tlp);
+
+        // Top-right: wind
+        _wind = new WindGauge { CustomMinimumSize = new Vector2(220, 170) };
+        var wp = UiStyle.PanelOf(_wind);
+        wp.SetAnchorsPreset(LayoutPreset.TopRight);
+        wp.Position = new Vector2(-260, 24);
+        wp.GrowHorizontal = GrowDirection.Begin;
+        AddChild(wp);
+
+        // Bottom-center: weapon, reload, aim
+        var bc = new VBoxContainer { CustomMinimumSize = new Vector2(460, 0) };
+        _weapon = UiStyle.Label("", 22, UiStyle.Accent);
+        _weapon.HorizontalAlignment = HorizontalAlignment.Center;
+        bc.AddChild(_weapon);
+        _reload = UiStyle.Bar(UiStyle.Accent, 10);
+        bc.AddChild(_reload);
+        _reloadText = UiStyle.Label("", 14, UiStyle.Dim);
+        _reloadText.HorizontalAlignment = HorizontalAlignment.Center;
+        bc.AddChild(_reloadText);
+        _aimText = UiStyle.Label("", 24);
+        _aimText.HorizontalAlignment = HorizontalAlignment.Center;
+        bc.AddChild(_aimText);
+        var bcp = UiStyle.PanelOf(bc);
+        bcp.SetAnchorsPreset(LayoutPreset.CenterBottom);
+        bcp.Position = new Vector2(-250, -170);
+        AddChild(bcp);
+
+        // Kill feed under the wind gauge
+        _feed = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Begin };
+        _feed.SetAnchorsPreset(LayoutPreset.TopRight);
+        _feed.Position = new Vector2(-460, 230);
+        _feed.CustomMinimumSize = new Vector2(430, 0);
+        AddChild(_feed);
+
+        // Incoming warning
+        _incoming = UiStyle.Label(T("hud.incoming"), 34, UiStyle.Danger);
+        _incoming.SetAnchorsPreset(LayoutPreset.CenterTop);
+        _incoming.Position = new Vector2(-170, 110);
+        _incoming.Visible = false;
+        AddChild(_incoming);
+
+        // Center message (destroyed / match over)
+        var cbox = new VBoxContainer();
+        cbox.SetAnchorsPreset(LayoutPreset.Center);
+        cbox.Position = new Vector2(-300, -90);
+        cbox.CustomMinimumSize = new Vector2(600, 0);
+        _center = UiStyle.Label("", 48, UiStyle.Danger);
+        _center.HorizontalAlignment = HorizontalAlignment.Center;
+        _centerSub = UiStyle.Label("", 22);
+        _centerSub.HorizontalAlignment = HorizontalAlignment.Center;
+        cbox.AddChild(_center);
+        cbox.AddChild(_centerSub);
+        AddChild(cbox);
+
+        // Crosshair-free hint line
+        _hint = UiStyle.Label(T("hud.hint"), 13, new Color(0.75f, 0.75f, 0.72f, 0.75f));
+        _hint.SetAnchorsPreset(LayoutPreset.BottomLeft);
+        _hint.Position = new Vector2(24, -34);
+        AddChild(_hint);
+
+        // Scoreboard
+        _scoreGrid = new GridContainer { Columns = 6 };
+        _scoreGrid.AddThemeConstantOverride("h_separation", 28);
+        _scoreGrid.AddThemeConstantOverride("v_separation", 6);
+        var sv = new VBoxContainer();
+        var st = UiStyle.Label(T("score.title"), 26, UiStyle.Accent);
+        st.HorizontalAlignment = HorizontalAlignment.Center;
+        sv.AddChild(st);
+        sv.AddChild(_scoreGrid);
+        _scoreboard = UiStyle.PanelOf(sv, new Color(0.02f, 0.03f, 0.05f, 0.88f));
+        _scoreboard.SetAnchorsPreset(LayoutPreset.Center);
+        _scoreboard.Position = new Vector2(-380, -220);
+        _scoreboard.CustomMinimumSize = new Vector2(760, 0);
+        _scoreboard.Visible = false;
+        AddChild(_scoreboard);
+    }
+
+    public bool ScoreboardVisible
+    {
+        get => _scoreboard.Visible;
+        set => _scoreboard.Visible = value;
+    }
+
+    public void ShowHints(bool v) => _hint.Visible = v;
+
+    public void OnEvent(GameEvent e)
+    {
+        var m = _host.Match;
+        switch (e)
+        {
+            case BaseDestroyed d:
+                AddFeed(T("hud.killfeed", m.Player(d.AttackerId).Name, m.Player(d.TargetId).Name),
+                    d.AttackerId == _me ? UiStyle.Good : d.TargetId == _me ? UiStyle.Danger : UiStyle.Text);
+                break;
+            case BaseDamaged dmg when dmg.AttackerId == _me:
+                AddFeed(T("hud.hit", Mathf.RoundToInt((float)(dmg.Damage * Balance.CoinsPerDamage))), UiStyle.Accent);
+                break;
+            case BaseRevealed r when r.ObserverId == _me:
+                AddFeed(T("hud.revealed", m.Player(r.TargetId).Name), new Color(1f, 0.55f, 0.4f));
+                break;
+            case ShotFired s when s.ShooterId != _me:
+                // Incoming if the shot is heading close to our base (server would send this only post-apex).
+                var my = m.SpotOf(m.Player(_me)).Position;
+                var origin = m.MuzzleOfSpot(s.SpotIndex);
+                var land = origin + Ballistics.Direction(s.Azimuth, 0) * (s.Velocity * s.Velocity / Balance.Gravity * System.Math.Sin(2 * s.Pitch));
+                if (Vec3.HorizontalDistance(land, my) < 180) _incomingUntil = _now + 8;
+                break;
+        }
+    }
+
+    public void FlashIncoming(double seconds) => _incomingUntil = _now + seconds;
+
+    private void AddFeed(string text, Color color)
+    {
+        var l = UiStyle.Label(text, 17, color);
+        l.HorizontalAlignment = HorizontalAlignment.Right;
+        l.CustomMinimumSize = new Vector2(430, 0);
+        _feed.AddChild(l);
+        _feedItems.Add((l, _now + 7));
+        if (_feedItems.Count > 6)
+        {
+            _feedItems[0].label.QueueFree();
+            _feedItems.RemoveAt(0);
+        }
+    }
+
+    public override void _Process(double delta)
+    {
+        _now += delta;
+        var m = _host.Match;
+        var me = m.Player(_me);
+        var stats = me.Stats;
+
+        _name.Text = me.Name;
+        _hp.Value = me.Hp / Balance.BaseHp;
+        _hpText.Text = $"{me.Hp:0} / {Balance.BaseHp:0}";
+        _coins.Text = $"◉ {me.Coins:0}";
+        _weapon.Text = T(Balance.Weapon(me.Weapon).Key);
+        _reload.Value = me.ReloadProgress;
+        _reloadText.Text = me.CanFire ? T("hud.ready") : $"{T("hud.reload")} {me.ReloadTimer:0.0} с";
+        _aimText.Text = $"{T("hud.azimuth")} {Mathf.RadToDeg((float)_aim.Azimuth):000.0}°   ·   {T("hud.distance")} {_aim.Distance:0} / {stats.Range:0} м";
+
+        var wind = m.CurrentWind;
+        _wind.Wind = new Vector2((float)wind.X, (float)wind.Z);
+        _wind.CameraYaw = _cam.GlobalRotation.Y;
+        _wind.Change = Wind.TimeToChange(m.Time);
+
+        _incoming.Visible = _now < _incomingUntil && ((int)(_now * 3) % 2 == 0);
+
+        for (int i = _feedItems.Count - 1; i >= 0; i--)
+            if (_feedItems[i].until < _now)
+            {
+                _feedItems[i].label.QueueFree();
+                _feedItems.RemoveAt(i);
+            }
+
+        if (m.IsOver)
+        {
+            _center.Text = T("hud.match_over");
+            _center.AddThemeColorOverride("font_color", UiStyle.Accent);
+            _centerSub.Text = T("hud.winner", m.Player(m.WinnerId).Name);
+        }
+        else if (!me.Alive)
+        {
+            _center.Text = T("hud.destroyed");
+            _centerSub.Text = T("hud.respawn", System.Math.Ceiling(me.RespawnTimer));
+        }
+        else
+        {
+            _center.Text = "";
+            _centerSub.Text = "";
+        }
+
+        if (_scoreboard.Visible) RefreshScoreboard();
+    }
+
+    private void RefreshScoreboard()
+    {
+        foreach (var c in _scoreGrid.GetChildren()) c.QueueFree();
+        foreach (var h in new[] { "score.name", "score.kills", "score.deaths", "score.damage", "score.weapon", "hud.hp" })
+            _scoreGrid.AddChild(UiStyle.Label(T(h), 16, UiStyle.Dim));
+        foreach (var p in _host.Match.Players.OrderByDescending(p => p.Kills).ThenByDescending(p => p.DamageDealt))
+        {
+            var c = p.Id == _me ? UiStyle.Accent : UiStyle.Text;
+            var nameLabel = UiStyle.Label("■ " + p.Name, 18, c);
+            _scoreGrid.AddChild(nameLabel);
+            _scoreGrid.AddChild(UiStyle.Label(p.Kills.ToString(), 18, c));
+            _scoreGrid.AddChild(UiStyle.Label(p.Deaths.ToString(), 18, c));
+            _scoreGrid.AddChild(UiStyle.Label(p.DamageDealt.ToString("0"), 18, c));
+            _scoreGrid.AddChild(UiStyle.Label(T(Balance.Weapon(p.Weapon).Key), 18, c));
+            _scoreGrid.AddChild(UiStyle.Label(p.Alive ? $"{p.Hp:0}" : "—", 18, p.Alive ? c : UiStyle.Danger));
+        }
+    }
+}
+
+/// <summary>Wind arrow relative to the camera view direction.</summary>
+public partial class WindGauge : Control
+{
+    public Vector2 Wind;
+    public float CameraYaw;
+    public double Change;
+
+    public override void _Process(double delta) => QueueRedraw();
+
+    public override void _Draw()
+    {
+        var font = GetThemeDefaultFont();
+        var center = new Vector2(Size.X / 2, 78);
+        const float r = 52;
+        DrawArc(center, r, 0, Mathf.Tau, 48, new Color(1, 1, 1, 0.25f), 2, true);
+        for (int i = 0; i < 12; i++)
+        {
+            float a = Mathf.Tau * i / 12;
+            var d = new Vector2(Mathf.Sin(a), -Mathf.Cos(a));
+            DrawLine(center + d * (r - (i % 3 == 0 ? 9 : 5)), center + d * r, new Color(1, 1, 1, 0.4f), 2);
+        }
+        // Up on the gauge = the direction the camera looks.
+        float windAngleWorld = Mathf.Atan2(Wind.X, -Wind.Y); // 0 = north (−Z)
+        float camHeading = -CameraYaw;                         // camera forward heading
+        float a2 = windAngleWorld - camHeading;
+        var dir = new Vector2(Mathf.Sin(a2), -Mathf.Cos(a2));
+        float strength = Wind.Length();
+        float len = r * (0.35f + 0.6f * Mathf.Clamp(strength / 3f, 0, 1));
+        var tip = center + dir * len;
+        var tail = center - dir * len * 0.6f;
+        var col = UiStyle.Accent;
+        DrawLine(tail, tip, col, 4, true);
+        var side = new Vector2(-dir.Y, dir.X);
+        DrawColoredPolygon(new[] { tip + dir * 6, tip - dir * 12 + side * 9, tip - dir * 12 - side * 9 }, col);
+        // North marker
+        float na = -camHeading;
+        var nd = new Vector2(Mathf.Sin(na), -Mathf.Cos(na));
+        DrawString(font, center + nd * (r + 12) - new Vector2(5, -6), "N", HorizontalAlignment.Left, -1, 14, UiStyle.Danger);
+
+        DrawString(font, new Vector2(8, 152), $"{Localization.T("hud.wind")} {strength:0.0} м/с²", HorizontalAlignment.Left, -1, 18, UiStyle.Text);
+        DrawString(font, new Vector2(8, 170), Localization.T("hud.wind_change", Mathf.CeilToInt((float)Change)), HorizontalAlignment.Left, -1, 13, UiStyle.Dim);
+    }
+}
