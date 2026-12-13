@@ -8,6 +8,8 @@ public sealed class PlayerState
     public int Id { get; }
     public string Name { get; }
     public bool IsBot { get; internal set; }
+    public Team Team { get; }
+    public PlayerLook Look { get; }
 
     public int SpotIndex { get; internal set; }
     /// <summary>Keep integrity; the base falls when it reaches zero.</summary>
@@ -49,11 +51,13 @@ public sealed class PlayerState
     public IReadOnlyCollection<WeaponId> OwnedWeapons => Owned;
     public IReadOnlyList<int> UpgradeLevels => Upgrades;
 
-    public PlayerState(int id, string name, bool isBot)
+    public PlayerState(int id, string name, bool isBot, Team team = Team.None, PlayerLook look = default)
     {
         Id = id;
         Name = name;
         IsBot = isBot;
+        Team = team;
+        Look = look;
     }
 
     public WeaponStats Stats => WeaponStats.Compute(Weapon, Upgrades);

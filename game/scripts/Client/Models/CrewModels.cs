@@ -13,12 +13,13 @@ public partial class CrewView : Node3D
 {
     private readonly List<Soldier> _men = new();
     private Color _team;
+    private PlayerLook _look;
     private WeaponId _weapon = (WeaponId)(-1);
     private float _sinceShot = 99f;
 
     private readonly record struct Slot(Vector3 At, Vector3 LookAt);
 
-    public static CrewView Create(Color team) => new() { Name = "Crew", _team = team };
+    public static CrewView Create(Color team, PlayerLook look = default) => new() { Name = "Crew", _team = team, _look = look };
 
     /// <summary>Called on every shot of this base.</summary>
     public void OnShot() => _sinceShot = 0;
@@ -35,7 +36,7 @@ public partial class CrewView : Node3D
 
         while (_men.Count < count)
         {
-            var s = Soldier.Create(_team, Outfit.Gunner, _men.Count * 1.9f);
+            var s = Soldier.Create(_team, Outfit.Gunner, _men.Count * 1.9f, _look);
             AddChild(s);
             _men.Add(s);
             _weapon = (WeaponId)(-1); // re-place everyone
@@ -143,7 +144,7 @@ public partial class SentryView : Node3D
     private const float StrideRadians = Mathf.Tau / 1.25f; // one full cycle per 1.25 m
     private readonly List<Patrol> _patrols = new();
 
-    public static SentryView Create(Color team, ulong seed)
+    public static SentryView Create(Color team, ulong seed, PlayerLook look = default)
     {
         var v = new SentryView { Name = "Sentries" };
         var rng = new System.Random((int)(seed % int.MaxValue));
@@ -156,7 +157,7 @@ public partial class SentryView : Node3D
         };
         foreach (var (a, b, outward) in walks)
         {
-            var man = Soldier.Create(team, Outfit.Sentry, (float)rng.NextDouble() * 10);
+            var man = Soldier.Create(team, Outfit.Sentry, (float)rng.NextDouble() * 10, look);
             v.AddChild(man);
             v._patrols.Add(new Patrol
             {
@@ -166,7 +167,7 @@ public partial class SentryView : Node3D
         }
 
         // Gate guard: stands outside the gate next to the torch.
-        var guard = Soldier.Create(team, Outfit.Sentry, 3.3f);
+        var guard = Soldier.Create(team, Outfit.Sentry, 3.3f, look);
         guard.Position = new Vector3(3.6f, 0, half + 4.6f);
         guard.Rotation = new Vector3(0, Mathf.Pi, 0); // faces south, away from the castle
         guard.Snap(Pose.Guard);

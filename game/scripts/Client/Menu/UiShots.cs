@@ -40,7 +40,22 @@ public static class UiShots
             app.HostGame("Vlad", 7795, 6, new MapStyle(Biome.Desert, DayTime.Day));
             for (int i = 0; i < 60 && app.Net.Upnp.State == Net.PortMapper.Status.Working; i++) await Frames(10);
             await Frames(20);
+            app.Net.Client!.Send(new Say("Привіт! Я за синіх [b]не жирний[/b]", false));
+            await Frames(60);
             Shot("lobby_host");
+
+            // The same lobby starts a networked match: chat, map and scoreboard with teams
+            app.Net.Client.Send(new StartRequest());
+            for (int i = 0; i < 60 && app.Current is not Main; i++) await Frames(10);
+            var online = (Main)app.Current!;
+            app.Net.Client.Send(new Say("Наводжу на точку 4", true));
+            await Frames(60);
+            online.GetNode<ChatBox>("UI/Chat").Open(teamOnly: true);
+            await Frames(6);
+            Shot("battle_chat");
+            online.Map.Visible = true;
+            await Frames(60);
+            Shot("battle_map");
             app.ShowMenu();
             await Frames(10);
 

@@ -88,7 +88,7 @@ public sealed class BotBrain
     private void PickTarget(MatchState match, PlayerState me, WeaponStats stats, Vec2 my2)
     {
         var candidates = match.Players
-            .Where(p => p.Id != me.Id && p.Alive && InRange(match, me, p, stats))
+            .Where(p => !match.AreAllies(p.Id, me.Id) && p.Alive && InRange(match, me, p, stats))
             .ToList();
         if (candidates.Count == 0) { _targetId = -1; return; }
 

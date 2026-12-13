@@ -158,9 +158,9 @@ public partial class Soldier : Node3D
     public bool CarryingBricks { get => _bricks?.Visible ?? false; set { if (_bricks != null) _bricks.Visible = value; } }
     public bool CarryingPlank { get => _plank?.Visible ?? false; set { if (_plank != null) _plank.Visible = value; } }
 
-    public static Soldier Create(Color team, Outfit outfit, float breathSeed = 0)
+    public static Soldier Create(Color team, Outfit outfit, float breathSeed = 0, Artillery.Core.PlayerLook picked = default)
     {
-        var look = FigureLook.For(outfit, breathSeed);
+        var look = FigureLook.For(outfit, breathSeed, picked);
         var s = new Soldier { Name = outfit.ToString(), Outfit = outfit, _breath = breathSeed, Look = look };
         if (s.BuildRig(team, outfit, look))
         {
@@ -296,7 +296,7 @@ public partial class Soldier : Node3D
             _ => "",
         };
         // Skin-coloured parts also depend on the material set
-        string key = $"{outfit}|{team.ToHtml()}|{part}|{variant}|{(variant.Length > 0 ? look.Skin.ToString() : "")}";
+        string key = $"{outfit}|{team.ToHtml()}|{part}|{look.Camo}|{variant}|{(variant.Length > 0 ? look.Skin.ToString() : "")}";
         if (Parts.TryGetValue(key, out var mesh)) return mesh;
         var mats = look.Materials(team);
         mesh = part switch

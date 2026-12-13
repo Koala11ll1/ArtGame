@@ -9,11 +9,12 @@ namespace Artillery.Core;
 public static class NetCodec
 {
     /// <summary>Bump on any change to the messages or the rules, so old builds can't join.</summary>
-    public const int Protocol = 5;
+    public const int Protocol = 6;
 
     public const int MaxNameLength = 16;
+    public const int MaxChatLength = 200;
 
-    private enum M : byte { Hello = 1, SetReady, Intent, Rejected, Lobby, Start, Event, Snapshot }
+    private enum M : byte { Hello = 1, SetReady, Intent, Rejected, Lobby, Start, Event, Snapshot, Profile, SetUp, StartRequest, Say, Chat }
     private enum E : byte { Shot = 1, Impact, Damaged, Destroyed, Revealed, Repaired, FortStarted, FortDone, Coins, Respawned, Ended, MenKilled }
     private enum I : byte { Fire = 1, BuyWeapon, Equip, Upgrade, Crew, Hold, Builder, Fort }
 
@@ -25,19 +26,24 @@ public static class NetCodec
         {
             case Hello h: w.Write((byte)M.Hello); w.Write(h.Name); w.Write(h.Protocol); w.Write(h.RejoinKey); break;
             case SetReady r: w.Write((byte)M.SetReady); w.Write(r.Ready); break;
+            case SetProfile p: w.Write((byte)M.Profile); w.Write(p.Name); w.Write((byte)p.Team); w.Write(p.Look.ToBytes()); break;
+            case SetUpMatch u: w.Write((byte)M.SetUp); Write(w, u.Style); w.Write((byte)u.BotSkill); break;
+            case StartRequest: w.Write((byte)M.StartRequest); break;
+            case Say s: w.Write((byte)M.Say); w.Write(s.Text); w.Write(s.TeamOnly); break;
+            case ChatMsg c: w.Write((byte)M.Chat); w.Write(c.From); w.Write((byte)c.Team); w.Write(c.TeamOnly); w.Write(c.Text); break;
             case IntentMsg i: w.Write((byte)M.Intent); Write(w, i.Intent); break;
             case Rejected r: w.Write((byte)M.Rejected); w.Write((byte)r.Reason); break;
             case LobbyInfo l:
                 w.Write((byte)M.Lobby); w.Write(l.ServerName); w.Write(l.FillTo); w.Write(l.You);
                 w.Write(l.Players.Length);
-                foreach (var p in l.Players) { w.Write(p.Name); w.Write(p.Ready); w.Write(p.IsHost); }
+                foreach (var p in l.Players) { w.Write(p.Name); w.Write(p.Ready); w.Write(p.IsLeader); w.Write((byte)p.Team); w.Write(p.Look.ToBytes()); }
                 Write(w, l.Style);
                 w.Write((byte)l.BotSkill);
                 break;
             case MatchStart s:
                 w.Write((byte)M.Start); w.Write(s.Seed); w.Write(s.YourId);
                 w.Write(s.Slots.Length);
-                foreach (var p in s.Slots) { w.Write(p.Name); w.Write(p.IsBot); }
+                foreach (var p in s.Slots) { w.Write(p.Name); w.Write(p.IsBot); w.Write((byte)p.Team); w.Write(p.Look.ToBytes()); }
                 Write(w, s.State);
                 w.Write(s.Revealed.Length);
                 foreach (var r in s.Revealed) Write(w, r);
@@ -60,6 +66,11 @@ public static class NetCodec
             {
                 M.Hello => ReadHello(r),
                 M.SetReady => new SetReady(r.ReadBoolean()),
+                M.Profile => new SetProfile(Name(r.ReadString()), ReadTeam(r), ReadLook(r)),
+                M.SetUp => new SetUpMatch(ReadStyle(r), ReadSkill(r)),
+                M.StartRequest => new StartRequest(),
+                M.Say => new Say(Chat(r.ReadString()), r.ReadBoolean()),
+                M.Chat => new ChatMsg(r.ReadString(), ReadTeam(r), r.ReadBoolean(), Chat(r.ReadString())),
                 M.Intent => new IntentMsg(ReadIntent(r)),
                 M.Rejected => new Rejected((RejectReason)r.ReadByte()),
                 M.Lobby => ReadLobby(r),
@@ -80,9 +91,32 @@ public static class NetCodec
     /// <summary>Trims and shortens a player name; empty names become "?".</summary>
     public static string Name(string s)
     {
-        s = new string(s.Where(c => !char.IsControl(c)).ToArray()).Trim();
-        if (s.Length > MaxNameLength) s = s[..MaxNameLength];
+        s = Clean(s, MaxNameLength);
         return s.Length == 0 ? "?" : s;
+    }
+
+    /// <summary>One line of chat, trimmed and shortened.</summary>
+    public static string Chat(string s) => Clean(s, MaxChatLength);
+
+    private static string Clean(string s, int max)
+    {
+        s = new string(s.Where(c => !char.IsControl(c)).ToArray()).Trim();
+        return s.Length > max ? s[..max] : s;
+    }
+
+    private static Team ReadTeam(BinaryReader r)
+    {
+        var t = (Team)r.ReadByte();
+        return Enum.IsDefined(t) ? t : throw new InvalidDataException("Bad team");
+    }
+
+    private static PlayerLook ReadLook(BinaryReader r) =>
+        PlayerLook.TryRead(r.ReadBytes(PlayerLook.Size), out var look) ? look : throw new InvalidDataException("Bad look");
+
+    private static BotSkill ReadSkill(BinaryReader r)
+    {
+        var skill = (BotSkill)r.ReadByte();
+        return Enum.IsDefined(skill) ? skill : throw new InvalidDataException("Bad bot skill");
     }
 
     private static int Count(BinaryReader r, int max)
@@ -107,11 +141,9 @@ public static class NetCodec
         string name = r.ReadString();
         int fill = r.ReadInt32(), you = r.ReadInt32();
         var players = new LobbyPlayer[Count(r, 64)];
-        for (int i = 0; i < players.Length; i++) players[i] = new LobbyPlayer(r.ReadString(), r.ReadBoolean(), r.ReadBoolean());
+        for (int i = 0; i < players.Length; i++) players[i] = new LobbyPlayer(r.ReadString(), r.ReadBoolean(), r.ReadBoolean(), ReadTeam(r), ReadLook(r));
         var style = ReadStyle(r);
-        var skill = (BotSkill)r.ReadByte();
-        if (!Enum.IsDefined(skill)) throw new InvalidDataException("Bad bot skill");
-        return new LobbyInfo(name, fill, players, you, style, skill);
+        return new LobbyInfo(name, fill, players, you, style, ReadSkill(r));
     }
 
     private static void Write(BinaryWriter w, MapStyle s)
@@ -133,7 +165,7 @@ public static class NetCodec
         ulong seed = r.ReadUInt64();
         int you = r.ReadInt32();
         var slots = new PlayerSlot[Count(r, Balance.MaxPlayers)];
-        for (int i = 0; i < slots.Length; i++) slots[i] = new PlayerSlot(r.ReadString(), r.ReadBoolean());
+        for (int i = 0; i < slots.Length; i++) slots[i] = new PlayerSlot(r.ReadString(), r.ReadBoolean(), ReadTeam(r), ReadLook(r));
         var state = ReadSnapshot(r);
         var rev = new BaseRevealed[Count(r, 64)];
         for (int i = 0; i < rev.Length; i++) rev[i] = (BaseRevealed)ReadEvent(r);

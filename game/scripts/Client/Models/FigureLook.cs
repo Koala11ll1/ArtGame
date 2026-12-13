@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Artillery.Core;
 using Godot;
 
 namespace NightArtillery.Client.Models;
@@ -11,7 +12,7 @@ public enum Headgear { HelmetGoggles, HelmetHeadset, Beanie, Boonie }
 /// Picked from a seed, so the same figure always looks the same. A small number of looks per outfit keeps mesh count low.
 /// </summary>
 public readonly record struct FigureLook(
-    int Index, int Skin, int HairColor, int Facial, Headgear Headgear, bool Glasses, bool Scarf, bool Gloves, bool RolledSleeves, int HatColor)
+    int Index, int Skin, int HairColor, int Facial, Headgear Headgear, bool Glasses, bool Scarf, bool Gloves, bool RolledSleeves, int HatColor, CamoStyle Camo = CamoStyle.Woodland)
 {
     public const int LooksPerOutfit = 12;
 
@@ -28,7 +29,20 @@ public readonly record struct FigureLook(
         new(0.95f, 0.72f, 0.08f), new(0.92f, 0.92f, 0.88f), new(0.95f, 0.42f, 0.08f), new(0.15f, 0.35f, 0.75f),
     };
 
-    public static FigureLook For(Outfit outfit, float seed)
+    public static FigureLook For(Outfit outfit, float seed, PlayerLook picked)
+    {
+        var look = For(outfit, seed);
+        if (outfit == Outfit.Builder) return look; // hard hats and overalls for everyone
+        return look with
+        {
+            Camo = picked.Camo,
+            Headgear = picked.Hat == HatStyle.Mixed ? look.Headgear : (Headgear)((int)picked.Hat - 1),
+            Glasses = picked.Kit == KitStyle.Mixed ? look.Glasses : picked.Kit is KitStyle.Glasses or KitStyle.Both,
+            Scarf = picked.Kit == KitStyle.Mixed ? look.Scarf : picked.Kit is KitStyle.Scarf or KitStyle.Both,
+        };
+    }
+
+    private static FigureLook For(Outfit outfit, float seed)
     {
         uint h = (uint)(seed * 7919f + 0.5f) * 2654435761u ^ (uint)outfit * 40503u;
         int index = (int)(h % LooksPerOutfit);
@@ -67,10 +81,11 @@ public readonly record struct FigureLook(
     /// <summary>Base material set plus figure materials for this team and look. Shared between figures with the same key.</summary>
     public IReadOnlyDictionary<string, Material> Materials(Color team)
     {
-        string key = $"{team.ToHtml()}|{Skin}|{HairColor}|{Facial}|{HatColor}";
+        string key = $"{team.ToHtml()}|{Skin}|{HairColor}|{Facial}|{HatColor}|{Camo}";
         if (MatCache.TryGetValue(key, out var m)) return m;
         var d = new Dictionary<string, Material>(Client.Materials.WithCloth(team));
         foreach (var (k, v) in Common) d[k] = v;
+        if (Camo != CamoStyle.Woodland) foreach (var (k, v) in CamoMats(Camo)) d[k] = v;
         var tone = SkinTones[Skin];
         var hairC = HairColors[HairColor];
         d["skin"] = SkinMat(tone, hairC, 0, false);
@@ -80,6 +95,27 @@ public readonly record struct FigureLook(
         d["hardhat"] = new StandardMaterial3D { AlbedoColor = HatColors[HatColor], Roughness = 0.3f, RimEnabled = true, Rim = 0.4f, RimTint = 0.4f };
         MatCache[key] = d;
         return d;
+    }
+
+    private static readonly Dictionary<CamoStyle, Dictionary<string, Material>> CamoCache = new();
+
+    /// <summary>Uniform and headgear cloth in the player's pattern.</summary>
+    private static Dictionary<string, Material> CamoMats(CamoStyle camo)
+    {
+        if (CamoCache.TryGetValue(camo, out var m)) return m;
+        var (a, b, c, d) = camo switch
+        {
+            CamoStyle.Desert => (new Color(0.52f, 0.43f, 0.29f), new Color(0.40f, 0.30f, 0.18f), new Color(0.62f, 0.54f, 0.39f), new Color(0.27f, 0.20f, 0.13f)),
+            CamoStyle.Winter => (new Color(0.74f, 0.76f, 0.78f), new Color(0.50f, 0.54f, 0.58f), new Color(0.86f, 0.87f, 0.88f), new Color(0.28f, 0.31f, 0.34f)),
+            _ => (new Color(0.10f, 0.11f, 0.14f), new Color(0.06f, 0.07f, 0.10f), new Color(0.16f, 0.17f, 0.21f), new Color(0.03f, 0.03f, 0.05f)),
+        };
+        return CamoCache[camo] = new()
+        {
+            ["uniform"] = Fabric(1, a, b, c, d, scale: 12),
+            ["helmet"] = Fabric(1, a, b, c, d, scale: 14, rough: 0.8f),
+            ["boonie"] = Fabric(1, a, b, c, d, scale: 16),
+            ["beanie"] = Fabric(3, b, rough: 0.95f, rim: 0.3f),
+        };
     }
 
     private static Dictionary<string, Material>? _common;

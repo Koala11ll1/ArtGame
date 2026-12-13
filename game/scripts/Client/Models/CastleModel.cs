@@ -1,4 +1,5 @@
 using System;
+using Artillery.Core;
 using Godot;
 
 namespace NightArtillery.Client.Models;
@@ -16,15 +17,20 @@ public static class CastleModel
     public const float TowerR = 4.2f;
     public const float TowerH = 12.5f;
 
-    public static Node3D Build(Color team, ulong variantSeed = 0)
+    public static Node3D Build(Color team, ulong variantSeed = 0, PlayerLook look = default)
     {
         var root = new Node3D { Name = "Castle" };
+        var mats = Materials.ForCastle(team, look);
         var b = new MeshBuilder();
         var rng = new Random((int)(variantSeed % int.MaxValue));
 
         BuildWalls(b);
         foreach (var (sx, sz) in new[] { (-1, -1), (1, -1), (1, 1), (-1, 1) })
-            BuildTower(b, new Vector3(sx * Half, 0, sz * Half), roofed: rng.NextDouble() < 0.75);
+        {
+            bool roofed = rng.NextDouble() < 0.75;
+            if (look.Towers != TowerStyle.Mixed) roofed = look.Towers != TowerStyle.Flat;
+            BuildTower(b, new Vector3(sx * Half, 0, sz * Half), roofed, look.Towers == TowerStyle.Spire ? 13f : 7.5f);
+        }
         BuildGatehouse(b);
         BuildKeep(b, new Vector3(-10.5f, 0, -10.5f));
         BuildHall(b, new Vector3(11f, 0, -11.5f));
@@ -32,7 +38,7 @@ public static class CastleModel
         BuildPit(b);
         BuildMasonryDetails(b, rng);
 
-        var mesh = new MeshInstance3D { Name = "CastleMesh", Mesh = b.Build(Materials.WithCloth(team)) };
+        var mesh = new MeshInstance3D { Name = "CastleMesh", Mesh = b.Build(mats) };
         root.AddChild(mesh);
 
         // Fire light: braziers in the yard and torches at the gate.
@@ -41,7 +47,7 @@ public static class CastleModel
         AddTorch(root, new Vector3(-2.6f, 4.6f, Half + 3.6f));
         AddTorch(root, new Vector3(2.6f, 4.6f, Half + 3.6f));
 
-        AddBanner(root, new Vector3(-10.5f, 22.5f, -10.5f), team);
+        AddBanner(root, new Vector3(-10.5f, 22.5f, -10.5f), mats, look.Banner);
         return root;
     }
 
@@ -83,7 +89,7 @@ public static class CastleModel
         }
     }
 
-    private static void BuildTower(MeshBuilder b, Vector3 c, bool roofed)
+    private static void BuildTower(MeshBuilder b, Vector3 c, bool roofed, float roofH)
     {
         const int seg = 18;
         b.Cylinder("stone", c + Vector3.Down * 2, TowerR + 0.5f, TowerR, 3.0f, seg, capTop: false);
@@ -117,8 +123,8 @@ public static class CastleModel
         }
         if (roofed)
         {
-            b.Cylinder("roof_slate", c + Vector3.Up * (TowerH + 0.4f), TowerR + 0.3f, 0.0f, 7.5f, seg, capTop: false);
-            b.Tube("metal_dark", c + Vector3.Up * (TowerH + 7.6f), c + Vector3.Up * (TowerH + 9.2f), 0.06f, 0.02f, 6);
+            b.Cylinder("roof_slate", c + Vector3.Up * (TowerH + 0.4f), TowerR + 0.3f, 0.0f, roofH, seg, capTop: false);
+            b.Tube("metal_dark", c + Vector3.Up * (TowerH + roofH + 0.1f), c + Vector3.Up * (TowerH + roofH + 1.7f), 0.06f, 0.02f, 6);
         }
     }
 
@@ -345,14 +351,21 @@ public static class CastleModel
         root.AddChild(new FireLight { Position = p + new Vector3(0, 0.6f, 0.8f), OmniRange = 11f, LightEnergy = 1.8f });
     }
 
-    private static void AddBanner(Node3D root, Vector3 top, Color team)
+    private static void AddBanner(Node3D root, Vector3 top, System.Collections.Generic.IReadOnlyDictionary<string, Material> mats, BannerStyle style)
     {
         var b = new MeshBuilder();
         // Swallow-tail banner hanging from the pole
         var a = top + new Vector3(0.05f, 0, 0);
         b.Box("cloth", a + new Vector3(1.6f, -1.1f, 0), new Vector3(3.2f, 2.0f, 0.04f));
         b.Box("cloth", a + new Vector3(3.6f, -0.65f, 0), new Vector3(0.8f, 1.1f, 0.04f));
-        var mesh = new MeshInstance3D { Mesh = b.Build(Materials.WithCloth(team)), Name = "Banner" };
+        // The pattern is slightly thicker than the flag, so it shows on both sides
+        if (style is BannerStyle.Stripe or BannerStyle.Cross)
+            b.Box("cloth2", a + new Vector3(1.6f, -1.1f, 0), new Vector3(3.2f, 0.45f, 0.06f));
+        if (style == BannerStyle.Cross)
+            b.Box("cloth2", a + new Vector3(1.2f, -1.1f, 0), new Vector3(0.45f, 2.0f, 0.06f));
+        if (style == BannerStyle.Halves)
+            b.Box("cloth2", a + new Vector3(1.6f, -1.6f, 0), new Vector3(3.2f, 1.0f, 0.06f));
+        var mesh = new MeshInstance3D { Mesh = b.Build(mats), Name = "Banner" };
         root.AddChild(mesh);
     }
 }

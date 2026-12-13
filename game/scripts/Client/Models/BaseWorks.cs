@@ -53,7 +53,7 @@ public static class YardLayout
 /// <summary>Fortification levels: buttresses and armoured gate, gabion ring, concrete bastions.</summary>
 public static class FortificationModel
 {
-    public static Node3D Build(int level, Color team)
+    public static Node3D Build(int level, Color team, Artillery.Core.PlayerLook look = default)
     {
         var root = new Node3D { Name = $"Fortification_{level}" };
         if (level <= 0) return root;
@@ -132,7 +132,7 @@ public static class FortificationModel
             }
         }
 
-        root.AddChild(new MeshInstance3D { Mesh = b.Build(Materials.WithCloth(team)), Name = "Fortification" });
+        root.AddChild(new MeshInstance3D { Mesh = b.Build(Materials.ForCastle(team, look)), Name = "Fortification" });
         return root;
     }
 

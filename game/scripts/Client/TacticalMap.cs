@@ -114,11 +114,12 @@ public partial class TacticalMap : Control
         {
             if (p.Id == _me || !p.Alive) continue;
             var spot = m.SpotOf(p);
-            var col = Battlefield.TeamColors[p.Id % Battlefield.TeamColors.Length];
+            var col = Battlefield.ColorOf(m, p);
+            bool ally = m.AreAllies(_me, p.Id);
             var cc = ToScreen(spot.CircleCenter.X, spot.CircleCenter.Z);
             bool revealed = RevealAll || m.IsRevealed(_me, p.Id);
-            DrawCircle(cc, (float)Balance.CircleRadius * ppm, new Color(0.9f, 0.2f, 0.15f, 0.10f));
-            DrawArc(cc, (float)Balance.CircleRadius * ppm, 0, Mathf.Tau, 64, new Color(0.95f, 0.3f, 0.2f, 0.9f), 2, true);
+            if (!ally) DrawCircle(cc, (float)Balance.CircleRadius * ppm, new Color(0.9f, 0.2f, 0.15f, 0.10f));
+            if (!ally) DrawArc(cc, (float)Balance.CircleRadius * ppm, 0, Mathf.Tau, 64, new Color(0.95f, 0.3f, 0.2f, 0.9f), 2, true);
             if (revealed)
             {
                 var bp = ToScreen(spot.Position.X, spot.Position.Z);
@@ -126,7 +127,7 @@ public partial class TacticalMap : Control
                 DrawRect(new Rect2(bp - new Vector2(s, s) / 2, new Vector2(s, s)), new Color(col, 0.85f));
                 DrawRect(new Rect2(bp - new Vector2(s, s) / 2, new Vector2(s, s)), Colors.White, false, 1.5f);
             }
-            DrawString(font, cc + new Vector2(-40, -(float)Balance.CircleRadius * ppm - 8), $"{p.Name}  {p.Hp:0}", HorizontalAlignment.Left, -1, 16, new Color(1f, 0.6f, 0.5f));
+            DrawString(font, cc + new Vector2(-40, -(float)Balance.CircleRadius * ppm - 8), $"{p.Name}  {p.Hp:0}", HorizontalAlignment.Left, -1, 16, ally ? UiStyle.Good : new Color(1f, 0.6f, 0.5f));
         }
 
         // Own hits
@@ -155,9 +156,10 @@ public partial class TacticalMap : Control
         foreach (var s in m.Shells)
         {
             if (!s.Launched) continue;
-            if (s.Shot.ShooterId != _me && s.Sim.Velocity.Y > 0) continue;
+            bool friendly = m.AreAllies(_me, s.Shot.ShooterId);
+            if (!friendly && s.Sim.Velocity.Y > 0) continue;
             var sp = ToScreen(s.Sim.Position.X, s.Sim.Position.Z);
-            DrawCircle(sp, 3.5f, s.Shot.ShooterId == _me ? UiStyle.Accent : UiStyle.Danger);
+            DrawCircle(sp, 3.5f, s.Shot.ShooterId == _me ? UiStyle.Accent : friendly ? UiStyle.Good : UiStyle.Danger);
         }
 
         // Title, legend, scale bar

@@ -30,6 +30,14 @@ public class NetTests
         Assert.Equal(349, ((BaseDamaged)dmg.Event).WallHpLeft);
         RoundTrip(new SnapshotMsg(m.TakeSnapshot(0)));
         RoundTrip(new Hello("Влад", NetCodec.Protocol, 77));
+        RoundTrip(new SetProfile("Влад", Team.Green, new PlayerLook(CamoStyle.Night, HatStyle.Boonie, KitStyle.Scarf, StoneStyle.RedBrick, RoofStyle.Blue, TowerStyle.Flat, BannerStyle.Halves)));
+        RoundTrip(new SetUpMatch(new MapStyle(Biome.Mountains, DayTime.Day), BotSkill.Hard));
+        RoundTrip(new StartRequest());
+        RoundTrip(new Say("привіт", true));
+        RoundTrip(new ChatMsg("Влад", Team.Red, true, "привіт"));
+        var bad = NetCodec.Encode(new SetProfile("x", Team.None, default));
+        bad[^1] = 200; // no such banner
+        Assert.Throws<InvalidDataException>(() => NetCodec.Decode(bad));
         RoundTrip(new SetReady(true));
         RoundTrip(new Rejected(RejectReason.Full));
         RoundTrip(new LobbyInfo("srv", 6, new[] { new LobbyPlayer("A", true, true), new LobbyPlayer("Б", false, false) }, 1));
@@ -158,7 +166,7 @@ public class NetTests
         var a = net.Join(20, "vlad");
         Assert.Equal(ClientSession.State.Lobby, a.Current);
         Assert.Equal(new[] { "Vlad", "vlad 2" }, a.Lobby!.Players.Select(p => p.Name));
-        Assert.True(a.Lobby.Players[0].IsHost);
+        Assert.True(a.Lobby.Players[0].IsLeader);
         Assert.Equal(1, a.Lobby.You);
 
         var old = new ClientSession("Old");
@@ -188,25 +196,161 @@ public class NetTests
     }
 
     [Fact]
-    public void DedicatedServerStartsWhenEveryoneIsReady()
+    public void OnlyTheLeaderStartsAndOnlyWhenOthersAreReady()
     {
-        var net = new Net { };
-        net.Server.AutoStart = true;
+        var desert = new SetUpMatch(new MapStyle(Biome.Desert, DayTime.Day), BotSkill.Hard);
+        var net = new Net();
+        net.Server.Connect(9); // connected first, but has not said hello: does not lead
         var a = net.Join(10, "A");
         var b = net.Join(11, "B");
-        a.SetReady(true);
-        net.Tick();
-        Assert.Equal(ServerSession.Phase.Lobby, net.Server.Current);
-        // A third player still connecting holds the start
-        net.Server.Connect(12);
+        Assert.Equal(new[] { true, false }, a.Lobby!.Players.Select(p => p.IsLeader));
+
+        a.Send(new StartRequest());
+        net.Pump();
+        Assert.Equal(ServerSession.Phase.Lobby, net.Server.Current); // B is not ready
         b.SetReady(true);
-        for (int i = 0; i < 60 * 5; i++) net.Tick();
-        Assert.Equal(ServerSession.Phase.Lobby, net.Server.Current);
-        net.Server.Disconnect(12);
-        for (int i = 0; i < 60 * ServerSession.AutoStartDelay - 10; i++) net.Tick();
-        Assert.Equal(ServerSession.Phase.Lobby, net.Server.Current);
-        for (int i = 0; i < 20; i++) net.Tick();
+        b.Send(new StartRequest());
+        b.Send(desert);
+        net.Pump();
+        Assert.Equal(ServerSession.Phase.Lobby, net.Server.Current); // B does not lead
+        Assert.Equal(default, net.Server.Style);
+        a.Send(desert);
+        a.Send(new StartRequest());
+        net.Pump();
         Assert.Equal(ClientSession.State.Match, b.Current);
+        Assert.Equal(Biome.Desert, b.Match!.Map.Style.Biome);
+    }
+
+    [Fact]
+    public void LeadershipPassesOnWhenTheLeaderLeaves()
+    {
+        var net = new Net();
+        net.Join(10, "A");
+        var b = net.Join(11, "B");
+        net.Leave(10);
+        Assert.True(b.Lobby!.Players.Single().IsLeader);
+        b.Send(new StartRequest());
+        net.Pump();
+        Assert.Equal(ClientSession.State.Match, b.Current);
+    }
+
+    [Fact]
+    public void ProfileReachesEveryoneAndNamesStayUnique()
+    {
+        var net = new Net(fillTo: 2);
+        var a = net.Join(10, "A");
+        var b = net.Join(11, "B");
+        var look = new PlayerLook(CamoStyle.Winter, HatStyle.Beanie, KitStyle.Both, StoneStyle.Basalt, RoofStyle.Copper, TowerStyle.Spire, BannerStyle.Cross);
+        b.Send(new SetProfile("a", Team.Red, look));
+        net.Pump();
+        Assert.Equal("a 2", a.Lobby!.Players[1].Name);
+        Assert.Equal(1, b.Lobby!.You);
+        Assert.Equal((Team.Red, look), (a.Lobby.Players[1].Team, a.Lobby.Players[1].Look));
+        net.Server.StartMatch();
+        net.Pump();
+        Assert.Equal((Team.Red, look), (a.Match!.Player(1).Team, a.Match.Player(1).Look));
+
+        // Coming back keeps the team for the next lobby
+        net.Leave(11);
+        var back = net.Join(12, "a", b.RejoinKey);
+        net.Server.BackToLobby();
+        net.Pump();
+        Assert.Equal(Team.Red, back.Lobby!.Players[back.Lobby.You].Team);
+    }
+
+    [Fact]
+    public void OneTeamNeedsOpponents()
+    {
+        LobbyInfo Lobby(int fill, params Team[] teams) =>
+            new("s", fill, teams.Select((t, i) => new LobbyPlayer($"P{i}", true, i == 0, t)).ToArray(), 0);
+        Assert.Equal(StartProblem.NoOpponents, Lobby(2, Team.Blue, Team.Blue).Problem());
+        Assert.Equal(StartProblem.None, Lobby(3, Team.Blue, Team.Blue).Problem());
+        Assert.Equal(StartProblem.None, Lobby(2, Team.Blue, Team.Red).Problem());
+        Assert.Equal(StartProblem.None, Lobby(2, Team.None, Team.None).Problem());
+    }
+
+    [Fact]
+    public void BotsEvenOutTheTeams()
+    {
+        var net = new Net(fillTo: 6);
+        foreach (int peer in new[] { 10, 11 }) net.Join(peer, "P" + peer).Send(new SetProfile("P" + peer, Team.Green, default));
+        net.Pump();
+        net.Server.StartMatch();
+        var teams = net.Server.Match!.Players.Select(p => p.Team).ToList();
+        Assert.Equal(3, teams.Count(t => t == Team.Green));
+        Assert.Equal(3, teams.Count(t => t == Team.Blue));
+    }
+
+    /// <summary>A and B are blue, C plays alone; the match is running.</summary>
+    private static (Net net, ClientSession a, ClientSession b, ClientSession c) TwoAgainstOne()
+    {
+        var net = new Net(fillTo: 3);
+        var a = net.Join(10, "A");
+        var b = net.Join(11, "B");
+        var c = net.Join(12, "C");
+        a.Send(new SetProfile("A", Team.Blue, default));
+        b.Send(new SetProfile("B", Team.Blue, default));
+        a.Send(new Say("  hi\n all ", true)); // the lobby has no team chat
+        net.Pump();
+        net.Server.StartMatch();
+        net.Pump();
+        return (net, a, b, c);
+    }
+
+    [Fact]
+    public void TeamChatStaysInTheTeam()
+    {
+        var (net, a, b, c) = TwoAgainstOne();
+        Assert.Equal(new ChatMsg("A", Team.Blue, false, "hi all"), c.Chat.Single());
+        a.Send(new Say("secret", true));
+        net.Pump();
+        Assert.Equal("secret", b.Chat[^1].Text);
+        Assert.Single(c.Chat);
+        c.Send(new Say("alone", true)); // no team: goes to everyone
+        net.Pump();
+        Assert.Equal("alone", a.Chat[^1].Text);
+    }
+
+    [Fact]
+    public void ChatFloodIsCut()
+    {
+        var net = new Net();
+        var a = net.Join(10, "A");
+        for (int i = 0; i < 50; i++) a.Send(new Say("spam", false));
+        net.Pump();
+        Assert.Equal(ServerSession.ChatBurst, a.Chat.Count);
+        for (int i = 0; i < 70; i++) net.Tick();
+        a.Send(new Say("   ", false));
+        a.Send(new Say("again", false));
+        net.Pump();
+        Assert.Equal("again", a.Chat[^1].Text);
+    }
+
+    [Fact]
+    public void TeammatesShareRevealedBases()
+    {
+        var (net, a, b, c) = TwoAgainstOne();
+        Assert.True(a.Match!.IsRevealed(0, 1));
+        Assert.False(a.Match.IsRevealed(0, 2));
+        var m = net.Server.Match!;
+        m.SetCoins(1, 5000);
+        m.BuyWeapon(1, WeaponId.RocketLauncher); // reaches any base
+        for (int i = 0; i < 60 * 600 && !m.IsRevealed(1, 2); i++)
+        {
+            net.Tick();
+            var p = m.Player(1);
+            if (!p.CanFire) continue;
+            var to = m.SpotOf(m.Player(2)).Position;
+            var (az, d) = Ballistics.SolveAim(m.MuzzleOf(p), new Vec2(to.X, to.Z), p.Stats.LaunchSpeed, p.Stats.Range, m.CurrentWind, m.Map.Terrain);
+            m.Fire(1, az, d);
+        }
+        net.Pump();
+        Assert.True(a.Match.IsRevealed(0, 2));
+        Assert.True(b.Match!.IsRevealed(1, 2));
+        Assert.False(c.Match!.IsRevealed(2, 1));
+        // Someone who comes back learns what the team knows
+        net.Leave(10);
+        Assert.True(net.Join(13, "A", a.RejoinKey).Match!.IsRevealed(0, 2));
     }
 
     [Fact]
@@ -344,12 +488,11 @@ public class NetTests
     public void SilentPeerIsDropped()
     {
         var net = new Net();
-        net.Server.AutoStart = true;
-        var a = net.Join(10, "A");
-        a.SetReady(true);
         net.Server.Connect(66); // never says hello
-        for (int i = 0; i < 60 * (ServerSession.HelloTimeout + ServerSession.AutoStartDelay + 1); i++) net.Tick();
-        Assert.Equal(ClientSession.State.Match, a.Current);
+        for (int i = 0; i < 60 * (ServerSession.HelloTimeout - 1); i++) net.Server.Tick();
+        Assert.Empty(net.Server.TakeKicks());
+        for (int i = 0; i < 60 * 2; i++) net.Server.Tick();
+        Assert.Equal(new[] { 66 }, net.Server.TakeKicks());
     }
 
     [Fact]
@@ -466,12 +609,11 @@ public class DedicatedServerTests
     [Fact]
     public void SoloPlayerMatchDoesNotEndEarly()
     {
-        var s = new ServerSession("x", 5, () => 123) { AutoStart = true };
+        var s = new ServerSession("x", 5, () => 123);
         var c = new ClientSession("Olena");
         s.Connect(5);
         foreach (var m in c.TakeOutgoing()) s.Receive(5, m);
-        s.Receive(5, new SetReady(true));
-        for (int i = 0; i < 400; i++) s.Tick();
+        s.Receive(5, new StartRequest());
         Assert.Equal(ServerSession.Phase.Match, s.Current);
         for (int i = 0; i < 60 * 30; i++) s.Tick();
         Assert.False(s.Match!.IsOver, $"over at {s.Match.Time}, winner {s.Match.WinnerId}");

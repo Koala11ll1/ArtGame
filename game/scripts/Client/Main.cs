@@ -43,13 +43,16 @@ public sealed class GameArgs
     public string? Connect;
     /// <summary>Dev: mark ready in the lobby by itself (network tests).</summary>
     public bool AutoReady;
+    /// <summary>Dev: team to join in the lobby.</summary>
+    public Team Team;
+    public PlayerLook Look;
     /// <summary>Host a server at once (with the saved name, port and bot fill).</summary>
     public bool HostFromCli;
 
     public static GameArgs FromSettings(Settings s) => new()
     {
         Name = s.Name, Bots = s.Bots, Locale = s.Locale, VolumetricFog = s.VolumetricFog, TreeDensity = s.TreeDensity,
-        RandomSeed = s.RandomSeed, Seed = s.RandomSeed ? NewSeed() : s.Seed, Style = s.Style, BotSkill = s.BotSkill,
+        RandomSeed = s.RandomSeed, Seed = s.RandomSeed ? NewSeed() : s.Seed, Style = s.Style, BotSkill = s.BotSkill, Look = s.Look,
     };
 
     public static ulong NewSeed() => (ulong)Random.Shared.Next(1, 1_000_000);
@@ -84,6 +87,7 @@ public sealed class GameArgs
                 case "--port": g.Port = Math.Clamp(int.Parse(Next()), 1024, 65535); break;
                 case "--fill": g.FillTo = Math.Clamp(int.Parse(Next()), 2, Balance.MaxPlayers); break;
                 case "--connect": g.Connect = Next(); break;
+                case "--team": if (Enum.TryParse<Team>(Next(), true, out var team) && Enum.IsDefined(team)) g.Team = team; break;
                 case "--ready": g.AutoReady = true; break;
                 case "--host": g.HostFromCli = true; break;
             }
@@ -122,6 +126,9 @@ public partial class Main : Node3D
     private App _app = null!;
     private PauseMenu _pause = null!;
     private EndScreen? _end;
+    /// <summary>Online only.</summary>
+    private ChatBox? _chat;
+    private bool Typing => _chat is { Typing: true };
 
     /// <summary>A match with the local player and bots. The match logic lives in <see cref="MatchHost"/>.</summary>
     /// <remarks>
@@ -141,7 +148,7 @@ public partial class Main : Node3D
         if (_online?.Match is { } replica) Host = MatchHost.Wrap(replica);
         else
         {
-            var slots = new List<PlayerSlot> { new(Args.Name, false) };
+            var slots = new List<PlayerSlot> { new(Args.Name, false, Look: Args.Look) };
             string[] botNames = { "Ворон", "Сокіл", "Беркут", "Яструб", "Пугач", "Шуліка", "Лунь", "Кречет", "Орлан" };
             for (int i = 0; i < Args.Bots; i++) slots.Add(new PlayerSlot(botNames[i], true));
             Host = MatchHost.Create(Args.Seed, slots, Args.Style, Args.BotSkill);
@@ -180,9 +187,9 @@ public partial class Main : Node3D
         Cam.MakeCurrent();
         Field.Camera = Cam;
 
-        _foot = OnFootWalker.Create(Battlefield.TeamColors[LocalId % Battlefield.TeamColors.Length]);
+        _foot = OnFootWalker.Create(Battlefield.ColorOf(match, match.Player(LocalId)), match.Player(LocalId).Look);
         _foot.BaseOrigin = () => Field.BaseOf(LocalId).GlobalPosition;
-        _foot.InputBlocked = () => Shop.Visible || Map.Visible || _end != null;
+        _foot.InputBlocked = () => Shop.Visible || Map.Visible || _end != null || Typing || _pause.Visible;
         AddChild(_foot);
 
         var ui = new CanvasLayer { Name = "UI" };
@@ -193,6 +200,12 @@ public partial class Main : Node3D
         ui.AddChild(Map);
         Shop = ShopPanel.Create(Host, LocalId);
         ui.AddChild(Shop);
+        if (_online != null)
+        {
+            _chat = ChatBox.Create(_online, inMatch: true);
+            ui.AddChild(_chat);
+            Hud.ShowChatHint();
+        }
         _pause = PauseMenu.Create(_app, Online);
         _pause.SettingsChanged += lang => { if (lang) Callable.From(_pause.Relabel).CallDeferred(); };
         ui.AddChild(_pause);
@@ -222,7 +235,7 @@ public partial class Main : Node3D
             _loggedAt = (int)(Host.Match.Time / 10);
             var m = Host.Match;
             GD.Print($"[net-test] t={m.Time:0} me={m.Player(LocalId).Name} shells={m.Shells.Count} " +
-                     string.Join(" ", m.Players.Select(p => $"{p.Name}:{p.Hp:0}hp/{p.Kills}k/{p.Coins:0}c")));
+                     string.Join(" ", m.Players.Select(p => $"{p.Name}[{p.Team}]:{p.Hp:0}hp/{p.Kills}k/{p.Coins:0}c")));
         }
         var me = Host.Match.Player(LocalId);
         // Own weapon follows the aim live
@@ -246,7 +259,8 @@ public partial class Main : Node3D
         }
 
         Hud.ScoreboardVisible = Input.IsKeyPressed(Key.Tab);
-        if (Args.ScreenshotDir != null || Shop.Visible || _end != null || OnFoot) return;
+        // Online the battle goes on behind the pause menu, so the keys must not move the gun there.
+        if (Args.ScreenshotDir != null || Shop.Visible || _end != null || OnFoot || Typing || _pause.Visible) return;
         float dt = (float)delta;
         float fast = Input.IsKeyPressed(Key.Shift) ? 4f : 1f;
         if (Input.IsKeyPressed(Key.A)) Aim.Azimuth -= dt * 0.35 * fast;
@@ -263,6 +277,10 @@ public partial class Main : Node3D
         {
             switch (k.Keycode)
             {
+                case Key.Enter or Key.KpEnter when _chat != null:
+                    _chat.Open(teamOnly: !k.ShiftPressed && Host.Match.Player(LocalId).Team != Team.None);
+                    GetViewport().SetInputAsHandled();
+                    break;
                 case Key.F: SetOnFoot(!OnFoot); break;
                 case Key.Space when !OnFoot: Fire(); break;
                 case Key.M:

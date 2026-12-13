@@ -70,13 +70,6 @@ public partial class App : Node
         Net.Server!.SetStyle(style);
         Net.Server.SetBotSkill(Settings.BotSkill);
         Follow(Net.Client!);
-        if (_cli.AutoReady)
-        {
-            // Dev: the host starts by itself once everyone is ready
-            Net.Server!.AutoStart = true;
-            Net.Server.MinHumans = 2;
-            Net.Client!.SetReady(true);
-        }
         Swap(LobbyScreen.Create(this));
         return Error.Ok;
     }
@@ -95,6 +88,7 @@ public partial class App : Node
     /// <summary>Switches screens as the server moves the client between the lobby and matches.</summary>
     private void Follow(ClientSession client)
     {
+        client.Send(new SetProfile(client.Name, _cli.Team, Settings.Look));
         bool Current() => Net.Client == client;
         client.MatchStarted += () => Callable.From(() =>
         {
@@ -109,7 +103,12 @@ public partial class App : Node
         client.LobbyChanged += () => Callable.From(() =>
         {
             if (!Current()) return;
-            if (_cli.AutoReady) client.SetReady(true);
+            if (_cli.AutoReady && client.Lobby is { } l)
+            {
+                // Dev (network tests): everyone is ready, the leader starts once there are two players
+                client.SetReady(true);
+                if (l.Players.Length > 1 && l.Players[l.You].IsLeader && l.Problem() == StartProblem.None) client.Send(new StartRequest());
+            }
             if (_current is not LobbyScreen) Swap(LobbyScreen.Create(this));
         }).CallDeferred();
         client.RejectedByServer += () => Callable.From(() =>
@@ -132,7 +131,7 @@ public partial class App : Node
         Net.Server!.SetStyle(_cli.Style);
         Net.Server.SetBotSkill(_cli.BotSkill);
         GD.Print($"Dedicated server \"{name}\" on UDP {_cli.Port}, bots ({_cli.BotSkill}) fill up to {_cli.FillTo} players, map {_cli.Style.Biome}, {_cli.Style.Time}.");
-        GD.Print($"Same network: {string.Join(", ", NetNode.LocalAddresses())}. The match starts when every player is ready.");
+        GD.Print($"Same network: {string.Join(", ", NetNode.LocalAddresses())}. Whoever joins first leads the lobby and starts the match.");
     }
 
     public void StartMatch(GameArgs args)

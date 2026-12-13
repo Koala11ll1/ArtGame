@@ -123,6 +123,34 @@ public class MatchTests
     }
 
     [Fact]
+    public void TeammatesDoNotHurtEachOtherAndWinTogether()
+    {
+        MatchState m;
+        ulong seed = 1;
+        // The first two bases must be within mortar range
+        do m = new MatchState(seed++, new[] { new PlayerSlot("A", false, Team.Blue), new PlayerSlot("B", false, Team.Blue), new PlayerSlot("C", false) });
+        while (Vec3.HorizontalDistance(m.SpotOf(m.Player(0)).Position, m.SpotOf(m.Player(1)).Position) > 1100);
+        int impacts = 0;
+        HitUntil(m, 0, 1, () =>
+        {
+            impacts += m.Events.OfType<ShellImpact>().Count();
+            m.ClearEvents();
+            return impacts >= 10;
+        });
+        Assert.Equal(Balance.BaseHp, m.Player(1).Hp);
+        Assert.Equal(Balance.BaseWallHp, m.Player(1).WallHp);
+
+        Assert.True(m.IsRevealed(0, 1));
+        Assert.False(m.IsRevealed(0, 2));
+        m.Player(0).Kills = 2;
+        m.Player(1).Kills = 2;
+        m.Player(2).Kills = 3;
+        while (!m.IsOver) m.Tick();
+        Assert.True(m.AreAllies(0, m.WinnerId)); // 4 together beat 3
+        Assert.False(m.AreAllies(2, m.WinnerId));
+    }
+
+    [Fact]
     public void DestroyedBaseForgetsCrewOrderButKeepsCrew()
     {
         var m = CloseDuel();

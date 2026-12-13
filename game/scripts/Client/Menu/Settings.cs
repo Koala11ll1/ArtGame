@@ -36,6 +36,8 @@ public sealed class Settings
     public string LastAddress = "";
     /// <summary>Takes the base back in the last online match, even after the game was restarted.</summary>
     public ulong RejoinKey;
+    /// <summary>The player's soldiers and castle.</summary>
+    public Artillery.Core.PlayerLook Look;
 
     public static Settings Load()
     {
@@ -66,6 +68,8 @@ public sealed class Settings
         s.FillTo = Math.Clamp((int)cfg.GetValue("net", "fill_to", s.FillTo), 2, 10);
         s.LastAddress = (string)cfg.GetValue("net", "last_address", s.LastAddress);
         s.RejoinKey = (ulong)(long)cfg.GetValue("net", "rejoin_key", 0L);
+        try { Artillery.Core.PlayerLook.TryRead(Convert.FromHexString((string)cfg.GetValue("game", "look", "")), out s.Look); }
+        catch (FormatException) { } // edited by hand: keep the default look
         if (s.Locale != "uk" && s.Locale != "en") s.Locale = "uk";
         return s;
     }
@@ -94,6 +98,7 @@ public sealed class Settings
         cfg.SetValue("net", "fill_to", FillTo);
         cfg.SetValue("net", "last_address", LastAddress);
         cfg.SetValue("net", "rejoin_key", (long)RejoinKey);
+        cfg.SetValue("game", "look", Convert.ToHexString(Look.ToBytes()));
         var err = cfg.Save(FilePath);
         if (err != Error.Ok) GD.PushWarning($"Could not save settings: {err}");
     }

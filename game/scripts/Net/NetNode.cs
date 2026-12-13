@@ -49,14 +49,14 @@ public partial class NetNode : Node
         return Error.Ok;
     }
 
-    /// <summary>Headless server: no local player, the match starts when every connected player is ready.</summary>
+    /// <summary>Headless server: no local player, whoever joins first leads the lobby.</summary>
     public Error RunDedicated(string serverName, int port, int fillTo)
     {
         Stop();
         var err = Listen(port);
         if (err != Error.Ok) return err;
         Dedicated = true;
-        Server = new ServerSession(serverName, fillTo, NewSeed) { AutoStart = true };
+        Server = new ServerSession(serverName, fillTo, NewSeed);
         StartExtras();
         return Error.Ok;
     }

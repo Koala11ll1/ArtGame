@@ -95,10 +95,10 @@ public partial class OnFootWalker : Node3D
     public System.Func<Vector3> BaseOrigin = null!;
     public System.Func<bool> InputBlocked = () => false;
 
-    public static OnFootWalker Create(Color team)
+    public static OnFootWalker Create(Color team, Artillery.Core.PlayerLook look)
     {
         var w = new OnFootWalker { Name = "OnFoot", Visible = false };
-        w._man = Soldier.Create(team, Outfit.Gunner, 0.37f);
+        w._man = Soldier.Create(team, Outfit.Gunner, 0.37f, look);
         w.AddChild(w._man);
         return w;
     }

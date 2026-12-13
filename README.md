@@ -58,13 +58,14 @@ Client options (after `--`): `--seed N`, `--bots N` (1–9), `--name X`, `--play
 `--ui-shots DIR` (dev: renders the menu, its forms, the pause menu and the end screen to PNGs and quits),
 `--export-sounds DIR` (dev: writes every synthesized sound to a WAV file and quits),
 `--server`, `--host`, `--connect ip:port`, `--port N`, `--fill N` (multiplayer, see above),
-`--ready` (dev: mark ready in the lobby by itself; a `--host` then starts once a second player is ready).
+`--ready` (dev: mark ready in the lobby by itself; a leader then starts once a second player is ready),
+`--team blue|red|yellow|green` (dev: team to join in the lobby).
 
 Maps: the landscape type changes the relief itself (`Terrain` in Core, so server and clients agree): forest hills
 (the original), desert (dunes and two-step mesas, cacti, red rock) and mountains (every base on its own summit,
 snow above 245 m, trees below 190 m). Day or night only changes the sky and light. The host picks both in the menu
-or in the lobby; clients get them in `LobbyInfo` and `MatchStart`. The network protocol is now 4
-(3 added the bot skill, 4 the wall/keep integrity and the `MenKilled` event).
+or in the lobby; clients get them in `LobbyInfo` and `MatchStart`. The network protocol is now 6
+(3 added the bot skill, 4 the wall/keep integrity and the `MenKilled` event, 6 teams, looks, the lobby leader and chat).
 
 All sounds are synthesized at startup (`game/scripts/Client/Audio`), there are no audio files.
 Far guns and explosions are heard late (speed of sound, 343 m/s); unrevealed enemy guns are heard from the centre of their map circle.

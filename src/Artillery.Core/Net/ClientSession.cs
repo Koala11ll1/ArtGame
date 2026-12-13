@@ -8,7 +8,9 @@ public sealed class ClientSession
 {
     public enum State { Connecting, Lobby, Match, Rejected }
 
+    private const int ChatKept = 100;
     private readonly List<NetMessage> _out = new();
+    private readonly List<ChatMsg> _chat = new();
 
     public State Current { get; private set; } = State.Connecting;
     public RejectReason? Reason { get; private set; }
@@ -19,6 +21,9 @@ public sealed class ClientSession
     /// <summary>Secret that takes this player's base back after a lost connection; changes with every match.</summary>
     public ulong RejoinKey { get; private set; }
 
+    /// <summary>The last messages, kept from the lobby into the match and back.</summary>
+    public IReadOnlyList<ChatMsg> Chat => _chat;
+    public event Action<ChatMsg>? ChatReceived;
     /// <summary>Raised after the lobby changed or the client went back to it.</summary>
     public event Action? LobbyChanged;
     /// <summary>Raised when a match starts (or is resumed after a reconnect).</summary>
@@ -32,6 +37,8 @@ public sealed class ClientSession
     }
 
     public void SetReady(bool ready) => _out.Add(new SetReady(ready));
+    /// <summary>For everything else the lobby and the chat send.</summary>
+    public void Send(NetMessage m) => _out.Add(m);
 
     /// <summary>Messages for the server, intents of the replica included.</summary>
     public List<NetMessage> TakeOutgoing()
@@ -51,6 +58,11 @@ public sealed class ClientSession
                 Reason = r.Reason;
                 Current = State.Rejected;
                 RejectedByServer?.Invoke();
+                break;
+            case ChatMsg c:
+                _chat.Add(c);
+                if (_chat.Count > ChatKept) _chat.RemoveAt(0);
+                ChatReceived?.Invoke(c);
                 break;
             case LobbyInfo l:
                 Lobby = l;

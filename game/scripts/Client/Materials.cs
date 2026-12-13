@@ -109,6 +109,48 @@ public static class Materials
         CullMode = BaseMaterial3D.CullModeEnum.Disabled,
     };
 
+    private static readonly Dictionary<string, Material> CastleMats = new();
+
+    /// <summary>Base set for one player's castle: team cloth plus the stone and roof they picked.</summary>
+    public static IReadOnlyDictionary<string, Material> ForCastle(Color team, Artillery.Core.PlayerLook look)
+    {
+        var d = new Dictionary<string, Material>(All)
+        {
+            ["cloth"] = Cloth(team),
+            // The banner pattern must show on a white flag too
+            ["cloth2"] = Cloth(team.Luminance > 0.7f ? new Color(0.12f, 0.12f, 0.14f) : new Color(0.92f, 0.9f, 0.85f)),
+        };
+        const string sh = "res://assets/shaders/";
+        (Color light, Color dark)? stone = look.Stone switch
+        {
+            Artillery.Core.StoneStyle.Sandstone => (new Color(0.56f, 0.46f, 0.31f), new Color(0.42f, 0.33f, 0.21f)),
+            Artillery.Core.StoneStyle.RedBrick => (new Color(0.42f, 0.19f, 0.13f), new Color(0.30f, 0.14f, 0.10f)),
+            Artillery.Core.StoneStyle.Basalt => (new Color(0.17f, 0.18f, 0.20f), new Color(0.11f, 0.115f, 0.13f)),
+            _ => null,
+        };
+        if (stone is { } s)
+        {
+            bool brick = look.Stone == Artillery.Core.StoneStyle.RedBrick;
+            d["stone"] = Cached($"stone|{look.Stone}", () => Shader(sh + "stone.gdshader",
+                ("stone_color", s.light), ("block_size", brick ? new Vector2(0.6f, 0.26f) : new Vector2(1.3f, 0.62f))));
+            d["stone_dark"] = Cached($"stone_dark|{look.Stone}", () => Shader(sh + "stone.gdshader",
+                ("stone_color", s.dark), ("block_size", brick ? new Vector2(0.6f, 0.26f) : new Vector2(0.9f, 0.45f))));
+        }
+        Color? roof = look.Roof switch
+        {
+            Artillery.Core.RoofStyle.RedTile => new Color(0.42f, 0.13f, 0.07f),
+            Artillery.Core.RoofStyle.Copper => new Color(0.16f, 0.36f, 0.29f),
+            Artillery.Core.RoofStyle.Blue => new Color(0.10f, 0.19f, 0.40f),
+            _ => null,
+        };
+        if (roof is { } r)
+            d["roof"] = d["roof_slate"] = Cached($"roof|{look.Roof}", () => Shader(sh + "roof.gdshader", ("tile_color", r)));
+        return d;
+
+        static Material Cached(string key, System.Func<Material> create) =>
+            CastleMats.TryGetValue(key, out var m) ? m : CastleMats[key] = create();
+    }
+
     public static ShaderMaterial Fx(Color color, float intensity)
     {
         var m = new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shaders/fx_additive.gdshader") };

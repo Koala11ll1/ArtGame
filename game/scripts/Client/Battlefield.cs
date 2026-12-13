@@ -15,6 +15,7 @@ public partial class BaseView : Node3D
     public CrewView Crew = null!;
     public BuilderView Builders = null!;
     private Color _team;
+    private PlayerLook _look;
     private int _fortLevel;
     private Node3D? _fort, _scaffold;
     private int _scaffoldLevel;
@@ -22,13 +23,13 @@ public partial class BaseView : Node3D
     private Node3D? _fires;
     private WeaponId _weaponId;
 
-    public static BaseView Create(int playerId, Color team, WeaponId weapon)
+    public static BaseView Create(int playerId, Color team, WeaponId weapon, PlayerLook look = default)
     {
-        var v = new BaseView { PlayerId = playerId, Name = $"Base_{playerId}", _team = team };
-        v.Castle = CastleModel.Build(team, (ulong)(playerId * 7919 + 13));
+        var v = new BaseView { PlayerId = playerId, Name = $"Base_{playerId}", _team = team, _look = look };
+        v.Castle = CastleModel.Build(team, (ulong)(playerId * 7919 + 13), look);
         v.AddChild(v.Castle);
-        v.AddChild(SentryView.Create(team, (ulong)(playerId * 31 + 5)));
-        v.Crew = CrewView.Create(team);
+        v.AddChild(SentryView.Create(team, (ulong)(playerId * 31 + 5), look));
+        v.Crew = CrewView.Create(team, look);
         v.AddChild(v.Crew);
         v.Builders = BuilderView.Create(team);
         v.AddChild(v.Builders);
@@ -63,7 +64,7 @@ public partial class BaseView : Node3D
         {
             _fortLevel = fortLevel;
             _fort?.QueueFree();
-            _fort = FortificationModel.Build(_fortLevel, _team);
+            _fort = FortificationModel.Build(_fortLevel, _team, _look);
             AddChild(_fort);
         }
         if (buildingLevel != _scaffoldLevel)
@@ -126,12 +127,23 @@ public partial class BaseView : Node3D
 /// <summary>Everything that shows the match state in 3D: bases, shells, explosions.</summary>
 public partial class Battlefield : Node3D
 {
+    /// <summary>The first four are the team colors, in the order of <see cref="Team"/>.</summary>
     public static readonly Color[] TeamColors =
     {
         new(0.15f, 0.45f, 0.95f), new(0.85f, 0.15f, 0.12f), new(0.95f, 0.75f, 0.10f), new(0.20f, 0.70f, 0.25f),
         new(0.60f, 0.20f, 0.80f), new(0.95f, 0.45f, 0.10f), new(0.10f, 0.75f, 0.75f), new(0.90f, 0.90f, 0.90f),
         new(0.55f, 0.35f, 0.20f), new(0.95f, 0.35f, 0.65f),
     };
+
+    public static Color ColorOf(Team t) => TeamColors[(int)t - 1];
+
+    /// <summary>Team color; players without a team get their own one, never a color some team may have.</summary>
+    public static Color ColorOf(MatchState m, PlayerState p)
+    {
+        if (p.Team != Team.None) return ColorOf(p.Team);
+        // shortcut: six colors for lone players next to teams, more of them would repeat colors
+        return m.Players.All(x => x.Team == Team.None) ? TeamColors[p.Id % TeamColors.Length] : TeamColors[4 + p.Id % (TeamColors.Length - 4)];
+    }
 
     private MatchState _match = null!;
     private int _localId;
@@ -151,7 +163,7 @@ public partial class Battlefield : Node3D
         var b = new Battlefield { Name = "Battlefield", _match = match, _localId = localId };
         foreach (var p in match.Players)
         {
-            var v = BaseView.Create(p.Id, TeamColors[p.Id % TeamColors.Length], p.Weapon);
+            var v = BaseView.Create(p.Id, ColorOf(match, p), p.Weapon, p.Look);
             b._bases[p.Id] = v;
             b.AddChild(v);
         }
@@ -250,14 +262,14 @@ public partial class Battlefield : Node3D
             var key = (s.Shot.ShotId, s.ShellIndex);
             bool own = s.Shot.ShooterId == _localId;
             // Fog of war: enemy shells are only visible after the apex.
-            if (!own && s.Sim.Velocity.Y > 0) continue;
+            if (!_match.AreAllies(s.Shot.ShooterId, _localId) && s.Sim.Velocity.Y > 0) continue;
             alive.Add(key);
             if (!_shells.TryGetValue(key, out var view))
             {
                 view = ShellView.Create(s.Shot.Weapon, own);
                 AddChild(view);
                 _shells[key] = view;
-                BackfillTrail(view, s, own);
+                BackfillTrail(view, s, _match.AreAllies(s.Shot.ShooterId, _localId));
             }
             view.UpdateFrom(s.Sim.Position, s.Sim.Velocity);
             var sp = s.Sim.Position;

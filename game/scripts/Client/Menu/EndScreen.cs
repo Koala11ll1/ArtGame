@@ -31,13 +31,19 @@ public partial class EndScreen : Control
         center.AddChild(panel);
 
         var winner = m.Player(m.WinnerId);
-        bool won = m.WinnerId == me;
+        bool won = m.AreAllies(m.WinnerId, me);
         var title = UiStyle.Label(T(won ? "end.victory" : "end.defeat"), 64, won ? UiStyle.Accent : UiStyle.Danger);
         title.HorizontalAlignment = HorizontalAlignment.Center;
         col.AddChild(title);
-        var sub = UiStyle.Label(T("end.winner", winner.Name, winner.Kills, winner.DamageDealt.ToString("0")), 22);
+        var sub = UiStyle.Label(T(winner.Team == Team.None ? "end.winner" : "end.winner_team", Hud.SideName(winner), m.SideKills(winner.Id), m.SideDamage(winner.Id).ToString("0")), 22);
         sub.HorizontalAlignment = HorizontalAlignment.Center;
         col.AddChild(sub);
+        if (Hud.TeamScores(m) is { Length: > 0 } scores)
+        {
+            var teams = UiStyle.Label(scores, 22, UiStyle.Accent);
+            teams.HorizontalAlignment = HorizontalAlignment.Center;
+            col.AddChild(teams);
+        }
         int secs = (int)m.Time;
         var dur = UiStyle.Label(T("end.duration", $"{secs / 60}:{secs % 60:00}"), 16, UiStyle.Dim);
         dur.HorizontalAlignment = HorizontalAlignment.Center;
@@ -52,10 +58,10 @@ public partial class EndScreen : Control
         foreach (var h in new[] { "score.name", "score.kills", "score.deaths", "score.damage", "score.weapon" })
             grid.AddChild(UiStyle.Label(T(h), 16, UiStyle.Dim));
         int place = 1;
-        foreach (var p in m.Players.OrderByDescending(p => p.Kills).ThenByDescending(p => p.DamageDealt))
+        foreach (var p in Hud.Ranking(m))
         {
             var c = p.Id == me ? UiStyle.Accent : UiStyle.Text;
-            grid.AddChild(UiStyle.Label($"{place++}. {p.Name}", 20, c));
+            grid.AddChild(Hud.NameCell(m, p, $"{place++}. ", 20, c));
             grid.AddChild(UiStyle.Label(p.Kills.ToString(), 20, c));
             grid.AddChild(UiStyle.Label(p.Deaths.ToString(), 20, c));
             grid.AddChild(UiStyle.Label(p.DamageDealt.ToString("0"), 20, c));

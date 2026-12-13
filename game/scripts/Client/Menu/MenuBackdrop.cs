@@ -9,6 +9,8 @@ public partial class MenuBackdrop : Node3D
     private const ulong Seed = 7;
     private BaseView _base = null!;
     private Camera3D _cam = null!;
+    /// <summary>How far left of the castle the camera aims: 26 puts it in the right half of the screen, 0 in the middle.</summary>
+    private float _aside = 26;
     private Vector3 _center;
     private float _t;
     private float _reload;
@@ -35,16 +37,34 @@ public partial class MenuBackdrop : Node3D
 
         var spot = map.Spots[0];
         _center = spot.Position.ToGd();
-        _base = BaseView.Create(0, Battlefield.TeamColors[0], WeaponId.Howitzer152);
-        _base.Position = _center;
-        AddChild(_base);
-        _base.Weapon.SetAim(2.4f, Mathf.DegToRad(58));
+        Show(Battlefield.TeamColors[0], s.Look);
 
         _cam = new Camera3D { Fov = 55, Far = 4000 };
         AddChild(_cam);
         _cam.MakeCurrent();
         Place(0);
         AddChild(new Audio.Ambience { Strength = 0.35f });
+    }
+
+    /// <summary>Rebuilds the castle in this color and look.</summary>
+    public void Show(Color team, PlayerLook look)
+    {
+        _base?.QueueFree();
+        _base = BaseView.Create(0, team, WeaponId.Howitzer152, look);
+        _base.Position = _center;
+        AddChild(_base);
+        _base.Weapon.SetAim(2.4f, Mathf.DegToRad(58));
+    }
+
+    /// <summary>Lobby: the castle in the middle, seen from the banner's side and lit from the camera (the night hides the colors).</summary>
+    public void ShowOff()
+    {
+        _aside = 4;
+        _t = 75;
+        _cam.AddChild(new SpotLight3D
+        {
+            SpotRange = 130, SpotAngle = 40, LightEnergy = 14, SpotAttenuation = 0.6f, LightColor = new Color(1f, 0.95f, 0.86f), LightVolumetricFogEnergy = 0,
+        });
     }
 
     public override void _Process(double delta)
@@ -72,9 +92,8 @@ public partial class MenuBackdrop : Node3D
     {
         float a = 0.6f + t * 0.035f;
         var eye = _center + new Vector3(Mathf.Sin(a) * 62, 24 + Mathf.Sin(t * 0.21f) * 3, Mathf.Cos(a) * 62);
-        // Aim left of the castle so it sits in the right half of the screen, clear of the menu
         var dir = (_center - eye).Normalized();
         var right = dir.Cross(Vector3.Up).Normalized();
-        _cam.LookAtFromPosition(eye, _center + new Vector3(0, 5, 0) - right * 26, Vector3.Up);
+        _cam.LookAtFromPosition(eye, _center + new Vector3(0, 5, 0) - right * _aside, Vector3.Up);
     }
 }

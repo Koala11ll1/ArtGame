@@ -1,6 +1,6 @@
 namespace Artillery.Core;
 
-public sealed record PlayerSlot(string Name, bool IsBot);
+public sealed record PlayerSlot(string Name, bool IsBot, Team Team = Team.None, PlayerLook Look = default);
 
 /// <summary>A shell currently in the air (server side).</summary>
 public sealed class ActiveShell
@@ -36,6 +36,7 @@ public sealed class MatchState
     public ulong Seed => Map.Seed;
     public double Time { get; private set; }
     public bool IsOver { get; private set; }
+    /// <summary>The best player of the winning side; everyone allied with them has won.</summary>
     public int WinnerId { get; private set; } = -1;
 
     public IReadOnlyList<PlayerState> Players => _players;
@@ -69,7 +70,7 @@ public sealed class MatchState
         for (int i = 0; i < slots.Count; i++)
         {
             int k = _rng.NextInt(free.Count);
-            var p = new PlayerState(i, slots[i].Name, slots[i].IsBot) { SpotIndex = free[k] };
+            var p = new PlayerState(i, slots[i].Name, slots[i].IsBot, slots[i].Team, slots[i].Look) { SpotIndex = free[k] };
             free.RemoveAt(k);
             _players.Add(p);
             if (p.IsBot) _bots[p.Id] = new BotBrain(p.Id, Rng.Hash(map.Seed, (ulong)(1000 + i)), botSkill);
@@ -93,9 +94,16 @@ public sealed class MatchState
 
     public void ClearEvents() => _events.Clear();
 
-    /// <summary>Fog of war: the exact base position is known only to the owner and to players who hit it.</summary>
+    /// <summary>The same player or the same team.</summary>
+    public bool AreAllies(int a, int b) => a == b || (_players[a].Team != Team.None && _players[a].Team == _players[b].Team);
+
+    /// <summary>Kills of the player's whole side: the team, or just the player without one.</summary>
+    public int SideKills(int playerId) => _players.Where(p => AreAllies(p.Id, playerId)).Sum(p => p.Kills);
+    public double SideDamage(int playerId) => _players.Where(p => AreAllies(p.Id, playerId)).Sum(p => p.DamageDealt);
+
+    /// <summary>Fog of war: the exact base position is known only to the owner, to players who hit it and to their teams.</summary>
     public bool IsRevealed(int observerId, int targetId) =>
-        observerId == targetId || _revealed.Contains((observerId, targetId));
+        AreAllies(observerId, targetId) || _revealed.Any(r => r.target == targetId && AreAllies(r.observer, observerId));
 
     public Vec3? VisibleBasePosition(int observerId, int targetId) =>
         IsRevealed(observerId, targetId) ? SpotOf(_players[targetId]).Position : null;
@@ -111,7 +119,7 @@ public sealed class MatchState
         var basePos = SpotOf(me).Position;
         foreach (var s in _shells)
         {
-            if (s.Shot.ShooterId == playerId || !s.Launched || s.Sim.Velocity.Y > 0) continue;
+            if (AreAllies(s.Shot.ShooterId, playerId) || !s.Launched || s.Sim.Velocity.Y > 0) continue;
             if (Vec3.HorizontalDistance(s.PredictedImpact, basePos) < Balance.IncomingWarningRadius) return true;
         }
         return false;
@@ -366,10 +374,10 @@ public sealed class MatchState
         else _bots.Remove(playerId);
     }
 
-    /// <summary>Server: the bases this observer has already hit (sent to a client that joins mid-match).</summary>
+    /// <summary>Server: the bases this observer or their team has already hit (sent to a client that joins mid-match).</summary>
     public List<BaseRevealed> RevealedFor(int observerId) =>
-        _revealed.Where(r => r.observer == observerId)
-            .Select(r => new BaseRevealed(observerId, r.target, _players[r.target].SpotIndex, SpotOf(_players[r.target]).Position))
+        _revealed.Where(r => AreAllies(r.observer, observerId))
+            .Select(r => new BaseRevealed(r.observer, r.target, _players[r.target].SpotIndex, SpotOf(_players[r.target]).Position))
             .ToList();
 
     // ───────────── Replica ─────────────
@@ -598,7 +606,7 @@ public sealed class MatchState
 
         foreach (var target in _players)
         {
-            if (!target.Alive || target.Id == attacker.Id) continue;
+            if (!target.Alive || AreAllies(target.Id, attacker.Id)) continue; // no friendly fire
             var basePos = SpotOf(target).Position;
             double raw = DamageModel.At(Vec3.HorizontalDistance(at, basePos), s.Stats.Damage, s.Stats.BlastRadius);
             if (raw <= 0) continue;
@@ -645,7 +653,7 @@ public sealed class MatchState
         AddCoins(attacker, Balance.KillBonus);
         _revealed.RemoveWhere(r => r.target == target.Id);
         _events.Add(new BaseDestroyed(target.Id, attacker.Id));
-        if (attacker.Kills >= Balance.KillsToWin) EndMatch();
+        if (SideKills(attacker.Id) >= Balance.KillsToWin) EndMatch();
     }
 
     private void Respawn(PlayerState p)
@@ -669,7 +677,8 @@ public sealed class MatchState
     {
         if (IsOver) return;
         IsOver = true;
-        WinnerId = _players.OrderByDescending(p => p.Kills).ThenByDescending(p => p.DamageDealt).First().Id;
+        WinnerId = _players.OrderByDescending(p => SideKills(p.Id)).ThenByDescending(p => SideDamage(p.Id))
+            .ThenByDescending(p => p.Kills).ThenByDescending(p => p.DamageDealt).First().Id;
         _events.Add(new MatchEnded(WinnerId));
     }
 

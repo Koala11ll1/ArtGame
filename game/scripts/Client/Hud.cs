@@ -21,6 +21,8 @@ public partial class Hud : Control
     private VBoxContainer _feed = null!;
     private PanelContainer _scoreboard = null!;
     private GridContainer _scoreGrid = null!;
+    private string _chatHint = "";
+    private Label _teams = null!;
     private readonly List<(Label label, double until)> _feedItems = new();
     private double _incomingUntil;
     private double _now;
@@ -136,6 +138,9 @@ public partial class Hud : Control
         var st = UiStyle.Label(T("score.title"), 26, UiStyle.Accent);
         st.HorizontalAlignment = HorizontalAlignment.Center;
         sv.AddChild(st);
+        _teams = UiStyle.Label("", 20);
+        _teams.HorizontalAlignment = HorizontalAlignment.Center;
+        sv.AddChild(_teams);
         sv.AddChild(_scoreGrid);
         _scoreboard = UiStyle.PanelOf(sv, new Color(0.02f, 0.03f, 0.05f, 0.88f));
         _scoreboard.SetAnchorsPreset(LayoutPreset.Center);
@@ -153,7 +158,14 @@ public partial class Hud : Control
 
     public void ShowHints(bool v) => _hint.Visible = v;
 
-    public void SetOnFoot(bool on) => _hint.Text = T(on ? "hud.hint_foot" : "hud.hint");
+    public void SetOnFoot(bool on) => _hint.Text = T(on ? "hud.hint_foot" : "hud.hint") + _chatHint;
+
+    /// <summary>Online: the key line also explains the chat.</summary>
+    public void ShowChatHint()
+    {
+        _chatHint = " · " + T("hud.hint_chat");
+        SetOnFoot(false);
+    }
 
     public void OnEvent(GameEvent e)
     {
@@ -162,7 +174,7 @@ public partial class Hud : Control
         {
             case BaseDestroyed d:
                 AddFeed(T("hud.killfeed", m.Player(d.AttackerId).Name, m.Player(d.TargetId).Name),
-                    d.AttackerId == _me ? UiStyle.Good : d.TargetId == _me ? UiStyle.Danger : UiStyle.Text);
+                    m.AreAllies(d.AttackerId, _me) ? UiStyle.Good : m.AreAllies(d.TargetId, _me) ? UiStyle.Danger : UiStyle.Text);
                 break;
             case BaseDamaged dmg when dmg.AttackerId == _me:
                 AddFeed(T("hud.hit", Mathf.RoundToInt((float)dmg.Damage)), UiStyle.Accent);
@@ -173,7 +185,7 @@ public partial class Hud : Control
             case MenKilled k when k.TargetId == _me:
                 AddFeed(MenText("hud.men_lost", k), UiStyle.Danger);
                 break;
-            case BaseRevealed r when r.ObserverId == _me:
+            case BaseRevealed r when m.AreAllies(r.ObserverId, _me):
                 AddFeed(T("hud.revealed", m.Player(r.TargetId).Name), new Color(1f, 0.55f, 0.4f));
                 break;
         }
@@ -269,7 +281,7 @@ public partial class Hud : Control
         {
             _center.Text = T("hud.match_over");
             _center.AddThemeColorOverride("font_color", UiStyle.Accent);
-            _centerSub.Text = T("hud.winner", m.Player(m.WinnerId).Name);
+            _centerSub.Text = T("hud.winner", SideName(m.Player(m.WinnerId)));
         }
         else if (!me.Alive)
         {
@@ -285,16 +297,38 @@ public partial class Hud : Control
         if (_scoreboard.Visible) RefreshScoreboard();
     }
 
+    /// <summary>The team's name, or the player's own without a team.</summary>
+    public static string SideName(PlayerState p) => p.Team == Team.None ? p.Name : T($"team.{p.Team}");
+
+    /// <summary>"Blue 5 · Red 3", best first; empty without teams.</summary>
+    public static string TeamScores(MatchState m) => string.Join("   ·   ", m.Players.Where(p => p.Team != Team.None)
+        .GroupBy(p => p.Team).OrderByDescending(g => g.Sum(p => p.Kills)).Select(g => $"{T($"team.{g.Key}")}  {g.Sum(p => p.Kills)}"));
+
+    /// <summary>Best side first, its players together.</summary>
+    public static IEnumerable<PlayerState> Ranking(MatchState m) => m.Players
+        .OrderByDescending(p => m.SideKills(p.Id)).ThenByDescending(p => m.SideDamage(p.Id)).ThenBy(p => p.Team)
+        .ThenByDescending(p => p.Kills).ThenByDescending(p => p.DamageDealt);
+
+    /// <summary>A name with the colored square of its team or castle.</summary>
+    public static Control NameCell(MatchState m, PlayerState p, string prefix, int size, Color c)
+    {
+        var row = new HBoxContainer();
+        row.AddChild(UiStyle.Label("■", size, Battlefield.ColorOf(m, p)));
+        row.AddChild(UiStyle.Label(prefix + p.Name, size, c));
+        return row;
+    }
+
     private void RefreshScoreboard()
     {
+        _teams.Text = TeamScores(_host.Match);
+        _teams.Visible = _teams.Text.Length > 0;
         foreach (var c in _scoreGrid.GetChildren()) c.QueueFree();
         foreach (var h in new[] { "score.name", "score.kills", "score.deaths", "score.damage", "score.weapon", "score.integrity" })
             _scoreGrid.AddChild(UiStyle.Label(T(h), 16, UiStyle.Dim));
-        foreach (var p in _host.Match.Players.OrderByDescending(p => p.Kills).ThenByDescending(p => p.DamageDealt))
+        foreach (var p in Ranking(_host.Match))
         {
             var c = p.Id == _me ? UiStyle.Accent : UiStyle.Text;
-            var nameLabel = UiStyle.Label("■ " + p.Name, 18, c);
-            _scoreGrid.AddChild(nameLabel);
+            _scoreGrid.AddChild(NameCell(_host.Match, p, "", 18, c));
             _scoreGrid.AddChild(UiStyle.Label(p.Kills.ToString(), 18, c));
             _scoreGrid.AddChild(UiStyle.Label(p.Deaths.ToString(), 18, c));
             _scoreGrid.AddChild(UiStyle.Label(p.DamageDealt.ToString("0"), 18, c));
