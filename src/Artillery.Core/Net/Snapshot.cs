@@ -16,6 +16,9 @@ public sealed record PlayerSnapshot(
             p.Builders, p.FortLevel, p.BuildingLevel, p.BuildProgress, p.LastDamagedAt, owned, p.Upgrades.ToArray());
     }
 
+    /// <summary>What the other players may know: no purse, stock or crew orders. Upgrades stay, the reload animation needs them.</summary>
+    public PlayerSnapshot ForOthers() => this with { Coins = 0, Order = null, CrewHold = false, OwnedMask = 1 << (int)Weapon };
+
     internal void ApplyTo(PlayerState p)
     {
         p.SpotIndex = SpotIndex;

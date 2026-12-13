@@ -105,17 +105,19 @@ public sealed class BotBrain
 
     private void Shop(MatchState match, PlayerState me)
     {
-        // Buy the next weapon when affordable, then upgrades.
-        foreach (var w in Balance.Weapons)
+        // One goal at a time, saving up for it: guns up to the howitzer, a builder and walls, rockets, then upgrades.
+        // No crew: a bot fires as soon as it has reloaded, so gunners would never get a turn.
+        if (Wants(WeaponId.Mortar120) || Wants(WeaponId.Howitzer152)) return;
+        if (me.Builders == 0) { match.BuyBuilder(me.Id); return; }
+        if (me.FortLevel == 0 && !me.IsBuilding) { match.StartFortification(me.Id); return; }
+        if (Wants(WeaponId.RocketLauncher)) return;
+        match.BuyUpgrade(me.Id, (UpgradeKind)_rng.NextInt(4));
+
+        bool Wants(WeaponId id)
         {
-            if (me.OwnedWeapons.Contains(w.Id)) continue;
-            if (me.Coins >= w.Price + 50 && match.BuyWeapon(me.Id, w.Id) == ShopResult.Ok) return;
-            break;
-        }
-        if (me.Coins > 600)
-        {
-            var kind = (UpgradeKind)_rng.NextInt(4);
-            match.BuyUpgrade(me.Id, kind);
+            if (me.OwnedWeapons.Contains(id)) return false;
+            match.BuyWeapon(me.Id, id);
+            return true;
         }
     }
 }

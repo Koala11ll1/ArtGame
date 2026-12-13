@@ -8,7 +8,6 @@ namespace NightArtillery.Client;
 public static class Conv
 {
     public static Vector3 ToGd(this Vec3 v) => new((float)v.X, (float)v.Y, (float)v.Z);
-    public static Vec3 ToCore(this Vector3 v) => new(v.X, v.Y, v.Z);
 }
 
 /// <summary>Ribbon trail that faces the camera, rebuilt every frame from recent points.</summary>

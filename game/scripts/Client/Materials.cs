@@ -91,7 +91,6 @@ public static class Materials
                 AlbedoColor = Colors.White,
                 Roughness = 1.0f,
             },
-            ["bark"] = Std(new Color(0.16f, 0.11f, 0.08f), 1.0f),
             ["rock"] = new StandardMaterial3D
             {
                 VertexColorUseAsAlbedo = true,

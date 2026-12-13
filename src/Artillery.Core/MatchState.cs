@@ -59,8 +59,8 @@ public sealed class MatchState
     public MatchState(GameMap map, IReadOnlyList<PlayerSlot> slots, BotSkill botSkill = BotSkill.Normal)
     {
         BotSkill = botSkill;
-        if (slots.Count > map.Spots.Count)
-            throw new ArgumentException($"At most {map.Spots.Count} players");
+        if (slots.Count > Balance.MaxPlayers)
+            throw new ArgumentException($"At most {Balance.MaxPlayers} players");
         Map = map;
         _rng = new Rng(Rng.Hash(map.Seed, 0x5E4E4));
 
@@ -130,6 +130,7 @@ public sealed class MatchState
             // Show the reload at once; the server's ShotFired and snapshots correct it.
             p.ReloadTimer = p.Stats.Reload;
             p.ReadyTime = 0;
+            _unconfirmedShot = (playerId, Time + ShotConfirmTimeout);
             _outbox.Add(new FireIntent(azimuth, distance));
             return FireResult.Ok;
         }
@@ -373,15 +374,30 @@ public sealed class MatchState
 
     // ───────────── Replica ─────────────
 
-    /// <summary>Server: everything a client needs to show the players (positions stay secret: only spot indices).</summary>
-    public MatchSnapshot TakeSnapshot() => new(Time, _players.Select(PlayerSnapshot.Of).ToArray());
+    /// <summary>Replica: give up waiting for the server's ShotFired after this long (the shot was refused).</summary>
+    private const double ShotConfirmTimeout = 2;
+    private (int PlayerId, double Until)? _unconfirmedShot;
+
+    /// <summary>Server: everything this player's client needs to show the match, without the other players' secrets.</summary>
+    public MatchSnapshot TakeSnapshot(int viewerId) => new(Time, _players
+        .Select(p => p.Id == viewerId ? PlayerSnapshot.Of(p) : PlayerSnapshot.Of(p).ForOthers()).ToArray());
 
     /// <summary>Replica: takes the server's view of every player.</summary>
     public void ApplySnapshot(MatchSnapshot s)
     {
         // Small clock differences are latency; only jump on a real gap.
         if (Math.Abs(s.Time - Time) > 0.5) Time = s.Time;
-        for (int i = 0; i < s.Players.Length && i < _players.Count; i++) s.Players[i].ApplyTo(_players[i]);
+        for (int i = 0; i < s.Players.Length && i < _players.Count; i++)
+        {
+            var p = _players[i];
+            var (reload, order) = (p.ReloadTimer, p.Order);
+            s.Players[i].ApplyTo(p);
+            if (_unconfirmedShot is not { } shot || shot.PlayerId != i || Time >= shot.Until || !p.Alive) continue;
+            // The server took this snapshot before our shot reached it: keep showing the reload.
+            p.ReloadTimer = Math.Max(p.ReloadTimer, reload);
+            p.ReadyTime = 0;
+            p.Order = order;
+        }
     }
 
     /// <summary>
@@ -394,6 +410,7 @@ public sealed class MatchState
         {
             case ShotFired shot:
             {
+                if (_unconfirmedShot?.PlayerId == shot.ShooterId) _unconfirmedShot = null;
                 var p = _players[shot.ShooterId];
                 p.SpotIndex = shot.SpotIndex;
                 p.Weapon = shot.Weapon;

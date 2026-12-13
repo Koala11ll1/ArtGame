@@ -4,7 +4,8 @@ namespace Artillery.Core;
 public abstract record NetMessage;
 
 // Client → server
-public sealed record Hello(string Name, int Protocol) : NetMessage;
+/// <param name="RejoinKey">From <see cref="MatchStart"/>: takes the same base back in a running match. 0 = none.</param>
+public sealed record Hello(string Name, int Protocol, ulong RejoinKey = 0) : NetMessage;
 public sealed record SetReady(bool Ready) : NetMessage;
 public sealed record IntentMsg(Intent Intent) : NetMessage;
 
@@ -17,6 +18,6 @@ public sealed record LobbyPlayer(string Name, bool Ready, bool IsHost);
 public sealed record LobbyInfo(string ServerName, int FillTo, LobbyPlayer[] Players, int You, MapStyle Style = default, BotSkill BotSkill = BotSkill.Normal) : NetMessage;
 
 /// <summary>Starts (or, after a reconnect, resumes) a match on the client.</summary>
-public sealed record MatchStart(ulong Seed, PlayerSlot[] Slots, int YourId, MatchSnapshot State, BaseRevealed[] Revealed, MapStyle Style = default) : NetMessage;
+public sealed record MatchStart(ulong Seed, PlayerSlot[] Slots, int YourId, MatchSnapshot State, BaseRevealed[] Revealed, MapStyle Style = default, ulong RejoinKey = 0) : NetMessage;
 public sealed record EventMsg(GameEvent Event) : NetMessage;
 public sealed record SnapshotMsg(MatchSnapshot State) : NetMessage;

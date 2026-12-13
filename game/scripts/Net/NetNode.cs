@@ -15,7 +15,7 @@ namespace NightArtillery.Net;
 /// </summary>
 public partial class NetNode : Node
 {
-    public const int MaxRemotePlayers = Balance.SpotCount - 1;
+    public const int MaxRemotePlayers = Balance.MaxPlayers - 1;
 
     public ServerSession? Server { get; private set; }
     public ClientSession? Client { get; private set; }
@@ -61,14 +61,14 @@ public partial class NetNode : Node
         return Error.Ok;
     }
 
-    public Error Join(string host, int port, string playerName)
+    public Error Join(string host, int port, string playerName, ulong rejoinKey)
     {
         Stop();
         _peer = new ENetMultiplayerPeer();
         var err = _peer.CreateClient(host, port);
         if (err != Error.Ok) { _peer = null; return err; }
         Multiplayer.MultiplayerPeer = _peer;
-        Client = new ClientSession(playerName);
+        Client = new ClientSession(playerName, rejoinKey);
         _connected = false;
         return Error.Ok;
     }
@@ -203,5 +203,9 @@ public partial class NetNode : Node
         return list;
     }
 
-    public override void _ExitTree() => Stop();
+    public override void _ExitTree()
+    {
+        Stop();
+        Upnp.WaitClosed();
+    }
 }

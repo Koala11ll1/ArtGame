@@ -7,7 +7,7 @@ Multiplayer 3D artillery game for PC (Godot 4.8 .NET, C#). See `CLAUDE.md` for t
 
 ## What is in the game
 
-- 4–10 players or bots, 10 castles on a 2.7 km map, mortars to rocket launchers, wind, fog of war (enemy bases are
+- 4–10 players or bots, up to 10 castles on 12 possible spots on a 2.7 km map, mortars to rocket launchers, wind, fog of war (enemy bases are
   only rough circles until you hit them).
 - Coins for hits: buy weapons, upgrades, a gun crew that fires your last aim, builders that repair and fortify.
 - Each base has a **keep** (falls at 0) and **walls** (take most hits from outside). Close hits kill gunners at the

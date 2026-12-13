@@ -26,7 +26,9 @@ public static class Balance
     // Map
     public const double MapSize = 2700;
     public const double MapHalf = MapSize / 2;
-    public const int SpotCount = 10;
+    public const int MaxPlayers = 10;
+    /// <summary>More than <see cref="MaxPlayers"/>, so a destroyed base always has somewhere new to go.</summary>
+    public const int SpotCount = 12;
     public const double MinSpotDistance = 600;
     public const double SpotMargin = 180;
 
@@ -144,13 +146,13 @@ public static class Balance
     /// <summary>
     /// How a bot of each <see cref="BotSkill"/> aims. ErrorDecay: share of the error left after each shot (higher =
     /// slower to walk shots in). Scatter: new error added per shot, metres. Wind: share of the wind drift the bot
-    /// corrects (range). Forget: chance per shot to lose the correction and start over. Slack: extra seconds of
-    /// hesitation between shots.
+    /// corrects (range). Forget: chance per shot to start over with a fresh guess inside the circle (for the weakest
+    /// bots that guess is better than their usual error). Slack: extra seconds of hesitation between shots.
     /// </summary>
     public static readonly IReadOnlyDictionary<BotSkill, BotSkillStats> BotSkills = new Dictionary<BotSkill, BotSkillStats>
     {
-        [BotSkill.Recruit] = new(ErrorDecay: 0.95, Scatter: 120, WindMin: 0.0, WindMax: 0.25, Forget: 0.35, Slack: 4.0),
-        [BotSkill.Easy] = new(ErrorDecay: 0.9, Scatter: 75, WindMin: 0.15, WindMax: 0.5, Forget: 0.2, Slack: 2.5),
+        [BotSkill.Recruit] = new(ErrorDecay: 0.95, Scatter: 160, WindMin: 0.0, WindMax: 0.25, Forget: 0.1, Slack: 4.0),
+        [BotSkill.Easy] = new(ErrorDecay: 0.9, Scatter: 90, WindMin: 0.15, WindMax: 0.5, Forget: 0.08, Slack: 2.5),
         [BotSkill.Normal] = new(ErrorDecay: 0.82, Scatter: 42, WindMin: 0.4, WindMax: 0.7, Forget: 0.08, Slack: 1.2),
         [BotSkill.Hard] = new(ErrorDecay: 0.68, Scatter: 18, WindMin: 0.65, WindMax: 0.95, Forget: 0.02, Slack: 0.4),
         [BotSkill.Veteran] = new(ErrorDecay: 0.55, Scatter: 6, WindMin: 0.8, WindMax: 1.0, Forget: 0.0, Slack: 0.0),

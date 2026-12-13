@@ -214,8 +214,6 @@ public partial class Hud : Control
         return T("crew.firing_in", me.Crew, left.ToString("0.0"));
     }
 
-    public void FlashIncoming(double seconds) => _incomingUntil = _now + seconds;
-
     private void AddFeed(string text, Color color)
     {
         var l = UiStyle.Label(text, 17, color);

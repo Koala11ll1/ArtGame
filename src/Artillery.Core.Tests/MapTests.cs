@@ -19,6 +19,12 @@ public class MapTests
         Assert.NotEqual(GameMap.Generate(1).Spots[0].Position, GameMap.Generate(2).Spots[0].Position);
     }
 
+    [Fact]
+    public void EverySeedFindsRoomForAllSpots()
+    {
+        for (ulong seed = 1; seed <= 3000; seed++) Assert.Equal(Balance.SpotCount, GameMap.Generate(seed).Spots.Count);
+    }
+
     [Theory]
     [InlineData(1UL)] [InlineData(7UL)] [InlineData(12345UL)] [InlineData(999999UL)]
     public void SpotsAreSpreadOutAndInsideTheMap(ulong seed)

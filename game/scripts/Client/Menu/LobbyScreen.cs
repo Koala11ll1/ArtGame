@@ -133,7 +133,7 @@ public partial class LobbyScreen : Node
         if (_ready != null) _ready.Disabled = false;
         _title.Text = $"{T("lobby.title")}  ·  {lobby.ServerName}";
         _status.Text = Net.IsHost ? "" : T("lobby.waiting");
-        _count.Text = T("lobby.players", lobby.Players.Length, Balance.SpotCount);
+        _count.Text = T("lobby.players", lobby.Players.Length, Balance.MaxPlayers);
         _fill.Text = T("lobby.fill", lobby.FillTo);
         _map.Text = T("lobby.map", MapPicker.Describe(lobby.Style)) + "  ·  " + T("lobby.bot_skill", MapPicker.SkillName(lobby.BotSkill));
 

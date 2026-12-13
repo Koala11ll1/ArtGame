@@ -34,6 +34,8 @@ public sealed class Settings
     /// <summary>Bots fill a hosted match up to this many players.</summary>
     public int FillTo = 6;
     public string LastAddress = "";
+    /// <summary>Takes the base back in the last online match, even after the game was restarted.</summary>
+    public ulong RejoinKey;
 
     public static Settings Load()
     {
@@ -63,6 +65,7 @@ public sealed class Settings
         s.Port = Math.Clamp((int)cfg.GetValue("net", "port", s.Port), 1024, 65535);
         s.FillTo = Math.Clamp((int)cfg.GetValue("net", "fill_to", s.FillTo), 2, 10);
         s.LastAddress = (string)cfg.GetValue("net", "last_address", s.LastAddress);
+        s.RejoinKey = (ulong)(long)cfg.GetValue("net", "rejoin_key", 0L);
         if (s.Locale != "uk" && s.Locale != "en") s.Locale = "uk";
         return s;
     }
@@ -90,6 +93,7 @@ public sealed class Settings
         cfg.SetValue("net", "port", Port);
         cfg.SetValue("net", "fill_to", FillTo);
         cfg.SetValue("net", "last_address", LastAddress);
+        cfg.SetValue("net", "rejoin_key", (long)RejoinKey);
         var err = cfg.Save(FilePath);
         if (err != Error.Ok) GD.PushWarning($"Could not save settings: {err}");
     }

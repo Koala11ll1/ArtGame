@@ -237,7 +237,7 @@ public partial class MainMenu : Node
         var fill = new HBoxContainer();
         var fillSlider = new HSlider
         {
-            MinValue = 2, MaxValue = Balance.SpotCount, Step = 1, Value = s.FillTo, TickCount = Balance.SpotCount - 1,
+            MinValue = 2, MaxValue = Balance.MaxPlayers, Step = 1, Value = s.FillTo, TickCount = Balance.MaxPlayers - 1,
             TicksOnBorders = true, CustomMinimumSize = new Vector2(220, 28), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
         };

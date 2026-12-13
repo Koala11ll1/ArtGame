@@ -82,7 +82,7 @@ public sealed class GameArgs
                 case "--export-sounds": g.ExportSoundsDir = Next(); break;
                 case "--server": g.Server = true; break;
                 case "--port": g.Port = Math.Clamp(int.Parse(Next()), 1024, 65535); break;
-                case "--fill": g.FillTo = Math.Clamp(int.Parse(Next()), 2, Balance.SpotCount); break;
+                case "--fill": g.FillTo = Math.Clamp(int.Parse(Next()), 2, Balance.MaxPlayers); break;
                 case "--connect": g.Connect = Next(); break;
                 case "--ready": g.AutoReady = true; break;
                 case "--host": g.HostFromCli = true; break;

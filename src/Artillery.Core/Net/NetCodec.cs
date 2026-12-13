@@ -9,7 +9,7 @@ namespace Artillery.Core;
 public static class NetCodec
 {
     /// <summary>Bump on any change to the messages or the rules, so old builds can't join.</summary>
-    public const int Protocol = 4;
+    public const int Protocol = 5;
 
     public const int MaxNameLength = 16;
 
@@ -23,7 +23,7 @@ public static class NetCodec
         using var w = new BinaryWriter(ms, Encoding.UTF8);
         switch (m)
         {
-            case Hello h: w.Write((byte)M.Hello); w.Write(h.Name); w.Write(h.Protocol); break;
+            case Hello h: w.Write((byte)M.Hello); w.Write(h.Name); w.Write(h.Protocol); w.Write(h.RejoinKey); break;
             case SetReady r: w.Write((byte)M.SetReady); w.Write(r.Ready); break;
             case IntentMsg i: w.Write((byte)M.Intent); Write(w, i.Intent); break;
             case Rejected r: w.Write((byte)M.Rejected); w.Write((byte)r.Reason); break;
@@ -42,6 +42,7 @@ public static class NetCodec
                 w.Write(s.Revealed.Length);
                 foreach (var r in s.Revealed) Write(w, r);
                 Write(w, s.Style);
+                w.Write(s.RejoinKey);
                 break;
             case EventMsg e: w.Write((byte)M.Event); Write(w, e.Event); break;
             case SnapshotMsg s: w.Write((byte)M.Snapshot); Write(w, s.State); break;
@@ -57,7 +58,7 @@ public static class NetCodec
             using var r = new BinaryReader(new MemoryStream(data), Encoding.UTF8);
             NetMessage m = (M)r.ReadByte() switch
             {
-                M.Hello => new Hello(Name(r.ReadString()), r.ReadInt32()),
+                M.Hello => ReadHello(r),
                 M.SetReady => new SetReady(r.ReadBoolean()),
                 M.Intent => new IntentMsg(ReadIntent(r)),
                 M.Rejected => new Rejected((RejectReason)r.ReadByte()),
@@ -91,6 +92,16 @@ public static class NetCodec
         return n;
     }
 
+    private static Hello ReadHello(BinaryReader r)
+    {
+        string name = Name(r.ReadString());
+        int protocol = r.ReadInt32();
+        if (protocol == Protocol) return new Hello(name, protocol, r.ReadUInt64());
+        // Another version may say more or less after this; it only has to be told that its version is wrong.
+        r.BaseStream.Seek(0, SeekOrigin.End);
+        return new Hello(name, protocol);
+    }
+
     private static LobbyInfo ReadLobby(BinaryReader r)
     {
         string name = r.ReadString();
@@ -121,12 +132,12 @@ public static class NetCodec
     {
         ulong seed = r.ReadUInt64();
         int you = r.ReadInt32();
-        var slots = new PlayerSlot[Count(r, Balance.SpotCount)];
+        var slots = new PlayerSlot[Count(r, Balance.MaxPlayers)];
         for (int i = 0; i < slots.Length; i++) slots[i] = new PlayerSlot(r.ReadString(), r.ReadBoolean());
         var state = ReadSnapshot(r);
         var rev = new BaseRevealed[Count(r, 64)];
         for (int i = 0; i < rev.Length; i++) rev[i] = (BaseRevealed)ReadEvent(r);
-        return new MatchStart(seed, slots, you, state, rev, ReadStyle(r));
+        return new MatchStart(seed, slots, you, state, rev, ReadStyle(r), r.ReadUInt64());
     }
 
     // ── Intents ──
@@ -245,7 +256,7 @@ public static class NetCodec
     private static MatchSnapshot ReadSnapshot(BinaryReader r)
     {
         double time = r.ReadDouble();
-        var players = new PlayerSnapshot[Count(r, Balance.SpotCount)];
+        var players = new PlayerSnapshot[Count(r, Balance.MaxPlayers)];
         for (int i = 0; i < players.Length; i++)
         {
             int spot = r.ReadInt32();

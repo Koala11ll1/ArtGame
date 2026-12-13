@@ -83,7 +83,7 @@ public partial class App : Node
 
     public void JoinGame(string host, int port, string name)
     {
-        if (Net.Join(host, port, name) != Error.Ok)
+        if (Net.Join(host, port, name, Settings.RejoinKey) != Error.Ok)
         {
             ShowMenu(T("net.failed"));
             return;
@@ -100,6 +100,8 @@ public partial class App : Node
         {
             if (!Current() || client.Match == null) return;
             GD.Print($"Match started: {client.Match.Players.Count} players, you are #{client.LocalId}");
+            Settings.RejoinKey = client.RejoinKey;
+            Settings.Save();
             var args = ArgsFromSettings();
             args.TreeDensity = _cli.TreeDensity;
             Swap(Main.CreateOnline(args, this, client));

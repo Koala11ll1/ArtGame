@@ -150,12 +150,18 @@ public class MatchTests
         v.Hp = v.MaxHp;
         m.SetCoins(1, Balance.FortPrices[2]);
         Assert.Equal(ShopResult.Ok, m.StartFortification(1));
-        HitUntil(m, 0, 1, () => !m.Player(1).Alive);
+        int killed = 0;
+        HitUntil(m, 0, 1, () =>
+        {
+            killed += m.Events.OfType<MenKilled>().Sum(k => k.BuildersKilled);
+            m.ClearEvents();
+            return !m.Player(1).Alive;
+        });
         Assert.Equal(1, v.FortLevel);
         Assert.False(v.IsBuilding);
         for (int i = 0; i < Balance.RespawnDelay * 60 + 2; i++) m.Tick();
         Assert.Equal(Balance.MaxHp(1), v.Hp, 6);
-        Assert.Equal(1, v.Builders);
+        Assert.Equal(1 - killed, v.Builders); // only shells kill builders, losing the base does not
     }
 
     [Fact]
@@ -258,6 +264,36 @@ public class MatchTests
 
 public class BotSkillTests
 {
+    [Fact]
+    public void InAFullMatchADestroyedBaseAlwaysMoves()
+    {
+        var m = new MatchState(3, Enumerable.Range(0, Balance.MaxPlayers).Select(i => new PlayerSlot($"B{i}", true)).ToList());
+        var spots = m.Players.Select(p => p.SpotIndex).ToArray();
+        int respawns = 0;
+        while (!m.IsOver)
+        {
+            m.Tick();
+            foreach (var r in m.Events.OfType<PlayerRespawned>())
+            {
+                Assert.NotEqual(spots[r.PlayerId], r.SpotIndex);
+                spots[r.PlayerId] = r.SpotIndex;
+                respawns++;
+            }
+            m.ClearEvents();
+        }
+        Assert.True(respawns > 5);
+    }
+
+    [Fact]
+    public void BotsHireABuilderAndFortify()
+    {
+        var m = new MatchState(3, new[] { new PlayerSlot("A", true), new PlayerSlot("B", true) });
+        m.SetCoins(0, 5000);
+        for (int i = 0; i < 60 * 60; i++) m.Tick();
+        Assert.Contains(m.Events, e => e is FortificationStarted { PlayerId: 0 });
+        Assert.Contains(WeaponId.RocketLauncher, m.Player(0).OwnedWeapons);
+    }
+
     /// <summary>Average damage per shot over a few short bot matches.</summary>
     private static double DamagePerShot(BotSkill skill)
     {
@@ -288,7 +324,7 @@ public class BotSkillTests
         double normal = DamagePerShot(BotSkill.Normal);
         double veteran = DamagePerShot(BotSkill.Veteran);
         Assert.True(recruit < normal && normal < veteran, $"recruit {recruit:0}, normal {normal:0}, veteran {veteran:0}");
-        Assert.True(veteran > recruit * 1.6, $"recruit {recruit:0}, veteran {veteran:0}");
+        Assert.True(veteran > recruit * 3, $"recruit {recruit:0}, veteran {veteran:0}");
     }
 
     [Fact]

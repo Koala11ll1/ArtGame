@@ -16,6 +16,8 @@ public sealed class ClientSession
     public MatchState? Match { get; private set; }
     public int LocalId { get; private set; } = -1;
     public string Name { get; }
+    /// <summary>Secret that takes this player's base back after a lost connection; changes with every match.</summary>
+    public ulong RejoinKey { get; private set; }
 
     /// <summary>Raised after the lobby changed or the client went back to it.</summary>
     public event Action? LobbyChanged;
@@ -23,10 +25,10 @@ public sealed class ClientSession
     public event Action? MatchStarted;
     public event Action? RejectedByServer;
 
-    public ClientSession(string name)
+    public ClientSession(string name, ulong rejoinKey = 0)
     {
         Name = NetCodec.Name(name);
-        _out.Add(new Hello(Name, NetCodec.Protocol));
+        _out.Add(new Hello(Name, NetCodec.Protocol, rejoinKey));
     }
 
     public void SetReady(bool ready) => _out.Add(new SetReady(ready));
@@ -64,6 +66,7 @@ public sealed class ClientSession
                 match.ClearEvents();
                 Match = match;
                 LocalId = s.YourId;
+                RejoinKey = s.RejoinKey;
                 Current = State.Match;
                 MatchStarted?.Invoke();
                 break;

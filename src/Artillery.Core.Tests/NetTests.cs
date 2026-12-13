@@ -28,18 +28,19 @@ public class NetTests
         Assert.Equal(new MenKilled(1, 0, 1, 1, 2, 0), men.Event);
         var dmg = (EventMsg)NetCodec.Decode(RoundTrip(new EventMsg(new BaseDamaged(1, 0, 70, 570, 349))));
         Assert.Equal(349, ((BaseDamaged)dmg.Event).WallHpLeft);
-        RoundTrip(new SnapshotMsg(m.TakeSnapshot()));
-        RoundTrip(new Hello("Влад", NetCodec.Protocol));
+        RoundTrip(new SnapshotMsg(m.TakeSnapshot(0)));
+        RoundTrip(new Hello("Влад", NetCodec.Protocol, 77));
         RoundTrip(new SetReady(true));
         RoundTrip(new Rejected(RejectReason.Full));
         RoundTrip(new LobbyInfo("srv", 6, new[] { new LobbyPlayer("A", true, true), new LobbyPlayer("Б", false, false) }, 1));
-        RoundTrip(new MatchStart(77, new[] { new PlayerSlot("A", false) }, 0, m.TakeSnapshot(), new[] { new BaseRevealed(0, 1, 2, new Vec3(4, 5, 6)) }));
+        RoundTrip(new MatchStart(77, new[] { new PlayerSlot("A", false) }, 0, m.TakeSnapshot(0), new[] { new BaseRevealed(0, 1, 2, new Vec3(4, 5, 6)) }));
         var lobby = (LobbyInfo)NetCodec.Decode(RoundTrip(new LobbyInfo("srv", 4, new[] { new LobbyPlayer("A", true, true) }, 0, new MapStyle(Biome.Desert, DayTime.Day), BotSkill.Recruit)));
         Assert.Equal(new MapStyle(Biome.Desert, DayTime.Day), lobby.Style);
         Assert.Equal(BotSkill.Recruit, lobby.BotSkill);
-        var start = (MatchStart)NetCodec.Decode(RoundTrip(new MatchStart(7, new[] { new PlayerSlot("A", false) }, 0, m.TakeSnapshot(),
-            Array.Empty<BaseRevealed>(), new MapStyle(Biome.Mountains, DayTime.Day))));
+        var start = (MatchStart)NetCodec.Decode(RoundTrip(new MatchStart(7, new[] { new PlayerSlot("A", false) }, 0, m.TakeSnapshot(0),
+            Array.Empty<BaseRevealed>(), new MapStyle(Biome.Mountains, DayTime.Day), 99)));
         Assert.Equal(new MapStyle(Biome.Mountains, DayTime.Day), start.Style);
+        Assert.Equal(99UL, start.RejoinKey);
         foreach (var i in new Intent[]
                  {
                      new FireIntent(1.5, 800), new BuyWeaponIntent(WeaponId.Howitzer152), new EquipWeaponIntent(WeaponId.Mortar82),
@@ -84,9 +85,9 @@ public class NetTests
 
         public Net(int fillTo = 6) => Server = new ServerSession("test", fillTo, () => 4242);
 
-        public ClientSession Join(int peer, string name)
+        public ClientSession Join(int peer, string name, ulong rejoinKey = 0)
         {
-            var c = new ClientSession(name);
+            var c = new ClientSession(name, rejoinKey);
             Clients[peer] = c;
             Server.Connect(peer);
             Pump();
@@ -236,6 +237,7 @@ public class NetTests
                 if (m.Fire(me.Id, Ballistics.AzimuthTo(from, to), d) == FireResult.Ok) shots++;
                 if (me.Coins > 400 && me.Crew == 0) m.BuyCrew(me.Id);
             }
+            net.Pump(); // intents arrive before the tick, so its snapshot already includes them
             net.Tick();
 
             if (tick % ServerSession.SnapshotEvery == 0)
@@ -249,7 +251,7 @@ public class NetTests
                         Assert.Equal(s.Kills, r.Kills);
                         Assert.Equal(s.Deaths, r.Deaths);
                         Assert.Equal(s.Hp, r.Hp, 6);
-                        Assert.Equal(s.Coins, r.Coins, 6);
+                        if (i == c.LocalId) Assert.Equal(s.Coins, r.Coins, 6);
                         Assert.Equal(s.Crew, r.Crew);
                     }
         }
@@ -288,7 +290,7 @@ public class NetTests
     {
         var net = new Net(fillTo: 4);
         net.Join(ServerSession.HostPeer, "Host");
-        net.Join(21, "Andriy");
+        var andriy = net.Join(21, "host"); // becomes "host 2", but their game still says "host"
         net.Server.StartMatch();
         net.Pump();
         for (int i = 0; i < 600; i++) net.Tick();
@@ -298,13 +300,111 @@ public class NetTests
         for (int i = 0; i < 600; i++) net.Tick();
         Assert.True(net.Clients[ServerSession.HostPeer].Match!.Player(1).IsBot);
 
-        var back = net.Join(23, "andriy");
+        Assert.Equal(RejectReason.InProgress, net.Join(22, "host 2").Reason); // the name alone is not enough
+        var back = net.Join(23, "host", andriy.RejoinKey);
         Assert.Equal(ClientSession.State.Match, back.Current);
         Assert.Equal(1, back.LocalId);
         Assert.False(net.Server.Match!.Player(1).IsBot);
         Assert.Equal(net.Server.Match.Time, back.Match!.Time, 6);
         for (int i = 0; i < 60; i++) net.Tick();
         Assert.Equal(net.Server.Match.Player(1).Coins, back.Match.Player(1).Coins, 0);
+    }
+
+    [Fact]
+    public void ComingBackReplacesTheOldConnection()
+    {
+        var net = new Net(fillTo: 4);
+        net.Join(ServerSession.HostPeer, "Host");
+        var old = net.Join(21, "A");
+        net.Server.StartMatch();
+        net.Pump();
+        var back = net.Join(22, "A", old.RejoinKey); // the server has not noticed the loss yet
+        Assert.Equal(1, back.LocalId);
+        Assert.Equal(RejectReason.Kicked, old.Reason);
+        net.Server.Disconnect(21); // the old connection times out at last
+        Assert.False(net.Server.Match!.Player(1).IsBot);
+    }
+
+    [Fact]
+    public void MatchWithoutHumansGivesTheServerBack()
+    {
+        var net = new Net(fillTo: 4);
+        var a = net.Join(21, "A");
+        net.Server.StartMatch();
+        net.Pump();
+        net.Leave(21);
+        for (int i = 0; i < 60 * (ServerSession.EmptyMatchTimeout - 5); i++) net.Tick();
+        Assert.Equal(ClientSession.State.Match, net.Join(22, "A", a.RejoinKey).Current); // back in time
+        net.Leave(22);
+        for (int i = 0; i < 60 * (ServerSession.EmptyMatchTimeout + 1); i++) net.Tick();
+        Assert.Equal(ClientSession.State.Lobby, net.Join(23, "B").Current);
+    }
+
+    [Fact]
+    public void SilentPeerIsDropped()
+    {
+        var net = new Net();
+        net.Server.AutoStart = true;
+        var a = net.Join(10, "A");
+        a.SetReady(true);
+        net.Server.Connect(66); // never says hello
+        for (int i = 0; i < 60 * (ServerSession.HelloTimeout + ServerSession.AutoStartDelay + 1); i++) net.Tick();
+        Assert.Equal(ClientSession.State.Match, a.Current);
+    }
+
+    [Fact]
+    public void ClientsDoNotLearnOtherPlayersCoinsAndOrders()
+    {
+        var net = new Net(fillTo: 2);
+        var host = net.Join(ServerSession.HostPeer, "Host");
+        var a = net.Join(21, "A");
+        net.Server.StartMatch();
+        net.Pump();
+        net.Server.Match!.SetCoins(1, 1000);
+        a.Match!.SetCoins(1, 1000);
+        a.Match.BuyWeapon(1, WeaponId.Mortar120);
+        a.Match.Fire(1, 1, 600);
+        net.Pump();
+        for (int i = 0; i < ServerSession.SnapshotEvery; i++) net.Tick();
+        Assert.NotNull(a.Match.Player(1).Order);
+        Assert.Contains(WeaponId.Mortar82, a.Match.Player(1).OwnedWeapons);
+        var seen = host.Match!.Player(1);
+        Assert.Null(seen.Order);
+        Assert.Equal(0, seen.Coins);
+        Assert.Equal(new[] { WeaponId.Mortar120 }, seen.OwnedWeapons);
+        Assert.DoesNotContain(net.Log, l => l.Peer == ServerSession.HostPeer && l.M is EventMsg { Event: CoinsChanged { PlayerId: 1 } });
+    }
+
+    [Fact]
+    public void ReloadDoesNotJumpBackWhileTheShotTravels()
+    {
+        const int oneWay = 6; // ticks: 200 ms ping
+        var server = new ServerSession("lag", 2, () => 4242);
+        var c = new ClientSession("A");
+        server.Connect(5);
+        foreach (var m in c.TakeOutgoing()) server.Receive(5, m);
+        server.StartMatch();
+        foreach (var (_, m) in server.TakeOutgoing()) c.Receive(m);
+        var up = new Queue<(int At, NetMessage M)>();
+        var down = new Queue<(int At, NetMessage M)>();
+        int accepted = 0, confirmed = 0;
+        for (int t = 0; t < 60 * 8; t++) // 3 s reload: shots at about 0, 3 and 6 s
+        {
+            if (c.Match!.Fire(c.LocalId, 1, 700) == FireResult.Ok) accepted++;
+            foreach (var m in c.TakeOutgoing()) up.Enqueue((t + oneWay, m));
+            while (up.Count > 0 && up.Peek().At <= t) server.Receive(5, up.Dequeue().M);
+            server.Tick();
+            foreach (var (_, m) in server.TakeOutgoing()) down.Enqueue((t + oneWay, m));
+            while (down.Count > 0 && down.Peek().At <= t)
+            {
+                var m = down.Dequeue().M;
+                if (m is EventMsg { Event: ShotFired s } && s.ShooterId == c.LocalId) confirmed++;
+                c.Receive(m);
+            }
+            c.Match!.Tick();
+        }
+        Assert.Equal(3, accepted);
+        Assert.Equal(3, confirmed);
     }
 
     [Fact]

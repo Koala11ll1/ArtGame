@@ -40,8 +40,6 @@ public sealed class Terrain : ITerrain
         _spotHeights = _spots.Select(s => RawHeight(s.X, s.Z)).ToArray();
     }
 
-    public IReadOnlyList<double> SpotHeights => _spotHeights;
-
     /// <summary>Natural relief without the flattened plateaus.</summary>
     public double RawHeight(double x, double z) => Biome switch
     {
