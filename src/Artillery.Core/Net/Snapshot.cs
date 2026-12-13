@@ -2,7 +2,7 @@ namespace Artillery.Core;
 
 /// <summary>The server's view of one player, sent ~10 times a second. Holds spot indices, never base positions.</summary>
 public sealed record PlayerSnapshot(
-    int SpotIndex, double Hp, double Coins, bool Alive, bool IsBot, double RespawnTimer, double ReloadTimer, double ReadyTime,
+    int SpotIndex, double Hp, double WallHp, double Coins, bool Alive, bool IsBot, double RespawnTimer, double ReloadTimer, double ReadyTime,
     WeaponId Weapon, int Kills, int Deaths, double DamageDealt, int Crew, bool CrewHold, CrewOrder? Order,
     int Builders, int FortLevel, int BuildingLevel, double BuildProgress, double LastDamagedAt,
     int OwnedMask, int[] Upgrades)
@@ -11,7 +11,7 @@ public sealed record PlayerSnapshot(
     {
         int owned = 0;
         foreach (var w in p.Owned) owned |= 1 << (int)w;
-        return new PlayerSnapshot(p.SpotIndex, p.Hp, p.Coins, p.Alive, p.IsBot, p.RespawnTimer, p.ReloadTimer, p.ReadyTime,
+        return new PlayerSnapshot(p.SpotIndex, p.Hp, p.WallHp, p.Coins, p.Alive, p.IsBot, p.RespawnTimer, p.ReloadTimer, p.ReadyTime,
             p.Weapon, p.Kills, p.Deaths, p.DamageDealt, p.Crew, p.CrewHold, p.Order,
             p.Builders, p.FortLevel, p.BuildingLevel, p.BuildProgress, p.LastDamagedAt, owned, p.Upgrades.ToArray());
     }
@@ -20,6 +20,7 @@ public sealed record PlayerSnapshot(
     {
         p.SpotIndex = SpotIndex;
         p.Hp = Hp;
+        p.WallHp = WallHp;
         p.Coins = Coins;
         p.Alive = Alive;
         p.IsBot = IsBot;

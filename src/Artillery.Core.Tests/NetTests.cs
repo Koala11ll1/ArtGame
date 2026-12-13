@@ -24,6 +24,10 @@ public class NetTests
         foreach (var e in m.Events) RoundTrip(new EventMsg(e));
         RoundTrip(new EventMsg(new BaseRevealed(0, 1, 3, new Vec3(1, 2, 3))));
         RoundTrip(new EventMsg(new MatchEnded(1)));
+        var men = (EventMsg)NetCodec.Decode(RoundTrip(new EventMsg(new MenKilled(1, 0, 1, 1, 2, 0))));
+        Assert.Equal(new MenKilled(1, 0, 1, 1, 2, 0), men.Event);
+        var dmg = (EventMsg)NetCodec.Decode(RoundTrip(new EventMsg(new BaseDamaged(1, 0, 70, 570, 349))));
+        Assert.Equal(349, ((BaseDamaged)dmg.Event).WallHpLeft);
         RoundTrip(new SnapshotMsg(m.TakeSnapshot()));
         RoundTrip(new Hello("Влад", NetCodec.Protocol));
         RoundTrip(new SetReady(true));

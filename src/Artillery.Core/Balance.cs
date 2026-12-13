@@ -34,7 +34,23 @@ public static class Balance
     public const double CastleRadius = 30;
     public const double CircleRadius = 90;
     public const double CircleMaxOffset = 45;
-    public const double BaseHp = 1000;
+    /// <summary>Keep (main building) integrity: the base is destroyed when it reaches zero.</summary>
+    public const double BaseHp = 600;
+    /// <summary>Curtain wall integrity. Keep + walls = the prototype's 1000.</summary>
+    public const double BaseWallHp = 400;
+    /// <summary>Share of a hit from outside the yard the standing walls take; the rest reaches the keep.
+    /// With 600/400 a base hit only from outside needs the prototype's 1000 damage; shells into the yard
+    /// go straight to the keep and kill faster.</summary>
+    public const double WallAbsorb = 0.7;
+    /// <summary>Half-size of the square curtain wall and its thickness (matches the castle model).</summary>
+    public const double WallHalf = 19;
+    public const double WallThickness = 2.4;
+    /// <summary>Builders work along the inner face of the walls, this far from the centre.</summary>
+    public const double BuilderLine = 16.6;
+    /// <summary>A shell kills one gunner (at the weapon pit in the centre) or one working builder this close.</summary>
+    public static double CasualtyRadius(double blastRadius) => 3 + 0.25 * blastRadius;
+    /// <summary>Paid to the attacker per gunner or builder killed.</summary>
+    public const double CoinsPerManKilled = 50;
     /// <summary>Height above the ground the shells leave the barrel.</summary>
     public const double MuzzleHeight = 4;
 
@@ -118,6 +134,7 @@ public static class Balance
     /// <summary>Levels a destroyed base loses (the new spot is rebuilt partly from what was saved).</summary>
     public const int FortLevelsLostOnDestroy = 1;
     public static double MaxHp(int fortLevel) => BaseHp * (1 + FortHpStep * fortLevel);
+    public static double MaxWallHp(int fortLevel) => BaseWallHp * (1 + FortHpStep * fortLevel);
 
     // Bots
     public const double BotFirstShotError = 85;

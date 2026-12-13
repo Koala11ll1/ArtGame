@@ -117,7 +117,9 @@ public class MatchTests
         Assert.False(m.IsRevealed(1, 0));
         Assert.Contains(events, e => e is BaseRevealed r && r.ObserverId == 0 && r.TargetId == 1);
         // Coins: passive income + 0.6 × damage
-        Assert.Equal(m.Time * 2 + 0.6 * (Balance.BaseHp - m.Player(1).Hp), m.Player(0).Coins, 3);
+        double dealt = events.OfType<BaseDamaged>().Sum(d => d.Damage);
+        Assert.Equal(m.Time * 2 + 0.6 * dealt, m.Player(0).Coins, 3);
+        Assert.Equal(Balance.BaseHp + Balance.BaseWallHp - dealt, m.Player(1).Hp + m.Player(1).WallHp, 6);
     }
 
     [Fact]
@@ -127,9 +129,15 @@ public class MatchTests
         m.SetCoins(1, Balance.CrewPrices[0]);
         Assert.Equal(ShopResult.Ok, m.BuyCrew(1));
         Assert.Equal(FireResult.Ok, m.Fire(1, 0.5, 300));
-        HitUntil(m, 0, 1, () => !m.Player(1).Alive);
+        int killed = 0;
+        HitUntil(m, 0, 1, () =>
+        {
+            killed += m.Events.OfType<MenKilled>().Sum(k => k.CrewKilled);
+            m.ClearEvents();
+            return !m.Player(1).Alive;
+        });
         Assert.Null(m.Player(1).Order);
-        Assert.Equal(1, m.Player(1).Crew);
+        Assert.Equal(1 - killed, m.Player(1).Crew); // only shells kill gunners, losing the base does not
     }
 
     [Fact]

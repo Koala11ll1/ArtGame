@@ -275,7 +275,7 @@ public sealed class MatchState
         if (p.Builders <= 0 || !p.Alive) return BuilderActivity.None;
         if (Time - p.LastDamagedAt < Balance.BuilderShelterTime) return BuilderActivity.Sheltering;
         if (p.IsBuilding) return BuilderActivity.Building;
-        if (p.Hp < p.MaxHp) return BuilderActivity.Repairing;
+        if (p.NeedsRepair) return BuilderActivity.Repairing;
         return BuilderActivity.Idle;
     }
 
@@ -289,22 +289,27 @@ public sealed class MatchState
                 p.BuildProgress += p.Builders * dt / Balance.FortWork[p.BuildingLevel - 1];
                 if (p.BuildProgress >= 1)
                 {
-                    double oldMax = p.MaxHp;
+                    double oldMax = p.MaxHp, oldWall = p.MaxWallHp;
                     p.FortLevel = p.BuildingLevel;
                     p.BuildingLevel = 0;
                     p.BuildProgress = 0;
                     p.Hp += p.MaxHp - oldMax;
-                    _events.Add(new FortificationCompleted(p.Id, p.FortLevel, p.MaxHp, p.Hp));
+                    p.WallHp += p.MaxWallHp - oldWall;
+                    _events.Add(new FortificationCompleted(p.Id, p.FortLevel, p.MaxHp, p.Hp, p.WallHp));
                 }
                 break;
             case BuilderActivity.Repairing:
-                double add = Math.Min(Balance.RepairRate[p.Builders - 1] * dt, p.MaxHp - p.Hp);
-                p.Hp += add;
-                _repairUnsent[p.Id] = _repairUnsent.GetValueOrDefault(p.Id) + add;
-                if (_repairUnsent[p.Id] >= 10 || p.Hp >= p.MaxHp)
+                // The keep first (it is what falls), then the walls.
+                double budget = Balance.RepairRate[p.Builders - 1] * dt;
+                double toKeep = Math.Min(budget, p.MaxHp - p.Hp);
+                double toWall = Math.Min(budget - toKeep, p.MaxWallHp - p.WallHp);
+                p.Hp += toKeep;
+                p.WallHp += toWall;
+                _repairUnsent[p.Id] = _repairUnsent.GetValueOrDefault(p.Id) + toKeep + toWall;
+                if (_repairUnsent[p.Id] >= 10 || !p.NeedsRepair)
                 {
                     _repairUnsent[p.Id] = 0;
-                    _events.Add(new BaseRepaired(p.Id, p.Hp));
+                    _events.Add(new BaseRepaired(p.Id, p.Hp, p.WallHp));
                 }
                 break;
         }
@@ -414,13 +419,19 @@ public sealed class MatchState
                 break;
             case BaseDamaged d:
                 _players[d.TargetId].Hp = d.HpLeft;
+                _players[d.TargetId].WallHp = d.WallHpLeft;
                 _players[d.TargetId].LastDamagedAt = Time;
                 _players[d.AttackerId].DamageDealt += d.Damage;
+                break;
+            case MenKilled k:
+                _players[k.TargetId].Crew = Math.Clamp(k.Crew, 0, Balance.MaxCrew);
+                _players[k.TargetId].Builders = Math.Clamp(k.Builders, 0, Balance.MaxBuilders);
                 break;
             case BaseDestroyed d:
             {
                 var t = _players[d.TargetId];
                 t.Hp = 0;
+                t.WallHp = 0;
                 t.Alive = false;
                 t.Deaths++;
                 t.RespawnTimer = Balance.RespawnDelay;
@@ -438,6 +449,7 @@ public sealed class MatchState
                 break;
             case BaseRepaired r:
                 _players[r.PlayerId].Hp = r.Hp;
+                _players[r.PlayerId].WallHp = r.WallHp;
                 break;
             case FortificationStarted f:
                 _players[f.PlayerId].BuildingLevel = f.Level;
@@ -450,6 +462,7 @@ public sealed class MatchState
                 p.BuildingLevel = 0;
                 p.BuildProgress = 0;
                 p.Hp = f.Hp;
+                p.WallHp = f.WallHp;
                 break;
             }
             case CoinsChanged c:
@@ -460,6 +473,7 @@ public sealed class MatchState
                 var p = _players[r.PlayerId];
                 p.SpotIndex = r.SpotIndex;
                 p.Hp = p.MaxHp;
+                p.WallHp = p.MaxWallHp;
                 p.Alive = true;
                 p.LastDamagedAt = double.NegativeInfinity;
                 p.ReloadTimer = 0;
@@ -569,14 +583,27 @@ public sealed class MatchState
         {
             if (!target.Alive || target.Id == attacker.Id) continue;
             var basePos = SpotOf(target).Position;
-            double dmg = DamageModel.At(Vec3.HorizontalDistance(at, basePos), s.Stats.Damage, s.Stats.BlastRadius);
-            if (dmg <= 0) continue;
-            dmg = Math.Min(dmg, target.Hp);
-            target.Hp -= dmg;
+            double raw = DamageModel.At(Vec3.HorizontalDistance(at, basePos), s.Stats.Damage, s.Stats.BlastRadius);
+            if (raw <= 0) continue;
+            bool working = ActivityOf(target.Id) is BuilderActivity.Repairing or BuilderActivity.Building;
+            var hit = CastleDamage.Resolve(at.X - basePos.X, at.Z - basePos.Z, raw, s.Stats.BlastRadius,
+                target.WallHp, target.Hp, target.Crew > 0, target.Builders > 0, working);
+            double dmg = hit.Total;
+            target.Hp -= hit.KeepDamage;
+            target.WallHp -= hit.WallDamage;
             target.LastDamagedAt = Time;
             attacker.DamageDealt += dmg;
-            _events.Add(new BaseDamaged(target.Id, attacker.Id, dmg, target.Hp));
+            _events.Add(new BaseDamaged(target.Id, attacker.Id, dmg, target.Hp, target.WallHp));
             AddCoins(attacker, Balance.CoinsPerDamage * dmg);
+
+            if (hit.CrewKilled || hit.BuilderKilled)
+            {
+                int crew = hit.CrewKilled ? 1 : 0, builders = hit.BuilderKilled ? 1 : 0;
+                target.Crew -= crew;
+                target.Builders -= builders;
+                _events.Add(new MenKilled(target.Id, attacker.Id, crew, builders, target.Crew, target.Builders));
+                AddCoins(attacker, Balance.CoinsPerManKilled * (crew + builders));
+            }
 
             if (_revealed.Add((attacker.Id, target.Id)))
                 _events.Add(new BaseRevealed(attacker.Id, target.Id, target.SpotIndex, basePos));
@@ -588,6 +615,7 @@ public sealed class MatchState
     private void Destroy(PlayerState target, PlayerState attacker)
     {
         target.Hp = 0;
+        target.WallHp = 0;
         target.Alive = false;
         target.Deaths++;
         target.RespawnTimer = Balance.RespawnDelay;
@@ -612,6 +640,7 @@ public sealed class MatchState
         if (free.Count == 0) free.Add(p.SpotIndex);
         p.SpotIndex = free[_rng.NextInt(free.Count)];
         p.Hp = p.MaxHp;
+        p.WallHp = p.MaxWallHp;
         p.LastDamagedAt = double.NegativeInfinity;
         p.Alive = true;
         p.ReloadTimer = 0;

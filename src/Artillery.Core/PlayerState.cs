@@ -10,7 +10,10 @@ public sealed class PlayerState
     public bool IsBot { get; internal set; }
 
     public int SpotIndex { get; internal set; }
+    /// <summary>Keep integrity; the base falls when it reaches zero.</summary>
     public double Hp { get; internal set; } = Balance.BaseHp;
+    /// <summary>Curtain wall integrity; standing walls take most of the hits from outside.</summary>
+    public double WallHp { get; internal set; } = Balance.BaseWallHp;
     public double Coins { get; internal set; } = Balance.StartCoins;
     public bool Alive { get; internal set; } = true;
     public double RespawnTimer { get; internal set; }
@@ -36,7 +39,9 @@ public sealed class PlayerState
     public double BuildProgress { get; internal set; }
     public double LastDamagedAt { get; internal set; } = double.NegativeInfinity;
     public double MaxHp => Balance.MaxHp(FortLevel);
+    public double MaxWallHp => Balance.MaxWallHp(FortLevel);
     public bool IsBuilding => BuildingLevel > 0;
+    public bool NeedsRepair => Hp < MaxHp || WallHp < MaxWallHp;
 
     internal readonly HashSet<WeaponId> Owned = new() { WeaponId.Mortar82 };
     internal readonly int[] Upgrades = new int[4];

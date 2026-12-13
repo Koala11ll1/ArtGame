@@ -175,7 +175,7 @@ public partial class ShopPanel : PanelContainer
             {
                 int next = lvl + 1;
                 int builders = System.Math.Max(1, me.Builders);
-                string desc = T("shop.fort_desc", Balance.MaxHp(lvl).ToString("0"), Balance.MaxHp(next).ToString("0"),
+                string desc = T("shop.fort_desc", (Balance.MaxHp(lvl) + Balance.MaxWallHp(lvl)).ToString("0"), (Balance.MaxHp(next) + Balance.MaxWallHp(next)).ToString("0"),
                     (Balance.FortWork[lvl] / builders).ToString("0"), builders) + "\n" + T("shop.fort_lost");
                 Button btn;
                 if (me.IsBuilding) btn = BuyButton(T("shop.fort_busy", (me.BuildProgress * 100).ToString("0")), true, () => { });

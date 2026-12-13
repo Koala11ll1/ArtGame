@@ -54,9 +54,9 @@ public partial class BaseView : Node3D
 
     /// <summary>Fortifications, scaffolding, breaches and builders from the player's state.</summary>
     public void UpdateWorks(PlayerState p, BuilderActivity activity, float dt) =>
-        UpdateWorks(p.Builders, p.FortLevel, p.BuildingLevel, p.Alive ? 1 - p.Hp / p.MaxHp : 0, activity, dt);
+        UpdateWorks(p.Builders, p.FortLevel, p.BuildingLevel, p.Alive ? 1 - p.WallHp / p.MaxWallHp : 0, activity, dt);
 
-    /// <param name="damage">0 = intact, 1 = destroyed.</param>
+    /// <param name="damage">Wall damage: 0 = intact, 1 = breached everywhere.</param>
     public void UpdateWorks(int builders, int fortLevel, int buildingLevel, double damage, BuilderActivity activity, float dt)
     {
         if (fortLevel != _fortLevel || (_fort == null && fortLevel > 0))

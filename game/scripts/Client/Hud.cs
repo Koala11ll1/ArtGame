@@ -14,8 +14,8 @@ public partial class Hud : Control
     private AimController _aim = null!;
     private Camera3D _cam = null!;
 
-    private Label _name = null!, _hpText = null!, _coins = null!, _weapon = null!, _reloadText = null!, _aimText = null!, _crewText = null!, _workText = null!;
-    private ProgressBar _hp = null!, _reload = null!;
+    private Label _name = null!, _hpText = null!, _coins = null!, _weapon = null!, _reloadText = null!, _aimText = null!, _crewText = null!, _workText = null!, _wallText = null!;
+    private ProgressBar _hp = null!, _wall = null!, _reload = null!;
     private Label _incoming = null!, _center = null!, _centerSub = null!, _hint = null!;
     private WindGauge _wind = null!;
     private VBoxContainer _feed = null!;
@@ -49,6 +49,15 @@ public partial class Hud : Control
         tl.AddChild(hpRow);
         _hp = UiStyle.Bar(new Color(0.35f, 0.80f, 0.35f), 12);
         tl.AddChild(_hp);
+        var wallRow = new HBoxContainer();
+        wallRow.AddChild(UiStyle.Label(T("hud.walls"), 15, UiStyle.Dim));
+        _wallText = UiStyle.Label("", 15);
+        _wallText.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _wallText.HorizontalAlignment = HorizontalAlignment.Right;
+        wallRow.AddChild(_wallText);
+        tl.AddChild(wallRow);
+        _wall = UiStyle.Bar(new Color(0.62f, 0.60f, 0.55f), 8);
+        tl.AddChild(_wall);
         _workText = UiStyle.Label("", 14, new Color(0.95f, 0.75f, 0.4f));
         tl.AddChild(_workText);
         _coins = UiStyle.Label("", 22, new Color(1f, 0.84f, 0.35f));
@@ -156,10 +165,24 @@ public partial class Hud : Control
             case BaseDamaged dmg when dmg.AttackerId == _me:
                 AddFeed(T("hud.hit", Mathf.RoundToInt((float)dmg.Damage)), UiStyle.Accent);
                 break;
+            case MenKilled k when k.AttackerId == _me:
+                AddFeed(MenText("hud.men_killed", k), UiStyle.Good);
+                break;
+            case MenKilled k when k.TargetId == _me:
+                AddFeed(MenText("hud.men_lost", k), UiStyle.Danger);
+                break;
             case BaseRevealed r when r.ObserverId == _me:
                 AddFeed(T("hud.revealed", m.Player(r.TargetId).Name), new Color(1f, 0.55f, 0.4f));
                 break;
         }
+    }
+
+    private static string MenText(string key, MenKilled k)
+    {
+        var who = new System.Collections.Generic.List<string>();
+        if (k.CrewKilled > 0) who.Add(T("men.gunner"));
+        if (k.BuildersKilled > 0) who.Add(T("men.builder"));
+        return T(key, string.Join(", ", who));
     }
 
     private static string WorkStatus(MatchState m, PlayerState me)
@@ -215,6 +238,8 @@ public partial class Hud : Control
         _name.Text = me.Name;
         _hp.Value = me.Hp / me.MaxHp;
         _hpText.Text = $"{me.Hp:0} / {me.MaxHp:0}";
+        _wall.Value = me.WallHp / me.MaxWallHp;
+        _wallText.Text = me.WallHp <= 0.5 && me.Alive ? T("hud.walls_down") : $"{me.WallHp:0} / {me.MaxWallHp:0}";
         _coins.Text = $"◉ {me.Coins:0}";
         _weapon.Text = T(Balance.Weapon(me.Weapon).Key);
         _reload.Value = me.ReloadProgress;
@@ -263,7 +288,7 @@ public partial class Hud : Control
     private void RefreshScoreboard()
     {
         foreach (var c in _scoreGrid.GetChildren()) c.QueueFree();
-        foreach (var h in new[] { "score.name", "score.kills", "score.deaths", "score.damage", "score.weapon", "hud.hp" })
+        foreach (var h in new[] { "score.name", "score.kills", "score.deaths", "score.damage", "score.weapon", "score.integrity" })
             _scoreGrid.AddChild(UiStyle.Label(T(h), 16, UiStyle.Dim));
         foreach (var p in _host.Match.Players.OrderByDescending(p => p.Kills).ThenByDescending(p => p.DamageDealt))
         {
@@ -274,7 +299,7 @@ public partial class Hud : Control
             _scoreGrid.AddChild(UiStyle.Label(p.Deaths.ToString(), 18, c));
             _scoreGrid.AddChild(UiStyle.Label(p.DamageDealt.ToString("0"), 18, c));
             _scoreGrid.AddChild(UiStyle.Label(T(Balance.Weapon(p.Weapon).Key), 18, c));
-            _scoreGrid.AddChild(UiStyle.Label(p.Alive ? $"{p.Hp:0}" : "—", 18, p.Alive ? c : UiStyle.Danger));
+            _scoreGrid.AddChild(UiStyle.Label(p.Alive ? $"{p.Hp:0} / {p.WallHp:0}" : "—", 18, p.Alive ? c : UiStyle.Danger));
         }
     }
 }

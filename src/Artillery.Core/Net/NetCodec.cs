@@ -9,12 +9,12 @@ namespace Artillery.Core;
 public static class NetCodec
 {
     /// <summary>Bump on any change to the messages or the rules, so old builds can't join.</summary>
-    public const int Protocol = 3;
+    public const int Protocol = 4;
 
     public const int MaxNameLength = 16;
 
     private enum M : byte { Hello = 1, SetReady, Intent, Rejected, Lobby, Start, Event, Snapshot }
-    private enum E : byte { Shot = 1, Impact, Damaged, Destroyed, Revealed, Repaired, FortStarted, FortDone, Coins, Respawned, Ended }
+    private enum E : byte { Shot = 1, Impact, Damaged, Destroyed, Revealed, Repaired, FortStarted, FortDone, Coins, Respawned, Ended, MenKilled }
     private enum I : byte { Fire = 1, BuyWeapon, Equip, Upgrade, Crew, Hold, Builder, Fort }
 
     public static byte[] Encode(NetMessage m)
@@ -187,15 +187,19 @@ public static class NetCodec
                 w.Write((byte)E.Impact); w.Write(i.ShotId); w.Write(i.ShellIndex); w.Write(i.ShooterId); w.Write((byte)i.Weapon);
                 Write(w, i.Position); w.Write(i.BlastRadius);
                 break;
-            case BaseDamaged d: w.Write((byte)E.Damaged); w.Write(d.TargetId); w.Write(d.AttackerId); w.Write(d.Damage); w.Write(d.HpLeft); break;
+            case BaseDamaged d: w.Write((byte)E.Damaged); w.Write(d.TargetId); w.Write(d.AttackerId); w.Write(d.Damage); w.Write(d.HpLeft); w.Write(d.WallHpLeft); break;
             case BaseDestroyed d: w.Write((byte)E.Destroyed); w.Write(d.TargetId); w.Write(d.AttackerId); break;
             case BaseRevealed r: w.Write((byte)E.Revealed); w.Write(r.ObserverId); w.Write(r.TargetId); w.Write(r.SpotIndex); Write(w, r.Position); break;
-            case BaseRepaired r: w.Write((byte)E.Repaired); w.Write(r.PlayerId); w.Write(r.Hp); break;
+            case BaseRepaired r: w.Write((byte)E.Repaired); w.Write(r.PlayerId); w.Write(r.Hp); w.Write(r.WallHp); break;
             case FortificationStarted f: w.Write((byte)E.FortStarted); w.Write(f.PlayerId); w.Write(f.Level); break;
-            case FortificationCompleted f: w.Write((byte)E.FortDone); w.Write(f.PlayerId); w.Write(f.Level); w.Write(f.MaxHp); w.Write(f.Hp); break;
+            case FortificationCompleted f: w.Write((byte)E.FortDone); w.Write(f.PlayerId); w.Write(f.Level); w.Write(f.MaxHp); w.Write(f.Hp); w.Write(f.WallHp); break;
             case CoinsChanged c: w.Write((byte)E.Coins); w.Write(c.PlayerId); w.Write(c.Coins); w.Write(c.Delta); break;
             case PlayerRespawned p: w.Write((byte)E.Respawned); w.Write(p.PlayerId); w.Write(p.SpotIndex); break;
             case MatchEnded m: w.Write((byte)E.Ended); w.Write(m.WinnerId); break;
+            case MenKilled k:
+                w.Write((byte)E.MenKilled); w.Write(k.TargetId); w.Write(k.AttackerId); w.Write(k.CrewKilled); w.Write(k.BuildersKilled);
+                w.Write(k.Crew); w.Write(k.Builders);
+                break;
             default: throw new ArgumentException($"Unknown event {e.GetType().Name}");
         }
     }
@@ -205,15 +209,16 @@ public static class NetCodec
         E.Shot => new ShotFired(r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), Weapon(r), r.ReadDouble(), r.ReadDouble(), r.ReadDouble(),
             new Vec2(r.ReadDouble(), r.ReadDouble()), r.ReadUInt64(), r.ReadInt32(), r.ReadDouble(), r.ReadDouble(), r.ReadBoolean()),
         E.Impact => new ShellImpact(r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), Weapon(r), Vec3(r), r.ReadDouble()),
-        E.Damaged => new BaseDamaged(r.ReadInt32(), r.ReadInt32(), r.ReadDouble(), r.ReadDouble()),
+        E.Damaged => new BaseDamaged(r.ReadInt32(), r.ReadInt32(), r.ReadDouble(), r.ReadDouble(), r.ReadDouble()),
         E.Destroyed => new BaseDestroyed(r.ReadInt32(), r.ReadInt32()),
         E.Revealed => new BaseRevealed(r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), Vec3(r)),
-        E.Repaired => new BaseRepaired(r.ReadInt32(), r.ReadDouble()),
+        E.Repaired => new BaseRepaired(r.ReadInt32(), r.ReadDouble(), r.ReadDouble()),
         E.FortStarted => new FortificationStarted(r.ReadInt32(), r.ReadInt32()),
-        E.FortDone => new FortificationCompleted(r.ReadInt32(), r.ReadInt32(), r.ReadDouble(), r.ReadDouble()),
+        E.FortDone => new FortificationCompleted(r.ReadInt32(), r.ReadInt32(), r.ReadDouble(), r.ReadDouble(), r.ReadDouble()),
         E.Coins => new CoinsChanged(r.ReadInt32(), r.ReadDouble(), r.ReadDouble()),
         E.Respawned => new PlayerRespawned(r.ReadInt32(), r.ReadInt32()),
         E.Ended => new MatchEnded(r.ReadInt32()),
+        E.MenKilled => new MenKilled(r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32()),
         var t => throw new InvalidDataException($"Unknown event {t}"),
     };
 
@@ -225,7 +230,7 @@ public static class NetCodec
         w.Write(s.Players.Length);
         foreach (var p in s.Players)
         {
-            w.Write(p.SpotIndex); w.Write(p.Hp); w.Write(p.Coins); w.Write(p.Alive); w.Write(p.IsBot); w.Write(p.RespawnTimer);
+            w.Write(p.SpotIndex); w.Write(p.Hp); w.Write(p.WallHp); w.Write(p.Coins); w.Write(p.Alive); w.Write(p.IsBot); w.Write(p.RespawnTimer);
             w.Write(p.ReloadTimer); w.Write(p.ReadyTime); w.Write((byte)p.Weapon); w.Write(p.Kills); w.Write(p.Deaths);
             w.Write(p.DamageDealt); w.Write(p.Crew); w.Write(p.CrewHold);
             w.Write(p.Order.HasValue);
@@ -245,7 +250,7 @@ public static class NetCodec
         {
             int spot = r.ReadInt32();
             if (spot < 0 || spot >= Balance.SpotCount) throw new InvalidDataException("Bad spot");
-            double hp = r.ReadDouble(), coins = r.ReadDouble();
+            double hp = r.ReadDouble(), wall = r.ReadDouble(), coins = r.ReadDouble();
             bool alive = r.ReadBoolean(), bot = r.ReadBoolean();
             double respawn = r.ReadDouble(), reload = r.ReadDouble(), ready = r.ReadDouble();
             var weapon = Weapon(r);
@@ -259,7 +264,7 @@ public static class NetCodec
             int owned = r.ReadInt32();
             var ups = new int[Count(r, 8)];
             for (int k = 0; k < ups.Length; k++) ups[k] = r.ReadInt32();
-            players[i] = new PlayerSnapshot(spot, hp, coins, alive, bot, respawn, reload, ready, weapon, kills, deaths, dmg, crew, hold,
+            players[i] = new PlayerSnapshot(spot, hp, wall, coins, alive, bot, respawn, reload, ready, weapon, kills, deaths, dmg, crew, hold,
                 order, builders, fort, building, progress, lastDamaged, owned, ups);
         }
         return new MatchSnapshot(time, players);

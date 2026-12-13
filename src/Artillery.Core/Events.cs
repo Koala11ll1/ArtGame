@@ -10,7 +10,11 @@ public sealed record ShotFired(
 
 public sealed record ShellImpact(int ShotId, int ShellIndex, int ShooterId, WeaponId Weapon, Vec3 Position, double BlastRadius) : GameEvent;
 
-public sealed record BaseDamaged(int TargetId, int AttackerId, double Damage, double HpLeft) : GameEvent;
+/// <summary>Damage is the total; HpLeft is the keep, WallHpLeft the walls.</summary>
+public sealed record BaseDamaged(int TargetId, int AttackerId, double Damage, double HpLeft, double WallHpLeft) : GameEvent;
+
+/// <summary>A shell killed people in the target's yard. Crew and Builders are the counts left.</summary>
+public sealed record MenKilled(int TargetId, int AttackerId, int CrewKilled, int BuildersKilled, int Crew, int Builders) : GameEvent;
 
 public sealed record BaseDestroyed(int TargetId, int AttackerId) : GameEvent;
 
@@ -18,11 +22,11 @@ public sealed record BaseDestroyed(int TargetId, int AttackerId) : GameEvent;
 public sealed record BaseRevealed(int ObserverId, int TargetId, int SpotIndex, Vec3 Position) : GameEvent;
 
 /// <summary>Builders restored integrity (sent in chunks, not every tick).</summary>
-public sealed record BaseRepaired(int PlayerId, double Hp) : GameEvent;
+public sealed record BaseRepaired(int PlayerId, double Hp, double WallHp) : GameEvent;
 
 public sealed record FortificationStarted(int PlayerId, int Level) : GameEvent;
 
-public sealed record FortificationCompleted(int PlayerId, int Level, double MaxHp, double Hp) : GameEvent;
+public sealed record FortificationCompleted(int PlayerId, int Level, double MaxHp, double Hp, double WallHp) : GameEvent;
 
 public sealed record CoinsChanged(int PlayerId, double Coins, double Delta) : GameEvent;
 
