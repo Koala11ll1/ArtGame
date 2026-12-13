@@ -205,6 +205,75 @@ public sealed class MatchState
         return ShopResult.Ok;
     }
 
+    public ShopResult BuyBuilder(int playerId)
+    {
+        var p = _players[playerId];
+        if (p.Builders >= Balance.MaxBuilders) return ShopResult.MaxLevel;
+        int price = Balance.BuilderPrices[p.Builders];
+        if (p.Coins < price) return ShopResult.NotEnoughCoins;
+        AddCoins(p, -price);
+        p.Builders++;
+        return ShopResult.Ok;
+    }
+
+    /// <summary>Orders the next fortification level. Paid up front; builders need time to finish it.</summary>
+    public ShopResult StartFortification(int playerId)
+    {
+        var p = _players[playerId];
+        if (p.FortLevel >= Balance.MaxFortLevel) return ShopResult.MaxLevel;
+        if (p.Builders <= 0) return ShopResult.NoBuilders;
+        if (p.IsBuilding) return ShopResult.Busy;
+        if (!p.Alive) return ShopResult.Busy;
+        int price = Balance.FortPrices[p.FortLevel];
+        if (p.Coins < price) return ShopResult.NotEnoughCoins;
+        AddCoins(p, -price);
+        p.BuildingLevel = p.FortLevel + 1;
+        p.BuildProgress = 0;
+        _events.Add(new FortificationStarted(p.Id, p.BuildingLevel));
+        return ShopResult.Ok;
+    }
+
+    public BuilderActivity ActivityOf(int playerId)
+    {
+        var p = _players[playerId];
+        if (p.Builders <= 0 || !p.Alive) return BuilderActivity.None;
+        if (Time - p.LastDamagedAt < Balance.BuilderShelterTime) return BuilderActivity.Sheltering;
+        if (p.IsBuilding) return BuilderActivity.Building;
+        if (p.Hp < p.MaxHp) return BuilderActivity.Repairing;
+        return BuilderActivity.Idle;
+    }
+
+    private readonly Dictionary<int, double> _repairUnsent = new();
+
+    private void BuilderTick(PlayerState p, double dt)
+    {
+        switch (ActivityOf(p.Id))
+        {
+            case BuilderActivity.Building:
+                p.BuildProgress += p.Builders * dt / Balance.FortWork[p.BuildingLevel - 1];
+                if (p.BuildProgress >= 1)
+                {
+                    double oldMax = p.MaxHp;
+                    p.FortLevel = p.BuildingLevel;
+                    p.BuildingLevel = 0;
+                    p.BuildProgress = 0;
+                    p.Hp += p.MaxHp - oldMax;
+                    _events.Add(new FortificationCompleted(p.Id, p.FortLevel, p.MaxHp, p.Hp));
+                }
+                break;
+            case BuilderActivity.Repairing:
+                double add = Math.Min(Balance.RepairRate[p.Builders - 1] * dt, p.MaxHp - p.Hp);
+                p.Hp += add;
+                _repairUnsent[p.Id] = _repairUnsent.GetValueOrDefault(p.Id) + add;
+                if (_repairUnsent[p.Id] >= 10 || p.Hp >= p.MaxHp)
+                {
+                    _repairUnsent[p.Id] = 0;
+                    _events.Add(new BaseRepaired(p.Id, p.Hp));
+                }
+                break;
+        }
+    }
+
     public void SetCrewHold(int playerId, bool hold) => _players[playerId].CrewHold = hold;
 
     // ───────────── Simulation ─────────────
@@ -235,6 +304,7 @@ public sealed class MatchState
                 if (p.ReloadTimer > 0) p.ReloadTimer = Math.Max(0, p.ReloadTimer - dt);
                 else p.ReadyTime += dt;
                 CrewTick(p);
+                BuilderTick(p, dt);
             }
             else
             {
@@ -277,6 +347,7 @@ public sealed class MatchState
             if (dmg <= 0) continue;
             dmg = Math.Min(dmg, target.Hp);
             target.Hp -= dmg;
+            target.LastDamagedAt = Time;
             attacker.DamageDealt += dmg;
             _events.Add(new BaseDamaged(target.Id, attacker.Id, dmg, target.Hp));
             AddCoins(attacker, Balance.CoinsPerDamage * dmg);
@@ -295,6 +366,9 @@ public sealed class MatchState
         target.Deaths++;
         target.RespawnTimer = Balance.RespawnDelay;
         target.Order = null; // the old aim means nothing from a new spot
+        target.FortLevel = Math.Max(0, target.FortLevel - Balance.FortLevelsLostOnDestroy);
+        target.BuildingLevel = 0; // unfinished work is lost with the base
+        target.BuildProgress = 0;
         AddCoins(target, -target.Coins * Balance.DeathCoinPenalty);
         attacker.Kills++;
         AddCoins(attacker, Balance.KillBonus);
@@ -311,7 +385,8 @@ public sealed class MatchState
             .Where(i => !occupied.Contains(i) && i != p.SpotIndex).ToList();
         if (free.Count == 0) free.Add(p.SpotIndex);
         p.SpotIndex = free[_rng.NextInt(free.Count)];
-        p.Hp = Balance.BaseHp;
+        p.Hp = p.MaxHp;
+        p.LastDamagedAt = double.NegativeInfinity;
         p.Alive = true;
         p.ReloadTimer = 0;
         p.RespawnTimer = 0;

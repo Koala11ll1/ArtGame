@@ -17,6 +17,13 @@ public sealed record BaseDestroyed(int TargetId, int AttackerId) : GameEvent;
 /// <summary>The observer now knows the exact position of the target's base.</summary>
 public sealed record BaseRevealed(int ObserverId, int TargetId, int SpotIndex, Vec3 Position) : GameEvent;
 
+/// <summary>Builders restored integrity (sent in chunks, not every tick).</summary>
+public sealed record BaseRepaired(int PlayerId, double Hp) : GameEvent;
+
+public sealed record FortificationStarted(int PlayerId, int Level) : GameEvent;
+
+public sealed record FortificationCompleted(int PlayerId, int Level, double MaxHp, double Hp) : GameEvent;
+
 public sealed record CoinsChanged(int PlayerId, double Coins, double Delta) : GameEvent;
 
 public sealed record PlayerRespawned(int PlayerId, int SpotIndex) : GameEvent;
@@ -25,7 +32,9 @@ public sealed record MatchEnded(int WinnerId) : GameEvent;
 
 public enum FireResult { Ok, Dead, Reloading, OutOfRange, TooClose, MatchOver }
 
-public enum ShopResult { Ok, NotEnoughCoins, AlreadyOwned, NotOwned, MaxLevel, UnknownItem }
+public enum ShopResult { Ok, NotEnoughCoins, AlreadyOwned, NotOwned, MaxLevel, UnknownItem, NoBuilders, Busy }
+
+public enum BuilderActivity { None, Idle, Repairing, Building, Sheltering }
 
 /// <summary>Deterministic per-shell deviation, reproducible on every client from the shot seed.</summary>
 public static class ShotSpread

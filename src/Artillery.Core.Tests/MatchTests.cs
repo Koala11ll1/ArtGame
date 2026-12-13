@@ -133,6 +133,24 @@ public class MatchTests
     }
 
     [Fact]
+    public void DestroyedBaseLosesAFortLevelAndUnfinishedWork()
+    {
+        var m = CloseDuel();
+        var v = m.Player(1);
+        v.Builders = 1;
+        v.FortLevel = 2;
+        v.Hp = v.MaxHp;
+        m.SetCoins(1, Balance.FortPrices[2]);
+        Assert.Equal(ShopResult.Ok, m.StartFortification(1));
+        HitUntil(m, 0, 1, () => !m.Player(1).Alive);
+        Assert.Equal(1, v.FortLevel);
+        Assert.False(v.IsBuilding);
+        for (int i = 0; i < Balance.RespawnDelay * 60 + 2; i++) m.Tick();
+        Assert.Equal(Balance.MaxHp(1), v.Hp, 6);
+        Assert.Equal(1, v.Builders);
+    }
+
+    [Fact]
     public void DestroyedBaseLosesCoinsAndRespawnsOnFreeSpot()
     {
         var m = CloseDuel();

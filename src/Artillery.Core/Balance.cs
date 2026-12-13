@@ -97,6 +97,24 @@ public static class Balance
     /// The player always gets this window to fire (and re-aim) first.</summary>
     public static readonly double[] CrewDelay = { 3.0, 1.6, 0.6 };
 
+    // Builders: repair the base between hits and build fortifications. Not in the prototype.
+    public const int MaxBuilders = 3;
+    public static readonly int[] BuilderPrices = { 300, 500, 750 };
+    /// <summary>Integrity repaired per second by 1, 2, 3 builders.</summary>
+    public static readonly double[] RepairRate = { 4, 7, 10 };
+    /// <summary>Builders take cover after a hit and go back to work this many seconds later.</summary>
+    public const double BuilderShelterTime = 5;
+
+    // Fortification: base upgrade, needs builders. Each level adds max integrity.
+    public const int MaxFortLevel = 3;
+    public static readonly int[] FortPrices = { 400, 700, 1100 };
+    /// <summary>Builder-seconds of work per level: one builder needs this long, three a third of it.</summary>
+    public static readonly double[] FortWork = { 60, 90, 120 };
+    public const double FortHpStep = 0.25;
+    /// <summary>Levels a destroyed base loses (the new spot is rebuilt partly from what was saved).</summary>
+    public const int FortLevelsLostOnDestroy = 1;
+    public static double MaxHp(int fortLevel) => BaseHp * (1 + FortHpStep * fortLevel);
+
     // Bots
     public const double BotFirstShotError = 85;
     public const double BotErrorDecay = 0.55;

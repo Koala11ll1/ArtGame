@@ -13,17 +13,25 @@ public partial class BaseView : Node3D
     public WeaponRig Weapon = null!;
     public Node3D Castle = null!;
     public CrewView Crew = null!;
+    public BuilderView Builders = null!;
+    private Color _team;
+    private int _fortLevel;
+    private Node3D? _fort, _scaffold;
+    private int _scaffoldLevel;
+    private readonly Node3D?[] _rubble = new Node3D?[YardLayout.DamageSpots.Length];
     private Node3D? _fires;
     private WeaponId _weaponId;
 
     public static BaseView Create(int playerId, Color team, WeaponId weapon)
     {
-        var v = new BaseView { PlayerId = playerId, Name = $"Base_{playerId}" };
+        var v = new BaseView { PlayerId = playerId, Name = $"Base_{playerId}", _team = team };
         v.Castle = CastleModel.Build(team, (ulong)(playerId * 7919 + 13));
         v.AddChild(v.Castle);
         v.AddChild(SentryView.Create(team, (ulong)(playerId * 31 + 5)));
         v.Crew = CrewView.Create(team);
         v.AddChild(v.Crew);
+        v.Builders = BuilderView.Create(team);
+        v.AddChild(v.Builders);
         v.SetWeapon(weapon);
         return v;
     }
@@ -42,6 +50,51 @@ public partial class BaseView : Node3D
         Weapon = WeaponRig.Create(id);
         AddChild(Weapon);
         Weapon.SetAim(az, pitch);
+    }
+
+    /// <summary>Fortifications, scaffolding, breaches and builders from the player's state.</summary>
+    public void UpdateWorks(PlayerState p, BuilderActivity activity, float dt) =>
+        UpdateWorks(p.Builders, p.FortLevel, p.BuildingLevel, p.Alive ? 1 - p.Hp / p.MaxHp : 0, activity, dt);
+
+    /// <param name="damage">0 = intact, 1 = destroyed.</param>
+    public void UpdateWorks(int builders, int fortLevel, int buildingLevel, double damage, BuilderActivity activity, float dt)
+    {
+        if (fortLevel != _fortLevel || (_fort == null && fortLevel > 0))
+        {
+            _fortLevel = fortLevel;
+            _fort?.QueueFree();
+            _fort = FortificationModel.Build(_fortLevel, _team);
+            AddChild(_fort);
+        }
+        if (buildingLevel != _scaffoldLevel)
+        {
+            _scaffoldLevel = buildingLevel;
+            _scaffold?.QueueFree();
+            _scaffold = null;
+            if (_scaffoldLevel > 0)
+            {
+                _scaffold = ScaffoldModel.Build(YardLayout.ScaffoldSite(_scaffoldLevel));
+                AddChild(_scaffold);
+            }
+        }
+        int active = 0;
+        for (int i = 0; i < _rubble.Length; i++)
+        {
+            bool on = damage > 0.12 + i * 0.15;
+            if (on) active++;
+            if (on && _rubble[i] == null)
+            {
+                _rubble[i] = RubbleModel.Build(YardLayout.DamageSpots[i], PlayerId * 101 + i);
+                AddChild(_rubble[i]);
+            }
+            else if (!on && _rubble[i] != null)
+            {
+                _rubble[i]!.QueueFree();
+                _rubble[i] = null;
+            }
+        }
+        var site = YardLayout.ScaffoldSite(Mathf.Max(1, buildingLevel));
+        Builders.Tick(builders, activity, active, site, dt);
     }
 
     /// <summary>Burning damage when HP is low.</summary>
@@ -117,7 +170,7 @@ public partial class Battlefield : Node3D
             v.Position = spot.Position.ToGd();
             v.Visible = p.Alive && IsVisibleToLocal(p.Id);
             v.SetWeapon(p.Weapon);
-            v.SetDamage(p.Hp / Balance.BaseHp);
+            v.SetDamage(p.Hp / p.MaxHp);
         }
     }
 
@@ -183,6 +236,7 @@ public partial class Battlefield : Node3D
         {
             var b = _bases[p.Id];
             b.Crew.Tick(p.Weapon, 1 + p.Crew, (float)p.ReloadProgress, b.Weapon.Yaw.Rotation.Y, (float)delta);
+            b.UpdateWorks(p, _match.ActivityOf(p.Id), (float)delta);
         }
 
         var alive = new HashSet<(int, int)>();

@@ -14,7 +14,7 @@ public partial class Hud : Control
     private AimController _aim = null!;
     private Camera3D _cam = null!;
 
-    private Label _name = null!, _hpText = null!, _coins = null!, _weapon = null!, _reloadText = null!, _aimText = null!, _crewText = null!;
+    private Label _name = null!, _hpText = null!, _coins = null!, _weapon = null!, _reloadText = null!, _aimText = null!, _crewText = null!, _workText = null!;
     private ProgressBar _hp = null!, _reload = null!;
     private Label _incoming = null!, _center = null!, _centerSub = null!, _hint = null!;
     private WindGauge _wind = null!;
@@ -49,6 +49,8 @@ public partial class Hud : Control
         tl.AddChild(hpRow);
         _hp = UiStyle.Bar(new Color(0.35f, 0.80f, 0.35f), 12);
         tl.AddChild(_hp);
+        _workText = UiStyle.Label("", 14, new Color(0.95f, 0.75f, 0.4f));
+        tl.AddChild(_workText);
         _coins = UiStyle.Label("", 22, new Color(1f, 0.84f, 0.35f));
         tl.AddChild(_coins);
         var tlp = UiStyle.PanelOf(tl);
@@ -160,6 +162,22 @@ public partial class Hud : Control
         }
     }
 
+    private static string WorkStatus(MatchState m, PlayerState me)
+    {
+        var lines = new System.Collections.Generic.List<string>();
+        if (me.FortLevel > 0) lines.Add(T("work.fort_level", me.FortLevel, Balance.MaxFortLevel));
+        string? b = m.ActivityOf(me.Id) switch
+        {
+            BuilderActivity.Sheltering => T("work.sheltering", me.Builders),
+            BuilderActivity.Building => T("work.building", me.Builders, me.BuildingLevel, (me.BuildProgress * 100).ToString("0")),
+            BuilderActivity.Repairing => T("work.repairing", me.Builders, Balance.RepairRate[me.Builders - 1].ToString("0")),
+            BuilderActivity.Idle => T("work.idle", me.Builders),
+            _ => null,
+        };
+        if (b != null) lines.Add(b);
+        return string.Join("\n", lines);
+    }
+
     private static string CrewStatus(PlayerState me)
     {
         if (me.Crew <= 0) return "";
@@ -195,12 +213,14 @@ public partial class Hud : Control
         var stats = me.Stats;
 
         _name.Text = me.Name;
-        _hp.Value = me.Hp / Balance.BaseHp;
-        _hpText.Text = $"{me.Hp:0} / {Balance.BaseHp:0}";
+        _hp.Value = me.Hp / me.MaxHp;
+        _hpText.Text = $"{me.Hp:0} / {me.MaxHp:0}";
         _coins.Text = $"◉ {me.Coins:0}";
         _weapon.Text = T(Balance.Weapon(me.Weapon).Key);
         _reload.Value = me.ReloadProgress;
         _reloadText.Text = me.CanFire ? T("hud.ready") : $"{T("hud.reload")} {T("unit.s_value", me.ReloadTimer.ToString("0.0"))}";
+        _workText.Text = WorkStatus(m, me);
+        _workText.Visible = _workText.Text.Length > 0;
         _crewText.Visible = me.Crew > 0;
         _crewText.Text = CrewStatus(me);
         _aimText.Text = $"{T("hud.azimuth")} {Mathf.RadToDeg((float)_aim.Azimuth):000.0}°   ·   {T("hud.distance")} {_aim.Distance:0} / {T("unit.m_value", stats.Range.ToString("0"))}";

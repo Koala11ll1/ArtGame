@@ -28,6 +28,16 @@ public sealed class PlayerState
     /// <summary>Seconds since the weapon finished reloading.</summary>
     public double ReadyTime { get; internal set; }
 
+    public int Builders { get; internal set; }
+    public int FortLevel { get; internal set; }
+    /// <summary>Fortification level under construction, 0 if none.</summary>
+    public int BuildingLevel { get; internal set; }
+    /// <summary>0..1 of the level under construction.</summary>
+    public double BuildProgress { get; internal set; }
+    public double LastDamagedAt { get; internal set; } = double.NegativeInfinity;
+    public double MaxHp => Balance.MaxHp(FortLevel);
+    public bool IsBuilding => BuildingLevel > 0;
+
     internal readonly HashSet<WeaponId> Owned = new() { WeaponId.Mortar82 };
     internal readonly int[] Upgrades = new int[4];
 

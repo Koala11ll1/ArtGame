@@ -35,7 +35,7 @@ public partial class CrewView : Node3D
 
         while (_men.Count < count)
         {
-            var s = Soldier.Create(_team, rifle: false, breathSeed: _men.Count * 1.9f);
+            var s = Soldier.Create(_team, Outfit.Gunner, _men.Count * 1.9f);
             AddChild(s);
             _men.Add(s);
             _weapon = (WeaponId)(-1); // re-place everyone
@@ -156,7 +156,7 @@ public partial class SentryView : Node3D
         };
         foreach (var (a, b, outward) in walks)
         {
-            var man = Soldier.Create(team, rifle: true, breathSeed: (float)rng.NextDouble() * 10);
+            var man = Soldier.Create(team, Outfit.Sentry, (float)rng.NextDouble() * 10);
             v.AddChild(man);
             v._patrols.Add(new Patrol
             {
@@ -166,7 +166,7 @@ public partial class SentryView : Node3D
         }
 
         // Gate guard: stands outside the gate next to the torch.
-        var guard = Soldier.Create(team, rifle: true, breathSeed: 3.3f);
+        var guard = Soldier.Create(team, Outfit.Sentry, 3.3f);
         guard.Position = new Vector3(3.6f, 0, half + 4.6f);
         guard.Rotation = new Vector3(0, Mathf.Pi, 0); // faces south, away from the castle
         guard.Snap(Pose.Guard);
@@ -200,7 +200,7 @@ public partial class SentryView : Node3D
             var pos = p.A.Lerp(p.B, p.T);
             p.Man.Position = pos;
             p.Man.Face(pos + (p.B - p.A) * p.Dir);
-            p.Man.Snap(Pose.Walk(p.Phase));
+            p.Man.Snap(Pose.Patrol(p.Phase));
         }
     }
 }

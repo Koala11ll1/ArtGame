@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using Artillery.Core;
 using Godot;
@@ -11,8 +12,9 @@ public partial class ShopPanel : PanelContainer
 {
     private MatchHost _host = null!;
     private int _me;
-    private VBoxContainer _list = null!;
+    private VBoxContainer _left = null!, _right = null!;
     private Label _coins = null!;
+    private Button? _fortButton;
     private string _state = "";
 
     public static ShopPanel Create(MatchHost host, int me)
@@ -20,8 +22,8 @@ public partial class ShopPanel : PanelContainer
         var s = new ShopPanel { _host = host, _me = me, Name = "Shop", Visible = false };
         s.AddThemeStyleboxOverride("panel", UiStyle.Box(new Color(0.02f, 0.03f, 0.05f, 0.92f), pad: 22));
         s.SetAnchorsPreset(LayoutPreset.Center);
-        s.CustomMinimumSize = new Vector2(820, 0);
-        s.Position = new Vector2(-410, -385);
+        s.CustomMinimumSize = new Vector2(1500, 0);
+        s.Position = new Vector2(-750, -360);
         var root = new VBoxContainer();
         var header = new HBoxContainer();
         var title = UiStyle.Label(T("shop.title"), 30, UiStyle.Accent);
@@ -30,9 +32,16 @@ public partial class ShopPanel : PanelContainer
         s._coins = UiStyle.Label("", 24, new Color(1f, 0.84f, 0.35f));
         header.AddChild(s._coins);
         root.AddChild(header);
-        s._list = new VBoxContainer();
-        s._list.AddThemeConstantOverride("separation", 8);
-        root.AddChild(s._list);
+        var cols = new HBoxContainer();
+        cols.AddThemeConstantOverride("separation", 36);
+        s._left = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        s._right = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        s._left.AddThemeConstantOverride("separation", 8);
+        s._right.AddThemeConstantOverride("separation", 8);
+        cols.AddChild(s._left);
+        cols.AddChild(new VSeparator());
+        cols.AddChild(s._right);
+        root.AddChild(cols);
         s.AddChild(root);
         return s;
     }
@@ -51,86 +60,122 @@ public partial class ShopPanel : PanelContainer
         // Rebuild only when something a button depends on changed; rebuilding under the cursor eats clicks.
         string state = StateKey();
         if (state != _state) Rebuild();
+        if (_fortButton != null && me.IsBuilding) _fortButton.Text = T("shop.fort_busy", (me.BuildProgress * 100).ToString("0"));
     }
 
     private string StateKey()
     {
         var me = _host.Match.Player(_me);
-        var affordable = string.Concat(Balance.Weapons.Select(w => me.Coins >= w.Price ? '1' : '0'))
-            + string.Concat(Balance.UpgradePrices.Select(p => me.Coins >= p ? '1' : '0'))
-            + string.Concat(Balance.CrewPrices.Select(p => me.Coins >= p ? '1' : '0'));
-        return $"{me.Weapon}|{me.Crew}|{string.Join(",", me.OwnedWeapons.OrderBy(w => w))}|{string.Join(",", me.UpgradeLevels)}|{affordable}";
+        string Can(IEnumerable<int> prices) => string.Concat(prices.Select(p => me.Coins >= p ? '1' : '0'));
+        var affordable = Can(Balance.Weapons.Select(w => w.Price)) + Can(Balance.UpgradePrices) + Can(Balance.CrewPrices)
+            + Can(Balance.BuilderPrices) + Can(Balance.FortPrices);
+        return $"{me.Weapon}|{me.Crew}|{me.Builders}|{me.FortLevel}|{me.BuildingLevel}|{me.Alive}|" +
+               $"{string.Join(",", me.OwnedWeapons.OrderBy(w => w))}|{string.Join(",", me.UpgradeLevels)}|{affordable}";
+    }
+
+    private static Button BuyButton(string text, bool disabled, System.Action onPress, float height = 38)
+    {
+        var btn = new Button { Text = text, Disabled = disabled, CustomMinimumSize = new Vector2(200, height) };
+        btn.Pressed += onPress;
+        return btn;
+    }
+
+    /// <summary>Title, description, level squares and a button.</summary>
+    private static HBoxContainer Row(string title, string? desc, int level, int max, Button btn)
+    {
+        var row = new HBoxContainer();
+        var info = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        info.AddChild(UiStyle.Label(title, 18));
+        if (desc != null)
+        {
+            var d = UiStyle.Label(desc, 14, UiStyle.Dim);
+            d.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            d.CustomMinimumSize = new Vector2(400, 0);
+            info.AddChild(d);
+        }
+        row.AddChild(info);
+        if (max > 0) row.AddChild(UiStyle.Label(new string('■', level) + new string('□', max - level) + "   ", 20, UiStyle.Accent));
+        row.AddChild(btn);
+        return row;
     }
 
     private void Rebuild()
     {
         _state = StateKey();
-        foreach (var c in _list.GetChildren()) c.QueueFree();
+        foreach (var c in _left.GetChildren()) c.QueueFree();
+        foreach (var c in _right.GetChildren()) c.QueueFree();
+        _fortButton = null;
         var m = _host.Match;
         var me = m.Player(_me);
-        _list.AddChild(UiStyle.Label(T("shop.weapons"), 20, UiStyle.Dim));
+
+        // Left: weapons and weapon upgrades
+        _left.AddChild(UiStyle.Label(T("shop.weapons"), 20, UiStyle.Dim));
         foreach (var w in Balance.Weapons)
         {
-            var row = new HBoxContainer();
-            var info = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-            info.AddChild(UiStyle.Label(T(w.Key), 20));
             var st = WeaponStats.Compute(w.Id, me.UpgradeLevels);
-            info.AddChild(UiStyle.Label(T("shop.stats", w.Range, st.BlastRadius.ToString("0"), st.Damage.ToString("0"),
-                st.Reload.ToString("0.0"), st.SpreadDeg.ToString("0.00")) + (w.ShellCount > 1 ? $" · ×{w.ShellCount}" : ""), 14, UiStyle.Dim));
-            row.AddChild(info);
+            string stats = T("shop.stats", w.Range, st.BlastRadius.ToString("0"), st.Damage.ToString("0"),
+                st.Reload.ToString("0.0"), st.SpreadDeg.ToString("0.00")) + (w.ShellCount > 1 ? $" · ×{w.ShellCount}" : "");
             Button btn;
-            if (me.Weapon == w.Id) btn = new Button { Text = T("shop.equipped"), Disabled = true };
-            else if (me.OwnedWeapons.Contains(w.Id))
-            {
-                btn = new Button { Text = T("shop.equip") };
-                btn.Pressed += () => { m.EquipWeapon(_me, w.Id); Rebuild(); };
-            }
-            else
-            {
-                btn = new Button { Text = T("shop.buy", w.Price), Disabled = me.Coins < w.Price };
-                btn.Pressed += () => { m.BuyWeapon(_me, w.Id); Rebuild(); };
-            }
-            btn.CustomMinimumSize = new Vector2(170, 40);
-            row.AddChild(btn);
-            _list.AddChild(row);
+            if (me.Weapon == w.Id) btn = BuyButton(T("shop.equipped"), true, () => { }, 40);
+            else if (me.OwnedWeapons.Contains(w.Id)) btn = BuyButton(T("shop.equip"), false, () => { m.EquipWeapon(_me, w.Id); Rebuild(); }, 40);
+            else btn = BuyButton(T("shop.buy", w.Price), me.Coins < w.Price, () => { m.BuyWeapon(_me, w.Id); Rebuild(); }, 40);
+            _left.AddChild(Row(T(w.Key), stats, 0, 0, btn));
         }
-        _list.AddChild(new HSeparator());
-        _list.AddChild(UiStyle.Label(T("shop.crew"), 20, UiStyle.Dim));
-        {
-            var row = new HBoxContainer();
-            var info = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-            bool full = me.Crew >= Balance.MaxCrew;
-            double delay = Balance.CrewDelay[full ? Balance.MaxCrew - 1 : me.Crew];
-            info.AddChild(UiStyle.Label(full ? T("shop.crew_full") : T("shop.crew_next"), 18));
-            info.AddChild(UiStyle.Label(T("shop.crew_desc", delay.ToString("0.0")), 14, UiStyle.Dim));
-            row.AddChild(info);
-            row.AddChild(UiStyle.Label(new string('■', me.Crew) + new string('□', Balance.MaxCrew - me.Crew) + "   ", 20, UiStyle.Accent));
-            Button btn = full
-                ? new Button { Text = T("shop.max"), Disabled = true }
-                : new Button { Text = T("shop.buy", Balance.CrewPrices[me.Crew]), Disabled = me.Coins < Balance.CrewPrices[me.Crew] };
-            btn.Pressed += () => { m.BuyCrew(_me); Rebuild(); };
-            btn.CustomMinimumSize = new Vector2(170, 38);
-            row.AddChild(btn);
-            _list.AddChild(row);
-        }
-        _list.AddChild(new HSeparator());
-        _list.AddChild(UiStyle.Label(T("shop.upgrades"), 20, UiStyle.Dim));
+        _left.AddChild(new HSeparator());
+        _left.AddChild(UiStyle.Label(T("shop.upgrades"), 20, UiStyle.Dim));
         for (int k = 0; k < 4; k++)
         {
             var kind = (UpgradeKind)k;
             int level = me.UpgradeLevels[k];
-            var row = new HBoxContainer();
-            var name = UiStyle.Label(T($"upgrade.{k}"), 18);
-            name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            row.AddChild(name);
-            row.AddChild(UiStyle.Label(new string('■', level) + new string('□', Balance.MaxUpgradeLevel - level) + "   ", 20, UiStyle.Accent));
-            Button btn = level >= Balance.MaxUpgradeLevel
-                ? new Button { Text = T("shop.max"), Disabled = true }
-                : new Button { Text = T("shop.buy", Balance.UpgradePrices[level]), Disabled = me.Coins < Balance.UpgradePrices[level] };
-            btn.Pressed += () => { m.BuyUpgrade(_me, kind); Rebuild(); };
-            btn.CustomMinimumSize = new Vector2(170, 38);
-            row.AddChild(btn);
-            _list.AddChild(row);
+            var btn = level >= Balance.MaxUpgradeLevel
+                ? BuyButton(T("shop.max"), true, () => { })
+                : BuyButton(T("shop.buy", Balance.UpgradePrices[level]), me.Coins < Balance.UpgradePrices[level], () => { m.BuyUpgrade(_me, kind); Rebuild(); });
+            _left.AddChild(Row(T($"upgrade.{k}"), null, level, Balance.MaxUpgradeLevel, btn));
+        }
+
+        // Right: people and the base
+        _right.AddChild(UiStyle.Label(T("shop.crew"), 20, UiStyle.Dim));
+        {
+            bool full = me.Crew >= Balance.MaxCrew;
+            double delay = Balance.CrewDelay[full ? Balance.MaxCrew - 1 : me.Crew];
+            var btn = full
+                ? BuyButton(T("shop.max"), true, () => { })
+                : BuyButton(T("shop.buy", Balance.CrewPrices[me.Crew]), me.Coins < Balance.CrewPrices[me.Crew], () => { m.BuyCrew(_me); Rebuild(); });
+            _right.AddChild(Row(full ? T("shop.crew_full") : T("shop.crew_next"), T("shop.crew_desc", delay.ToString("0.0")), me.Crew, Balance.MaxCrew, btn));
+        }
+        _right.AddChild(new HSeparator());
+        _right.AddChild(UiStyle.Label(T("shop.builders"), 20, UiStyle.Dim));
+        {
+            bool full = me.Builders >= Balance.MaxBuilders;
+            double rate = Balance.RepairRate[full ? Balance.MaxBuilders - 1 : me.Builders];
+            var btn = full
+                ? BuyButton(T("shop.max"), true, () => { })
+                : BuyButton(T("shop.buy", Balance.BuilderPrices[me.Builders]), me.Coins < Balance.BuilderPrices[me.Builders], () => { m.BuyBuilder(_me); Rebuild(); });
+            _right.AddChild(Row(full ? T("shop.builders_full") : T("shop.builders_next"),
+                T("shop.builders_desc", rate.ToString("0"), Balance.BuilderShelterTime.ToString("0")), me.Builders, Balance.MaxBuilders, btn));
+        }
+        _right.AddChild(new HSeparator());
+        _right.AddChild(UiStyle.Label(T("shop.fort"), 20, UiStyle.Dim));
+        {
+            int lvl = me.FortLevel;
+            if (lvl >= Balance.MaxFortLevel)
+            {
+                _right.AddChild(Row(T("shop.fort_3"), null, lvl, Balance.MaxFortLevel, BuyButton(T("shop.max"), true, () => { })));
+            }
+            else
+            {
+                int next = lvl + 1;
+                int builders = System.Math.Max(1, me.Builders);
+                string desc = T("shop.fort_desc", Balance.MaxHp(lvl).ToString("0"), Balance.MaxHp(next).ToString("0"),
+                    (Balance.FortWork[lvl] / builders).ToString("0"), builders) + "\n" + T("shop.fort_lost");
+                Button btn;
+                if (me.IsBuilding) btn = BuyButton(T("shop.fort_busy", (me.BuildProgress * 100).ToString("0")), true, () => { });
+                else if (me.Builders == 0) btn = BuyButton(T("shop.fort_need_builders"), true, () => { });
+                else btn = BuyButton(T("shop.fort_build", Balance.FortPrices[lvl]), me.Coins < Balance.FortPrices[lvl] || !me.Alive,
+                    () => { m.StartFortification(_me); Rebuild(); });
+                _fortButton = btn;
+                _right.AddChild(Row(T($"shop.fort_{next}"), desc, lvl, Balance.MaxFortLevel, btn));
+            }
         }
     }
 }

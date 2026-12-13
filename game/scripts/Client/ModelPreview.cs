@@ -23,7 +23,7 @@ public partial class ModelPreview : Node3D
             AddChild(NightEnvironment.Create(volumetricFog: false));
             var ground = new MeshInstance3D
             {
-                Mesh = new PlaneMesh { Size = new Vector2(400, 400) },
+                Mesh = new PlaneMesh { Size = new Vector2(1000, 1000) },
                 MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.16f, 0.2f, 0.12f), Roughness = 1 },
             };
             AddChild(ground);
@@ -41,54 +41,75 @@ public partial class ModelPreview : Node3D
                 AddChild(bases[i]);
             }
 
-            // Soldiers in every pose, in a row at x = -30
-            var poses = new (string, Pose)[]
+            // Base works per preview base: (builders, fort level, building level, damage, activity)
+            var works = new (int, int, int, double, BuilderActivity)[]
             {
-                ("stand", Pose.Stand), ("kneel", Pose.Kneel), ("cover", Pose.Cover), ("pickup", Pose.PickUp),
-                ("loadup", Pose.LoadUp), ("chest", Pose.HoldChest), ("walk", Pose.Walk(1.2f)), ("guard", Pose.Guard),
+                (0, 0, 0, 0, BuilderActivity.None),
+                (3, 1, 0, 0.6, BuilderActivity.Repairing),
+                (3, 1, 2, 0, BuilderActivity.Building),
+                (2, 3, 0, 0, BuilderActivity.Idle),
             };
-            for (int i = 0; i < poses.Length; i++)
+
+            // Close-ups: every outfit facing the camera, then soldier and builder poses
+            var line = new (Outfit, Pose, string)[]
             {
-                var s = Soldier.Create(team, rifle: i >= 6);
-                s.Position = new Vector3(-36 + i * 1.3f, 0, 0);
-                s.Rotation = new Vector3(0, Mathf.DegToRad(-35), 0);
-                s.Snap(poses[i].Item2);
-                s.HoldingRound = poses[i].Item1 is "loadup" or "chest";
+                (Outfit.Gunner, Pose.Stand, ""), (Outfit.Sentry, Pose.Guard, ""), (Outfit.Builder, Pose.HandsOnHips, ""),
+                (Outfit.Builder, Pose.Hammer(1.9f, false), "hammer"), (Outfit.Builder, Pose.Walk(0.8f).WithArms(Pose.HoldChest), "bricks"),
+                (Outfit.Gunner, Pose.Kneel, ""), (Outfit.Gunner, Pose.Cover, ""), (Outfit.Gunner, Pose.LoadUp, "round"),
+                (Outfit.Builder, Pose.Walk(2.0f) with { RShoulder = 165, RShoulderOut = 10, RElbow = 150 }, "plank"),
+                (Outfit.Sentry, Pose.Patrol(1.0f), ""),
+            };
+            for (int i = 0; i < line.Length; i++)
+            {
+                var (outfit, pose, prop) = line[i];
+                var s = Soldier.Create(team, outfit, i);
+                s.Position = new Vector3(-40 + i * 1.1f, 0, 0);
+                s.Rotation = new Vector3(0, Mathf.DegToRad(i < 3 ? 0 : -30), 0); // facing the camera (−Z)
+                s.Snap(pose);
+                s.HoldingRound = prop == "round";
+                s.HoldingHammer = prop == "hammer";
+                s.CarryingBricks = prop == "bricks";
+                s.CarryingPlank = prop == "plank";
+                s.SetProcess(false); // keep the snapped pose
                 AddChild(s);
             }
-            AddChild(new OmniLight3D { Position = new Vector3(-31, 3, 5), OmniRange = 20, LightEnergy = 4f });
+            AddChild(new OmniLight3D { Position = new Vector3(-37, 2.5f, -4), OmniRange = 20, LightEnergy = 4f });
 
             var cam = new Camera3D { Fov = 40 };
             AddChild(cam);
             cam.MakeCurrent();
 
-            async System.Threading.Tasks.Task Shot(string name, Vector3 from, Vector3 at, float reload, float sinceShot, int crew = 4)
+            async System.Threading.Tasks.Task Shot(string name, Vector3 from, Vector3 at, float reload, float sinceShot, int crew = 4, int frames = 20, float fov = 40)
             {
                 cam.LookAtFromPosition(from, at);
-                for (int f = 0; f < 20; f++)
+                cam.Fov = fov;
+                for (int f = 0; f < frames; f++)
                 {
-                    foreach (var b in bases)
+                    for (int i = 0; i < bases.Length; i++)
                     {
+                        var b = bases[i];
                         if (f == 0) b.Crew.OnShot();
                         b.Crew.Tick(b.Weapon.Weapon, crew, reload, b.Weapon.Yaw.Rotation.Y, f == 0 ? sinceShot : 0.001f);
+                        var (bl, fl, bu, dmg, act) = works[i];
+                        b.UpdateWorks(bl, fl, bu, dmg, act, (float)GetProcessDeltaTime());
                     }
                     await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
                 }
-                // let soldiers settle into their target poses
-                for (int f = 0; f < 40; f++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
                 await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
                 GetViewport().GetTexture().GetImage().SavePng($"{_dir}/{name}.png");
                 GD.Print($"preview {name}");
             }
 
-            await Shot("poses", new Vector3(-31.5f, 1.6f, 6.5f), new Vector3(-31.5f, 0.8f, 0), 1, 99);
-            await Shot("crew_mortar_ready", new Vector3(6, 5, 9), new Vector3(0, 1, 0), 1, 99);
-            await Shot("crew_mortar_cover", new Vector3(6, 5, 9), new Vector3(0, 1, 0), 0.05f, 0.1f);
-            await Shot("crew_mortar_fetch", new Vector3(6, 5, 9), new Vector3(0, 1, 0), 0.35f, 99);
-            await Shot("crew_howitzer", new Vector3(126, 6, 12), new Vector3(120, 1, 0), 0.8f, 99);
-            await Shot("crew_rockets", new Vector3(186, 7, 13), new Vector3(180, 1.5f, 0), 0.8f, 99);
-            await Shot("castle_sentries", new Vector3(30, 22, 45), new Vector3(0, 6, 0), 1, 99, 2);
-            await Shot("wall_sentry", new Vector3(2, 13, 4), new Vector3(0, 8.5f, -19), 1, 99, 2);
+            await Shot("figures_front", new Vector3(-38.9f, 1.3f, -3.6f), new Vector3(-38.9f, 1.0f, 0), 1, 99, fov: 32);
+            await Shot("figures_poses", new Vector3(-34.5f, 1.4f, -4.6f), new Vector3(-34.5f, 0.8f, 0), 1, 99, fov: 42);
+            await Shot("face_closeup", new Vector3(-39.7f, 1.75f, -1.4f), new Vector3(-39.7f, 1.6f, 0), 1, 99, fov: 30);
+            await Shot("crew_mortar_ready", new Vector3(6, 5, 9), new Vector3(0, 1, 0), 1, 99, frames: 40);
+            await Shot("crew_mortar_cover", new Vector3(6, 5, 9), new Vector3(0, 1, 0), 0.05f, 0.1f, frames: 40);
+            await Shot("builders_repair", new Vector3(60 + 3, 10, 6), new Vector3(60 + 1, 0.5f, -13), 1, 99, frames: 300, fov: 62);
+            await Shot("builders_scaffold", new Vector3(120 + 6, 6, 11), new Vector3(120 + 16, 2.5f, 2), 1, 99, frames: 250, fov: 55);
+            await Shot("fort_1", new Vector3(60 + 40, 30, 55), new Vector3(60, 4, 0), 1, 99, frames: 2, fov: 50);
+            await Shot("fort_3", new Vector3(180 - 30, 38, 62), new Vector3(180 + 2, 2, 0), 1, 99, frames: 2, fov: 58);
+            await Shot("fort_2_gate", new Vector3(120 + 14, 8, 45), new Vector3(120, 4, 20), 1, 99, frames: 2, fov: 60);
             GetTree().Quit();
         }
         catch (Exception e)

@@ -160,6 +160,64 @@ public sealed class MeshBuilder
         Xform = saved;
     }
 
+    /// <summary>
+    /// Smooth body made of horizontal elliptical rings, bottom to top: (Y, RadiusX, RadiusZ, OffsetZ).
+    /// Good for limbs, torsos, helmets and boots. A ring with zero radii closes the shape to a point.
+    /// </summary>
+    public void Loft(string mat, Vector3 origin, IReadOnlyList<Vector4> rings, int segments, bool capTop = true, bool capBottom = true)
+    {
+        var s = S(mat);
+        int n = rings.Count;
+        var pos = new Vector3[n, segments];
+        for (int r = 0; r < n; r++)
+            for (int i = 0; i < segments; i++)
+            {
+                float a = Mathf.Tau * i / segments;
+                var g = rings[r];
+                pos[r, i] = origin + new Vector3(Mathf.Cos(a) * g.Y, g.X, Mathf.Sin(a) * g.Z + g.W);
+            }
+        var idx = new int[n, segments + 1];
+        for (int r = 0; r < n; r++)
+        {
+            int rd = Mathf.Max(r - 1, 0), ru = Mathf.Min(r + 1, n - 1);
+            for (int i = 0; i <= segments; i++)
+            {
+                int k = i % segments;
+                var du = pos[r, (k + 1) % segments] - pos[r, (k - 1 + segments) % segments];
+                var dv = pos[ru, k] - pos[rd, k];
+                var nrm = dv.Cross(du);
+                if (nrm.LengthSquared() < 1e-12f) nrm = r == n - 1 ? Vector3.Up : Vector3.Down;
+                float u = (float)i / segments * Mathf.Tau * Mathf.Max(rings[r].Y, rings[r].Z);
+                idx[r, i] = Vert(s, pos[r, k], nrm.Normalized(), new Vector2(u, rings[r].X));
+            }
+        }
+        for (int r = 0; r < n - 1; r++)
+            for (int i = 0; i < segments; i++)
+                s.I.AddRange(new[] { idx[r, i], idx[r, i + 1], idx[r + 1, i + 1], idx[r, i], idx[r + 1, i + 1], idx[r + 1, i] });
+
+        void Cap(int r, bool up)
+        {
+            var g = rings[r];
+            if (g.Y < 1e-4f && g.Z < 1e-4f) return;
+            var nn = up ? Vector3.Up : Vector3.Down;
+            int c = Vert(s, origin + new Vector3(0, g.X, g.W), nn, Vector2.Zero);
+            var ids = new int[segments];
+            for (int i = 0; i < segments; i++)
+            {
+                var p = pos[r, i];
+                ids[i] = Vert(s, p, nn, new Vector2(p.X - origin.X, p.Z - origin.Z));
+            }
+            for (int i = 0; i < segments; i++)
+            {
+                int i0 = ids[i], i1 = ids[(i + 1) % segments];
+                if (up) s.I.AddRange(new[] { c, i0, i1 });
+                else s.I.AddRange(new[] { c, i1, i0 });
+            }
+        }
+        if (capTop) Cap(n - 1, true);
+        if (capBottom) Cap(0, false);
+    }
+
     public void Sphere(string mat, Vector3 c, Vector3 radii, int rings = 8, int segments = 12)
     {
         var s = S(mat);

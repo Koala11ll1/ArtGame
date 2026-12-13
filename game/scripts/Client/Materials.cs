@@ -62,6 +62,29 @@ public static class Materials
             ["gear"] = Std(new Color(0.13f, 0.14f, 0.09f), 0.9f),
             ["helmet"] = Std(new Color(0.16f, 0.18f, 0.12f), 0.6f, 0.2f),
             ["skin"] = Std(new Color(0.62f, 0.45f, 0.36f), 0.7f),
+            ["gear2"] = Std(new Color(0.17f, 0.17f, 0.11f), 0.9f),
+            ["boot"] = Std(new Color(0.09f, 0.07f, 0.05f), 0.55f),
+            ["glove"] = Std(new Color(0.08f, 0.08f, 0.07f), 0.8f),
+            ["hair"] = Std(new Color(0.08f, 0.06f, 0.04f), 0.9f),
+            ["workwear"] = Std(new Color(0.16f, 0.2f, 0.28f), 0.95f),
+            ["hivis"] = Std(new Color(0.95f, 0.42f, 0.05f), 0.8f),
+            ["reflect"] = new StandardMaterial3D
+            {
+                AlbedoColor = new Color(0.8f, 0.82f, 0.8f), Roughness = 0.25f, Metallic = 0.6f,
+                EmissionEnabled = true, Emission = new Color(0.8f, 0.85f, 0.8f), EmissionEnergyMultiplier = 0.25f,
+            },
+            ["hardhat"] = Std(new Color(0.95f, 0.72f, 0.08f), 0.35f),
+            ["leather"] = Std(new Color(0.3f, 0.18f, 0.09f), 0.7f),
+            ["brick"] = Std(new Color(0.45f, 0.2f, 0.13f), 0.95f),
+            ["concrete"] = Shader(sh + "stone.gdshader",
+                ("stone_color", new Color(0.42f, 0.42f, 0.4f)), ("block_size", new Vector2(3.0f, 1.5f)),
+                ("mortar_width", 0.01f), ("moss", 0.15f)),
+            ["rubble"] = new StandardMaterial3D
+            {
+                VertexColorUseAsAlbedo = true,
+                AlbedoColor = new Color(0.4f, 0.38f, 0.36f),
+                Roughness = 1f,
+            },
             ["foliage"] = new StandardMaterial3D
             {
                 VertexColorUseAsAlbedo = true,
