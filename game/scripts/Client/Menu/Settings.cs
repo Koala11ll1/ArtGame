@@ -19,6 +19,7 @@ public sealed class Settings
     public float TreeDensity = 1f;
     public bool VolumetricFog = true;
     public float MouseSensitivity = 1f;
+    public float MasterVolume = 0.8f, SfxVolume = 1f, UiVolume = 0.7f, AmbientVolume = 0.6f;
 
     // Last "new game" choices
     public string Name = "Vlad";
@@ -37,6 +38,11 @@ public sealed class Settings
         s.TreeDensity = Math.Clamp((float)cfg.GetValue("graphics", "trees", s.TreeDensity), 0f, 2f);
         s.VolumetricFog = (bool)cfg.GetValue("graphics", "volumetric_fog", s.VolumetricFog);
         s.MouseSensitivity = Math.Clamp((float)cfg.GetValue("input", "mouse_sensitivity", s.MouseSensitivity), 0.25f, 3f);
+        float Vol(string key, float def) => Math.Clamp((float)cfg.GetValue("audio", key, def), 0f, 1f);
+        s.MasterVolume = Vol("master", s.MasterVolume);
+        s.SfxVolume = Vol("effects", s.SfxVolume);
+        s.UiVolume = Vol("interface", s.UiVolume);
+        s.AmbientVolume = Vol("ambience", s.AmbientVolume);
         s.Name = (string)cfg.GetValue("game", "name", s.Name);
         s.Bots = Math.Clamp((int)cfg.GetValue("game", "bots", s.Bots), 1, 9);
         s.RandomSeed = (bool)cfg.GetValue("game", "random_seed", s.RandomSeed);
@@ -54,6 +60,10 @@ public sealed class Settings
         cfg.SetValue("graphics", "trees", TreeDensity);
         cfg.SetValue("graphics", "volumetric_fog", VolumetricFog);
         cfg.SetValue("input", "mouse_sensitivity", MouseSensitivity);
+        cfg.SetValue("audio", "master", MasterVolume);
+        cfg.SetValue("audio", "effects", SfxVolume);
+        cfg.SetValue("audio", "interface", UiVolume);
+        cfg.SetValue("audio", "ambience", AmbientVolume);
         cfg.SetValue("game", "name", Name);
         cfg.SetValue("game", "bots", Bots);
         cfg.SetValue("game", "random_seed", RandomSeed);

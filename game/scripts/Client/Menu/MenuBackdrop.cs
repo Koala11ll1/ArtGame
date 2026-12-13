@@ -12,6 +12,8 @@ public partial class MenuBackdrop : Node3D
     private Vector3 _center;
     private float _t;
     private float _reload;
+    private float _nextBoom = 3f;
+    private readonly System.Random _rng = new(3);
 
     public NightEnvironment Night { get; private set; } = null!;
 
@@ -42,6 +44,7 @@ public partial class MenuBackdrop : Node3D
         AddChild(_cam);
         _cam.MakeCurrent();
         Place(0);
+        AddChild(new Audio.Ambience { Strength = 0.35f });
     }
 
     public override void _Process(double delta)
@@ -53,6 +56,16 @@ public partial class MenuBackdrop : Node3D
         _base.UpdateWorks(3, 2, 3, 0.35, BuilderActivity.Building, dt);
         _base.Crew.Tick(WeaponId.Howitzer152, 3, _reload, _base.Weapon.Yaw.Rotation.Y, dt);
         Place(_t);
+
+        // The war goes on somewhere beyond the hills
+        _nextBoom -= dt;
+        if (_nextBoom <= 0)
+        {
+            _nextBoom = 5f + (float)_rng.NextDouble() * 10f;
+            float a = (float)(_rng.NextDouble() * Mathf.Tau), d = 700 + (float)_rng.NextDouble() * 900;
+            var far = _center + new Vector3(Mathf.Sin(a) * d, 0, Mathf.Cos(a) * d);
+            Audio.Sfx.At(this, _rng.NextDouble() < 0.7 ? Audio.SoundBank.BoomFar : Audio.SoundBank.FireHowitzer, far, unitSize: 160, db: -4);
+        }
     }
 
     private void Place(float t)

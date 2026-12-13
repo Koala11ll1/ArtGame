@@ -77,7 +77,16 @@ public partial class ShopPanel : PanelContainer
     {
         var btn = new Button { Text = text, Disabled = disabled, CustomMinimumSize = new Vector2(200, height) };
         btn.Pressed += onPress;
+        Audio.Sfx.Hook(btn, click: false);
         return btn;
+    }
+
+    /// <summary>Runs a purchase: coin sound when it went through, a buzz when the server-side rules said no.</summary>
+    private void Act(System.Func<ShopResult> purchase)
+    {
+        var r = purchase();
+        Audio.Sfx.Ui(r == ShopResult.Ok ? Audio.SoundBank.UiBuy : Audio.SoundBank.UiDeny, r == ShopResult.Ok ? -3 : -6);
+        Rebuild();
     }
 
     /// <summary>Title, description, level squares and a button.</summary>
@@ -117,8 +126,8 @@ public partial class ShopPanel : PanelContainer
                 st.Reload.ToString("0.0"), st.SpreadDeg.ToString("0.00")) + (w.ShellCount > 1 ? $" · ×{w.ShellCount}" : "");
             Button btn;
             if (me.Weapon == w.Id) btn = BuyButton(T("shop.equipped"), true, () => { }, 40);
-            else if (me.OwnedWeapons.Contains(w.Id)) btn = BuyButton(T("shop.equip"), false, () => { m.EquipWeapon(_me, w.Id); Rebuild(); }, 40);
-            else btn = BuyButton(T("shop.buy", w.Price), me.Coins < w.Price, () => { m.BuyWeapon(_me, w.Id); Rebuild(); }, 40);
+            else if (me.OwnedWeapons.Contains(w.Id)) btn = BuyButton(T("shop.equip"), false, () => { m.EquipWeapon(_me, w.Id); Audio.Sfx.Ui(Audio.SoundBank.Ready, -6); Rebuild(); }, 40);
+            else btn = BuyButton(T("shop.buy", w.Price), me.Coins < w.Price, () => Act(() => m.BuyWeapon(_me, w.Id)), 40);
             _left.AddChild(Row(T(w.Key), stats, 0, 0, btn));
         }
         _left.AddChild(new HSeparator());
@@ -129,7 +138,7 @@ public partial class ShopPanel : PanelContainer
             int level = me.UpgradeLevels[k];
             var btn = level >= Balance.MaxUpgradeLevel
                 ? BuyButton(T("shop.max"), true, () => { })
-                : BuyButton(T("shop.buy", Balance.UpgradePrices[level]), me.Coins < Balance.UpgradePrices[level], () => { m.BuyUpgrade(_me, kind); Rebuild(); });
+                : BuyButton(T("shop.buy", Balance.UpgradePrices[level]), me.Coins < Balance.UpgradePrices[level], () => Act(() => m.BuyUpgrade(_me, kind)));
             _left.AddChild(Row(T($"upgrade.{k}"), null, level, Balance.MaxUpgradeLevel, btn));
         }
 
@@ -140,7 +149,7 @@ public partial class ShopPanel : PanelContainer
             double delay = Balance.CrewDelay[full ? Balance.MaxCrew - 1 : me.Crew];
             var btn = full
                 ? BuyButton(T("shop.max"), true, () => { })
-                : BuyButton(T("shop.buy", Balance.CrewPrices[me.Crew]), me.Coins < Balance.CrewPrices[me.Crew], () => { m.BuyCrew(_me); Rebuild(); });
+                : BuyButton(T("shop.buy", Balance.CrewPrices[me.Crew]), me.Coins < Balance.CrewPrices[me.Crew], () => Act(() => m.BuyCrew(_me)));
             _right.AddChild(Row(full ? T("shop.crew_full") : T("shop.crew_next"), T("shop.crew_desc", delay.ToString("0.0")), me.Crew, Balance.MaxCrew, btn));
         }
         _right.AddChild(new HSeparator());
@@ -150,7 +159,7 @@ public partial class ShopPanel : PanelContainer
             double rate = Balance.RepairRate[full ? Balance.MaxBuilders - 1 : me.Builders];
             var btn = full
                 ? BuyButton(T("shop.max"), true, () => { })
-                : BuyButton(T("shop.buy", Balance.BuilderPrices[me.Builders]), me.Coins < Balance.BuilderPrices[me.Builders], () => { m.BuyBuilder(_me); Rebuild(); });
+                : BuyButton(T("shop.buy", Balance.BuilderPrices[me.Builders]), me.Coins < Balance.BuilderPrices[me.Builders], () => Act(() => m.BuyBuilder(_me)));
             _right.AddChild(Row(full ? T("shop.builders_full") : T("shop.builders_next"),
                 T("shop.builders_desc", rate.ToString("0"), Balance.BuilderShelterTime.ToString("0")), me.Builders, Balance.MaxBuilders, btn));
         }
@@ -172,7 +181,7 @@ public partial class ShopPanel : PanelContainer
                 if (me.IsBuilding) btn = BuyButton(T("shop.fort_busy", (me.BuildProgress * 100).ToString("0")), true, () => { });
                 else if (me.Builders == 0) btn = BuyButton(T("shop.fort_need_builders"), true, () => { });
                 else btn = BuyButton(T("shop.fort_build", Balance.FortPrices[lvl]), me.Coins < Balance.FortPrices[lvl] || !me.Alive,
-                    () => { m.StartFortification(_me); Rebuild(); });
+                    () => Act(() => m.StartFortification(_me)));
                 _fortButton = btn;
                 _right.AddChild(Row(T($"shop.fort_{next}"), desc, lvl, Balance.MaxFortLevel, btn));
             }

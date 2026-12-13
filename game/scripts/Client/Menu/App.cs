@@ -19,6 +19,13 @@ public partial class App : Node
         _cli = GameArgs.Parse(OS.GetCmdlineUserArgs(), Settings);
         Localization.Install(_cli.Locale);
         UiStyle.InstallTheme();
+        Audio.Sfx.Install(this, Settings);
+        if (_cli.ExportSoundsDir != null)
+        {
+            Audio.SoundBank.Export(_cli.ExportSoundsDir);
+            GetTree().Quit();
+            return;
+        }
         ProcessMode = ProcessModeEnum.Always;
 
         bool scripted = _cli.ScreenshotDir != null || _cli.PreviewDir != null || _cli.UiShotsDir != null;

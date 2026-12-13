@@ -106,6 +106,41 @@ public partial class ShellView : Node3D
         return v;
     }
 
+    private AudioStreamPlayer3D? _sound;
+    private string? _soundName;
+
+    /// <summary>
+    /// Rocket motor roar early in flight; then the classic falling whistle, which drops in pitch and grows louder
+    /// as the shell nears the ground. Only audible close by.
+    /// </summary>
+    public void UpdateSound(float heightAboveGround, float verticalSpeed, double flightTime)
+    {
+        string? want = IsRocket && flightTime < 2.5 ? Audio.SoundBank.RocketBurn
+            : verticalSpeed < 0 && heightAboveGround < 650 ? Audio.SoundBank.Whistle : null;
+        if (want != _soundName)
+        {
+            _sound?.QueueFree();
+            _sound = null;
+            _soundName = want;
+            if (want != null)
+            {
+                _sound = new AudioStreamPlayer3D
+                {
+                    Stream = Audio.SoundBank.Get(want), Bus = Audio.Sfx.BusSfx, Autoplay = true,
+                    UnitSize = want == Audio.SoundBank.Whistle ? 18 : 30, MaxDistance = want == Audio.SoundBank.Whistle ? 700 : 900,
+                    AttenuationModel = AudioStreamPlayer3D.AttenuationModelEnum.InverseDistance,
+                };
+                AddChild(_sound);
+            }
+        }
+        if (_sound != null && _soundName == Audio.SoundBank.Whistle)
+        {
+            float k = Mathf.Clamp(heightAboveGround / 650f, 0, 1);
+            _sound.PitchScale = Mathf.Lerp(0.62f, 1.3f, k);
+            _sound.VolumeDb = Mathf.Lerp(-4f, -22f, k);
+        }
+    }
+
     public void UpdateFrom(Vec3 position, Vec3 velocity)
     {
         var p = position.ToGd();

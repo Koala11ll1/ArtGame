@@ -108,6 +108,10 @@ public static class Localization
         ["settings.trees"] = ("Густота лісу", "Forest density"),
         ["settings.fog"] = ("Об'ємний туман", "Volumetric fog"),
         ["settings.mouse"] = ("Чутливість миші", "Mouse sensitivity"),
+        ["settings.vol_master"] = ("Гучність: загальна", "Volume: master"),
+        ["settings.vol_sfx"] = ("Гучність: бій", "Volume: battle"),
+        ["settings.vol_ui"] = ("Гучність: інтерфейс", "Volume: interface"),
+        ["settings.vol_ambient"] = ("Гучність: ніч і вітер", "Volume: night & wind"),
         ["settings.next_match"] = ("Ліс змінюється з наступного матчу", "Forest changes from the next match"),
 
         ["pause.title"] = ("ПАУЗА", "PAUSED"),

@@ -26,6 +26,8 @@ public sealed class GameArgs
     public string? PreviewDir;
     /// <summary>Dev: render the menus to PNG files and quit.</summary>
     public string? UiShotsDir;
+    /// <summary>Dev: write every synthesized sound to a WAV file and quit.</summary>
+    public string? ExportSoundsDir;
     public bool StartsMatch;
 
     public static GameArgs FromSettings(Settings s) => new()
@@ -58,6 +60,7 @@ public sealed class GameArgs
                 case "--screenshots": g.ScreenshotDir = Next(); g.StartsMatch = true; break;
                 case "--preview": g.PreviewDir = Next(); g.StartsMatch = true; break;
                 case "--ui-shots": g.UiShotsDir = Next(); break;
+                case "--export-sounds": g.ExportSoundsDir = Next(); break;
             }
         }
         return g;
@@ -144,9 +147,13 @@ public partial class Main : Node3D
         _pause.SettingsChanged += lang => { if (lang) Callable.From(_pause.Relabel).CallDeferred(); };
         ui.AddChild(_pause);
 
+        var audio = Audio.MatchAudio.Create(match, Field, LocalId);
+        AddChild(audio);
+
         Host.EventRaised += e =>
         {
             Field.OnEvent(e);
+            audio.OnEvent(e);
             Hud.OnEvent(e);
             Map.OnEvent(e);
         };
@@ -238,8 +245,11 @@ public partial class Main : Node3D
 
     private void Fire()
     {
-        if (Aim.Fire() == FireResult.Ok && Host.Match.Player(LocalId).Weapon == WeaponId.RocketLauncher)
+        var r = Aim.Fire();
+        if (r == FireResult.Ok && Host.Match.Player(LocalId).Weapon == WeaponId.RocketLauncher)
             Cam.Shake(0.3f);
+        else if (r is FireResult.Reloading or FireResult.OutOfRange or FireResult.TooClose)
+            Audio.Sfx.Ui(Audio.SoundBank.DryClick, -6);
     }
 
     public void SaveScreenshot(string path)

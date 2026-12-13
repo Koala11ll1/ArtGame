@@ -82,6 +82,15 @@ public partial class SettingsPanel : PanelContainer
         AddRow(grid, "settings.trees", Slider(0, 2, 0.1, _s.TreeDensity, v => _s.TreeDensity = (float)v, v => $"{v * 100:0}%"));
         AddRow(grid, "settings.mouse", Slider(0.25, 3, 0.05, _s.MouseSensitivity, v => _s.MouseSensitivity = (float)v, v => $"×{v:0.00}"));
 
+        // Audio: applied live; the interface slider ticks so you hear the level
+        string Pct(double v) => $"{v * 100:0}%";
+        void Vol(string key, float value, Action<float> set, bool tick = false) =>
+            AddRow(grid, key, Slider(0, 1, 0.05, value, v => { set((float)v); Audio.Sfx.ApplyVolumes(_s); if (tick) Audio.Sfx.Ui(Audio.SoundBank.UiClick); }, Pct));
+        Vol("settings.vol_master", _s.MasterVolume, v => _s.MasterVolume = v, tick: true);
+        Vol("settings.vol_sfx", _s.SfxVolume, v => _s.SfxVolume = v);
+        Vol("settings.vol_ui", _s.UiVolume, v => _s.UiVolume = v, tick: true);
+        Vol("settings.vol_ambient", _s.AmbientVolume, v => _s.AmbientVolume = v);
+
         col.AddChild(UiStyle.Label(T("settings.next_match"), 14, UiStyle.Dim));
         var back = UiStyle.Button(T("menu.back"), () => { _s.Save(); Closed?.Invoke(); }, 200);
         back.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;

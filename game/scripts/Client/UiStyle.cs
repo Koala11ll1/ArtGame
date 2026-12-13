@@ -115,6 +115,7 @@ public static class UiStyle
     {
         var b = new Button { Text = text, CustomMinimumSize = new Vector2(minWidth, 0), FocusMode = Control.FocusModeEnum.All };
         b.Pressed += onPressed;
+        Audio.Sfx.Hook(b);
         return b;
     }
 

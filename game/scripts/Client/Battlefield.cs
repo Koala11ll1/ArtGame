@@ -256,6 +256,8 @@ public partial class Battlefield : Node3D
                 BackfillTrail(view, s, own);
             }
             view.UpdateFrom(s.Sim.Position, s.Sim.Velocity);
+            var sp = s.Sim.Position;
+            view.UpdateSound((float)(sp.Y - _match.Map.Terrain.HeightAt(sp.X, sp.Z)), (float)s.Sim.Velocity.Y, s.Sim.Time);
         }
         foreach (var k in _shells.Keys.Where(k => !alive.Contains(k)).ToList())
         {
