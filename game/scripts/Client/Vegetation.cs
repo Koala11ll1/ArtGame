@@ -6,7 +6,10 @@ using NightArtillery.Client.Models;
 
 namespace NightArtillery.Client;
 
-/// <summary>Forests and rocks scattered with MultiMesh, one batch per terrain chunk for culling.</summary>
+/// <summary>
+/// Forests and rocks scattered with MultiMesh, one batch per terrain chunk for culling. The desert gets cacti, dry
+/// bushes and red boulders instead; the mountains keep their trees below the tree line and have more scree.
+/// </summary>
 public partial class Vegetation : Node3D
 {
     public static Vegetation Create(GameMap map, TerrainRenderer terrain, float density = 1f)
@@ -19,8 +22,15 @@ public partial class Vegetation : Node3D
     private void Build(GameMap map, TerrainRenderer terrain, float density)
     {
         if (density <= 0.01f) return;
-        var meshes = new[] { PineMesh(0), PineMesh(1), FirMesh(), DeadTreeMesh() };
+        var biome = map.Style.Biome;
+        bool desert = biome == Biome.Desert;
+        var meshes = desert
+            ? new[] { CactusMesh(0), CactusMesh(1), BushMesh(), DeadTreeMesh() }
+            : new[] { PineMesh(0), PineMesh(1), FirMesh(), DeadTreeMesh() };
         var rock = RockMesh();
+        float treeLine = biome == Biome.Mountains ? TerrainRenderer.TreeLine : 215f;
+        // Chance of a rock on flat ground and on steep slopes
+        var (rockFlat, rockSteep) = biome switch { Biome.Desert => (0.012, 0.09), Biome.Mountains => (0.014, 0.11), _ => (0.006, 0.05) };
         var rng = new Rng(Rng.Hash(map.Seed, 0x7EE5));
         float cell = 11f / Mathf.Sqrt(density);
         float extent = (float)Balance.MapHalf + 450;
@@ -45,12 +55,14 @@ public partial class Vegetation : Node3D
                         var n = map.Terrain.NormalAt(px, pz, 2);
                         double roll = rng.NextDouble();
 
-                        // Sparse lone trees in fields too
-                        float p = f * 0.95f + 0.025f * (1 - terrain.ClearingAt(px, pz));
-                        if (h > 215 || n.Y < 0.8) p *= 0.15f;
+                        // Sparse lone trees in fields too; in the desert only scattered cacti and bushes.
+                        float p = desert ? 0.03f * (1 - terrain.ClearingAt(px, pz)) : f * 0.95f + 0.025f * (1 - terrain.ClearingAt(px, pz));
+                        if (h > treeLine || n.Y < 0.8) p *= desert ? 0.3f : 0.15f;
                         if (roll < p && terrain.ClearingAt(px, pz) < 0.05f)
                         {
-                            int kind = rng.NextDouble() < 0.06 ? 3 : (rng.NextDouble() < 0.35 ? 2 : rng.NextInt(2));
+                            int kind = desert
+                                ? (rng.NextDouble() < 0.5 ? 2 : rng.NextDouble() < 0.1 ? 3 : rng.NextInt(2))
+                                : rng.NextDouble() < 0.06 ? 3 : (rng.NextDouble() < 0.35 ? 2 : rng.NextInt(2));
                             float s = (float)rng.Range(0.75, 1.35);
                             var basis = new Basis(Vector3.Up, (float)rng.Range(0, Math.Tau))
                                 .Scaled(new Vector3(s, s * (float)rng.Range(0.9, 1.15), s));
@@ -58,14 +70,14 @@ public partial class Vegetation : Node3D
                             float tint = (float)rng.Range(0.75, 1.15);
                             colors[kind].Add(new Color(tint, tint * (float)rng.Range(0.92, 1.08), tint, 1));
                         }
-                        else if (rng.NextDouble() < (n.Y < 0.85 ? 0.05 : 0.006))
+                        else if (rng.NextDouble() < (n.Y < 0.85 ? rockSteep : rockFlat))
                         {
                             float s = (float)rng.Range(0.6, 3.2);
                             var basis = new Basis(new Vector3((float)rng.Range(-1, 1), 1, (float)rng.Range(-1, 1)).Normalized(), (float)rng.Range(0, Math.Tau))
                                 .Scaled(new Vector3(s, s * (float)rng.Range(0.5, 0.9), s * (float)rng.Range(0.8, 1.3)));
                             rocks.Add(new Transform3D(basis, new Vector3((float)px, (float)h - s * 0.25f, (float)pz)));
                             float g = (float)rng.Range(0.8, 1.1);
-                            rockColors.Add(new Color(g, g, g * 0.97f));
+                            rockColors.Add(desert ? new Color(g * 1.35f, g * 0.95f, g * 0.7f) : new Color(g, g, g * 0.97f));
                         }
                     }
 
@@ -126,6 +138,40 @@ public partial class Vegetation : Node3D
         b.Disk("foliage", new Vector3(0, 1.4f, 0), 3.4f, 10, false);
         b.VertexColor = new Color(0.06f, 0.11f, 0.07f);
         b.Cylinder("foliage", new Vector3(0, 4.5f, 0), 2.6f, 0f, 7.5f, 10, capTop: false, smooth: false, angleOffset: 0.3f);
+        return b.Build(Materials.All);
+    }
+
+    /// <summary>Saguaro-like column with one or two arms.</summary>
+    private static ArrayMesh CactusMesh(int variant)
+    {
+        var b = new MeshBuilder();
+        float h = variant == 0 ? 5.5f : 3.8f;
+        b.VertexColor = new Color(0.12f, 0.17f, 0.08f);
+        b.Cylinder("foliage", Vector3.Zero, 0.32f, 0.3f, h, 10, capTop: false);
+        b.Sphere("foliage", new Vector3(0, h, 0), new Vector3(0.3f, 0.3f, 0.3f), 4, 10);
+        foreach (var (side, y, len) in variant == 0 ? new[] { (1, 2.0f, 1.8f), (-1, 2.8f, 1.4f) } : new[] { (1, 1.5f, 1.3f) })
+        {
+            b.VertexColor = new Color(0.11f, 0.16f, 0.075f);
+            b.Tube("foliage", new Vector3(0, y, 0), new Vector3(side * 0.85f, y + 0.15f, 0), 0.2f, 0.2f, 8);
+            b.Cylinder("foliage", new Vector3(side * 0.85f, y, 0), 0.21f, 0.19f, len, 8, capTop: false);
+            b.Sphere("foliage", new Vector3(side * 0.85f, y + len, 0), new Vector3(0.19f, 0.19f, 0.19f), 4, 8);
+        }
+        return b.Build(Materials.All);
+    }
+
+    /// <summary>Low dry bush: a few squashed blobs in dusty olive and straw colours.</summary>
+    private static ArrayMesh BushMesh()
+    {
+        var b = new MeshBuilder();
+        var rng = new Random(5);
+        for (int i = 0; i < 6; i++)
+        {
+            float g = 0.8f + 0.4f * (float)rng.NextDouble();
+            b.VertexColor = i % 2 == 0 ? new Color(0.17f * g, 0.16f * g, 0.08f * g) : new Color(0.24f * g, 0.2f * g, 0.11f * g);
+            var c = new Vector3((float)rng.NextDouble() * 1.4f - 0.7f, 0.35f, (float)rng.NextDouble() * 1.4f - 0.7f);
+            float r = 0.5f + 0.4f * (float)rng.NextDouble();
+            b.Sphere("foliage", c, new Vector3(r, r * 0.6f, r), 4, 7);
+        }
         return b.Build(Materials.All);
     }
 

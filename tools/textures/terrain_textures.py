@@ -225,6 +225,32 @@ def forest(out):
     save(out, "forest", albedo, blur(height, 0.6), 7.0)
 
 
+# ─────────────── sand: 4 m tile, wind ripples, grains and a few pebbles ───────────────
+
+def sand(out):
+    yy, xx = np.mgrid[0:N, 0:N] / N
+    warp = spectral(1.8) * 1.6 + spectral(1.4, lo=3) * 0.4
+    # Ripples: 23 crests across the tile, bent by the warp field; asymmetric profile (gentle windward, steep lee).
+    phase = (yy * 23 + xx * 4 + warp * 3.0) % 1.0
+    ripple = np.where(phase < 0.75, phase / 0.75, (1 - phase) / 0.25)
+    ripple = blur(ripple, 0.8)
+    big = spectral(1.7)
+    grains = spectral(0.3, lo=60)
+    albedo = mix(col([0.62, 0.5, 0.33]), col([0.74, 0.62, 0.43]), big)
+    albedo *= (0.9 + 0.12 * ripple + 0.08 * grains)[..., None]
+    dark = np.clip((spectral(1.5) - 0.6) * 3, 0, 1)
+    albedo = mix(albedo, albedo * col([0.8, 0.72, 0.62]), dark * 0.6)
+    pebbles = []
+    for _ in range(60):
+        x, y = rng.uniform(0, N, 2)
+        r = rng.uniform(1.2, 3.5)
+        pebbles.append(("ellipse", [(x - r, y - r * 0.8), (x + r, y + r * 0.8)], int(rng.uniform(140, 255)), 0))
+    p = layer(pebbles)
+    albedo = mix(albedo, col([0.4, 0.33, 0.25]) * (0.8 + 0.4 * p)[..., None], (p > 0).astype(np.float32))
+    height = ripple * 0.8 + big * 0.5 + grains * 0.1 + blur(p, 1.0) * 0.8
+    save(out, "sand", albedo, height, 6.0)
+
+
 if __name__ == "__main__":
     out = sys.argv[1] if len(sys.argv) > 1 else "game/assets/textures/terrain"
     os.makedirs(out, exist_ok=True)
@@ -232,3 +258,4 @@ if __name__ == "__main__":
     dirt(out)
     rock(out)
     forest(out)
+    sand(out)

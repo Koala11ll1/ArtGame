@@ -14,9 +14,9 @@ public sealed record Rejected(RejectReason Reason) : NetMessage;
 
 public sealed record LobbyPlayer(string Name, bool Ready, bool IsHost);
 /// <param name="FillTo">The match is filled with bots up to this many players.</param>
-public sealed record LobbyInfo(string ServerName, int FillTo, LobbyPlayer[] Players, int You) : NetMessage;
+public sealed record LobbyInfo(string ServerName, int FillTo, LobbyPlayer[] Players, int You, MapStyle Style = default) : NetMessage;
 
 /// <summary>Starts (or, after a reconnect, resumes) a match on the client.</summary>
-public sealed record MatchStart(ulong Seed, PlayerSlot[] Slots, int YourId, MatchSnapshot State, BaseRevealed[] Revealed) : NetMessage;
+public sealed record MatchStart(ulong Seed, PlayerSlot[] Slots, int YourId, MatchSnapshot State, BaseRevealed[] Revealed, MapStyle Style = default) : NetMessage;
 public sealed record EventMsg(GameEvent Event) : NetMessage;
 public sealed record SnapshotMsg(MatchSnapshot State) : NetMessage;

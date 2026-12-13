@@ -58,7 +58,7 @@ public sealed class ClientSession
                 LobbyChanged?.Invoke();
                 break;
             case MatchStart s:
-                var match = MatchState.Replica(s.Seed, s.Slots);
+                var match = MatchState.Replica(s.Seed, s.Slots, s.Style);
                 match.ApplySnapshot(s.State);
                 foreach (var r in s.Revealed) match.Apply(r);
                 match.ClearEvents();

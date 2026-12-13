@@ -14,7 +14,7 @@ public partial class LobbyScreen : Node
 {
     private App _app = null!;
     private string? _connectingTo;
-    private Label _title = null!, _status = null!, _count = null!, _fill = null!;
+    private Label _title = null!, _status = null!, _count = null!, _fill = null!, _map = null!;
     private VBoxContainer _players = null!;
     private VBoxContainer? _howTo;
     private Button? _ready, _start;
@@ -56,6 +56,25 @@ public partial class LobbyScreen : Node
         col.AddChild(_players);
         _fill = UiStyle.Label("", 16, UiStyle.Dim);
         col.AddChild(_fill);
+        _map = UiStyle.Label("", 20, UiStyle.Text);
+        col.AddChild(_map);
+        if (Net.IsHost && Net.Server is { } server)
+        {
+            // The host can still change the map here; everyone in the lobby sees it at once.
+            var picker = new MapPicker(server.Style);
+            picker.Changed += style =>
+            {
+                Net.Server?.SetStyle(style);
+                _app.Settings.Style = style;
+                _app.Settings.Save();
+            };
+            var grid = new GridContainer { Columns = 2 };
+            grid.AddThemeConstantOverride("h_separation", 24);
+            grid.AddThemeConstantOverride("v_separation", 8);
+            SettingsPanel.AddRow(grid, "menu.landscape", picker.BiomeRow);
+            SettingsPanel.AddRow(grid, "menu.daytime", picker.TimeRow);
+            col.AddChild(grid);
+        }
 
         if (Net.IsHost)
         {
@@ -110,6 +129,7 @@ public partial class LobbyScreen : Node
         _status.Text = Net.IsHost ? "" : T("lobby.waiting");
         _count.Text = T("lobby.players", lobby.Players.Length, Balance.SpotCount);
         _fill.Text = T("lobby.fill", lobby.FillTo);
+        _map.Text = T("lobby.map", MapPicker.Describe(lobby.Style));
 
         string key = string.Join("|", lobby.Players.Select(p => $"{p.Name}{p.Ready}{p.IsHost}")) + lobby.You;
         if (key != _shownPlayers)

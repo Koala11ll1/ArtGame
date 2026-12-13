@@ -41,6 +41,10 @@ public static class Balance
     // Terrain flattening around spots
     public const double SpotFlatRadius = 55;
     public const double SpotBlendRadius = 140;
+    /// <summary>Mountain map: summit under each base (height range and radius of its slope).</summary>
+    public const double PeakMinHeight = 140;
+    public const double PeakMaxHeight = 220;
+    public const double PeakRadius = 230;
 
     // Economy
     public const double PassiveIncomePerSec = 2;

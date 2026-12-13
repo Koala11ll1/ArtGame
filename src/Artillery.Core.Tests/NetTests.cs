@@ -30,6 +30,11 @@ public class NetTests
         RoundTrip(new Rejected(RejectReason.Full));
         RoundTrip(new LobbyInfo("srv", 6, new[] { new LobbyPlayer("A", true, true), new LobbyPlayer("Б", false, false) }, 1));
         RoundTrip(new MatchStart(77, new[] { new PlayerSlot("A", false) }, 0, m.TakeSnapshot(), new[] { new BaseRevealed(0, 1, 2, new Vec3(4, 5, 6)) }));
+        var lobby = (LobbyInfo)NetCodec.Decode(RoundTrip(new LobbyInfo("srv", 4, new[] { new LobbyPlayer("A", true, true) }, 0, new MapStyle(Biome.Desert, DayTime.Day))));
+        Assert.Equal(new MapStyle(Biome.Desert, DayTime.Day), lobby.Style);
+        var start = (MatchStart)NetCodec.Decode(RoundTrip(new MatchStart(7, new[] { new PlayerSlot("A", false) }, 0, m.TakeSnapshot(),
+            Array.Empty<BaseRevealed>(), new MapStyle(Biome.Mountains, DayTime.Day))));
+        Assert.Equal(new MapStyle(Biome.Mountains, DayTime.Day), start.Style);
         foreach (var i in new Intent[]
                  {
                      new FireIntent(1.5, 800), new BuyWeaponIntent(WeaponId.Howitzer152), new EquipWeaponIntent(WeaponId.Mortar82),
@@ -109,6 +114,33 @@ public class NetTests
             foreach (var c in Clients.Values) c.Match?.Tick();
             Pump();
         }
+    }
+
+    [Fact]
+    public void HostPicksTheMapAndClientsBuildTheSameTerrain()
+    {
+        var net = new Net();
+        var host = net.Join(ServerSession.HostPeer, "Vlad");
+        var a = net.Join(20, "Petro");
+        var style = new MapStyle(Biome.Mountains, DayTime.Day);
+        net.Server.SetStyle(style);
+        net.Pump();
+        Assert.Equal(style, a.Lobby!.Style);
+        Assert.True(net.Server.StartMatch());
+        net.Pump();
+        Assert.Equal(style, a.Match!.Map.Style);
+        var server = net.Server.Match!.Map;
+        for (double x = -1200; x <= 1200; x += 300)
+            for (double z = -1200; z <= 1200; z += 300)
+                Assert.Equal(server.Terrain.HeightAt(x, z), a.Match.Map.Terrain.HeightAt(x, z));
+    }
+
+    [Fact]
+    public void BadMapStyleIsRejected()
+    {
+        var bytes = NetCodec.Encode(new LobbyInfo("s", 4, Array.Empty<LobbyPlayer>(), 0));
+        bytes[^2] = 9;
+        Assert.Throws<InvalidDataException>(() => NetCodec.Decode(bytes));
     }
 
     [Fact]

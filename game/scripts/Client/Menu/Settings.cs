@@ -26,6 +26,8 @@ public sealed class Settings
     public int Bots = 5;
     public bool RandomSeed = true;
     public ulong Seed = 2024;
+    /// <summary>Map type and day or night, for offline matches and hosted ones.</summary>
+    public Artillery.Core.MapStyle Style;
     // Multiplayer
     public int Port = Artillery.Core.LanDiscovery.DefaultGamePort;
     /// <summary>Bots fill a hosted match up to this many players.</summary>
@@ -52,6 +54,9 @@ public sealed class Settings
         s.Bots = Math.Clamp((int)cfg.GetValue("game", "bots", s.Bots), 1, 9);
         s.RandomSeed = (bool)cfg.GetValue("game", "random_seed", s.RandomSeed);
         s.Seed = (ulong)(long)cfg.GetValue("game", "seed", (long)s.Seed);
+        Artillery.Core.MapStyle.TryParseBiome((string)cfg.GetValue("game", "map", s.Style.Biome.ToString()), out var biome);
+        Artillery.Core.MapStyle.TryParseTime((string)cfg.GetValue("game", "time", s.Style.Time.ToString()), out var time);
+        s.Style = new Artillery.Core.MapStyle(biome, time);
         s.Port = Math.Clamp((int)cfg.GetValue("net", "port", s.Port), 1024, 65535);
         s.FillTo = Math.Clamp((int)cfg.GetValue("net", "fill_to", s.FillTo), 2, 10);
         s.LastAddress = (string)cfg.GetValue("net", "last_address", s.LastAddress);
@@ -76,6 +81,8 @@ public sealed class Settings
         cfg.SetValue("game", "bots", Bots);
         cfg.SetValue("game", "random_seed", RandomSeed);
         cfg.SetValue("game", "seed", (long)Seed);
+        cfg.SetValue("game", "map", Style.Biome.ToString());
+        cfg.SetValue("game", "time", Style.Time.ToString());
         cfg.SetValue("net", "port", Port);
         cfg.SetValue("net", "fill_to", FillTo);
         cfg.SetValue("net", "last_address", LastAddress);

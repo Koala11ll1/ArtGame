@@ -37,7 +37,7 @@ public static class UiShots
             Shot("menu_multiplayer");
 
             // Host a server and wait for UPnP to give up or succeed
-            app.HostGame("Vlad", 7795, 6);
+            app.HostGame("Vlad", 7795, 6, new MapStyle(Biome.Desert, DayTime.Day));
             for (int i = 0; i < 60 && app.Net.Upnp.State == Net.PortMapper.Status.Working; i++) await Frames(10);
             await Frames(20);
             Shot("lobby_host");

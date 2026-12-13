@@ -9,7 +9,7 @@ namespace Artillery.Core;
 public static class NetCodec
 {
     /// <summary>Bump on any change to the messages or the rules, so old builds can't join.</summary>
-    public const int Protocol = 1;
+    public const int Protocol = 2;
 
     public const int MaxNameLength = 16;
 
@@ -31,6 +31,7 @@ public static class NetCodec
                 w.Write((byte)M.Lobby); w.Write(l.ServerName); w.Write(l.FillTo); w.Write(l.You);
                 w.Write(l.Players.Length);
                 foreach (var p in l.Players) { w.Write(p.Name); w.Write(p.Ready); w.Write(p.IsHost); }
+                Write(w, l.Style);
                 break;
             case MatchStart s:
                 w.Write((byte)M.Start); w.Write(s.Seed); w.Write(s.YourId);
@@ -39,6 +40,7 @@ public static class NetCodec
                 Write(w, s.State);
                 w.Write(s.Revealed.Length);
                 foreach (var r in s.Revealed) Write(w, r);
+                Write(w, s.Style);
                 break;
             case EventMsg e: w.Write((byte)M.Event); Write(w, e.Event); break;
             case SnapshotMsg s: w.Write((byte)M.Snapshot); Write(w, s.State); break;
@@ -94,7 +96,21 @@ public static class NetCodec
         int fill = r.ReadInt32(), you = r.ReadInt32();
         var players = new LobbyPlayer[Count(r, 64)];
         for (int i = 0; i < players.Length; i++) players[i] = new LobbyPlayer(r.ReadString(), r.ReadBoolean(), r.ReadBoolean());
-        return new LobbyInfo(name, fill, players, you);
+        return new LobbyInfo(name, fill, players, you, ReadStyle(r));
+    }
+
+    private static void Write(BinaryWriter w, MapStyle s)
+    {
+        w.Write((byte)s.Biome);
+        w.Write((byte)s.Time);
+    }
+
+    private static MapStyle ReadStyle(BinaryReader r)
+    {
+        var biome = (Biome)r.ReadByte();
+        var time = (DayTime)r.ReadByte();
+        if (!Enum.IsDefined(biome) || !Enum.IsDefined(time)) throw new InvalidDataException("Bad map style");
+        return new MapStyle(biome, time);
     }
 
     private static MatchStart ReadStart(BinaryReader r)
@@ -106,7 +122,7 @@ public static class NetCodec
         var state = ReadSnapshot(r);
         var rev = new BaseRevealed[Count(r, 64)];
         for (int i = 0; i < rev.Length; i++) rev[i] = (BaseRevealed)ReadEvent(r);
-        return new MatchStart(seed, slots, you, state, rev);
+        return new MatchStart(seed, slots, you, state, rev, ReadStyle(r));
     }
 
     // ── Intents ──

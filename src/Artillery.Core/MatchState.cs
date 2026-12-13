@@ -50,8 +50,8 @@ public sealed class MatchState
     public IReadOnlyList<Intent> Outbox => _outbox;
     public Vec2 CurrentWind => Wind.At(Seed, Time);
 
-    public MatchState(ulong seed, IReadOnlyList<PlayerSlot> slots)
-        : this(GameMap.Generate(seed), slots) { }
+    public MatchState(ulong seed, IReadOnlyList<PlayerSlot> slots, MapStyle style = default)
+        : this(GameMap.Generate(seed, style), slots) { }
 
     public MatchState(GameMap map, IReadOnlyList<PlayerSlot> slots)
     {
@@ -73,8 +73,8 @@ public sealed class MatchState
     }
 
     /// <summary>Client copy of a networked match, see <see cref="IsReplica"/>.</summary>
-    public static MatchState Replica(ulong seed, IReadOnlyList<PlayerSlot> slots) =>
-        new(GameMap.Generate(seed), slots, replica: true);
+    public static MatchState Replica(ulong seed, IReadOnlyList<PlayerSlot> slots, MapStyle style = default) =>
+        new(GameMap.Generate(seed, style), slots, replica: true);
 
     private MatchState(GameMap map, IReadOnlyList<PlayerSlot> slots, bool replica) : this(map, slots)
     {

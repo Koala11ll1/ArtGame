@@ -17,10 +17,10 @@ public partial class MatchHost : Node
     /// <summary>Raised for every event produced by the match, in order.</summary>
     public event Action<GameEvent>? EventRaised;
 
-    public static MatchHost Create(ulong seed, IReadOnlyList<PlayerSlot> slots)
+    public static MatchHost Create(ulong seed, IReadOnlyList<PlayerSlot> slots, MapStyle style = default)
     {
         var host = new MatchHost { Name = "MatchHost" };
-        host.Match = new MatchState(seed, slots);
+        host.Match = new MatchState(seed, slots, style);
         return host;
     }
 

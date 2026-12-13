@@ -167,6 +167,9 @@ public partial class MainMenu : Node
         mapRow.AddChild(random);
         mapRow.AddChild(seed);
         Row(grid, "menu.map", mapRow);
+        var picker = new MapPicker(s.Style);
+        Row(grid, "menu.landscape", picker.BiomeRow);
+        Row(grid, "menu.daytime", picker.TimeRow);
 
         col.AddChild(UiStyle.Label(T("menu.rules", Balance.KillsToWin, Balance.MatchDuration / 60), 15, UiStyle.Dim));
 
@@ -175,6 +178,7 @@ public partial class MainMenu : Node
             s.Name = string.IsNullOrWhiteSpace(name.Text) ? "Vlad" : name.Text.Trim();
             s.Bots = (int)botSlider.Value;
             s.RandomSeed = random.ButtonPressed;
+            s.Style = picker.Style;
             if (!s.RandomSeed)
                 s.Seed = ulong.TryParse(seed.Text.Trim(), out var v) ? v : StableHash(seed.Text.Trim());
             s.Save();
@@ -240,13 +244,17 @@ public partial class MainMenu : Node
         fill.AddChild(fillSlider);
         fill.AddChild(fillLabel);
         Row(hostGrid, "mp.fill", fill);
+        var hostPicker = new MapPicker(s.Style);
+        Row(hostGrid, "menu.landscape", hostPicker.BiomeRow);
+        Row(hostGrid, "menu.daytime", hostPicker.TimeRow);
         var create = UiStyle.Button(T("mp.create"), () =>
         {
             s.Port = (int)port.Value;
             s.FillTo = (int)fillSlider.Value;
+            s.Style = hostPicker.Style;
             string n = Name();
             s.Save();
-            if (_app.HostGame(n, s.Port, s.FillTo) != Godot.Error.Ok) Error(T("mp.port_busy", s.Port));
+            if (_app.HostGame(n, s.Port, s.FillTo, s.Style) != Godot.Error.Ok) Error(T("mp.port_busy", s.Port));
         }, 240);
         create.SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd;
         col.AddChild(create);

@@ -36,6 +36,8 @@ public sealed class ServerSession
     private double _readyFor;
 
     public string ServerName { get; set; }
+    /// <summary>Map type and lighting for the next match; the host can change it in the lobby.</summary>
+    public MapStyle Style { get; private set; }
     /// <summary>Bots fill the match up to this many players.</summary>
     public int FillTo { get; set; }
     /// <summary>Dedicated server: starts by itself once every connected player is ready.</summary>
@@ -147,6 +149,14 @@ public sealed class ServerSession
     }
 
     /// <summary>Starts the match with everyone in the lobby plus bots. Returns false if nobody is there.</summary>
+    /// <summary>Changes the map for the next match (lobby only) and tells everyone.</summary>
+    public void SetStyle(MapStyle style)
+    {
+        if (Style == style) return;
+        Style = style;
+        if (Current == Phase.Lobby) BroadcastLobby();
+    }
+
     public bool StartMatch()
     {
         if (Current != Phase.Lobby) return false;
@@ -160,7 +170,7 @@ public sealed class ServerSession
             if (slots.Count >= total) break;
             if (!taken.Contains(bot)) slots.Add(new PlayerSlot(bot, true));
         }
-        Match = new MatchState(_newSeed(), slots);
+        Match = new MatchState(_newSeed(), slots, Style);
         Current = Phase.Match;
         _tick = 0;
         _overFor = 0;
@@ -178,7 +188,7 @@ public sealed class ServerSession
     {
         var m = Match!;
         return new MatchStart(m.Seed, m.Players.Select(x => new PlayerSlot(x.Name, x.IsBot)).ToArray(), playerId,
-            m.TakeSnapshot(), m.RevealedFor(playerId).ToArray());
+            m.TakeSnapshot(), m.RevealedFor(playerId).ToArray(), m.Map.Style);
     }
 
     /// <summary>One fixed step (<see cref="Balance.Dt"/>).</summary>
@@ -231,7 +241,7 @@ public sealed class ServerSession
         if (Current != Phase.Lobby) return;
         var players = _peers.Where(x => x.Name != null).Select(x => new LobbyPlayer(x.Name!, x.Ready, x.Id == HostPeer)).ToArray();
         foreach (var p in _peers.Where(x => x.Name != null))
-            Send(p, new LobbyInfo(ServerName, FillTo, players, Array.FindIndex(players, l => l.Name == p.Name)));
+            Send(p, new LobbyInfo(ServerName, FillTo, players, Array.FindIndex(players, l => l.Name == p.Name), Style));
     }
 
     /// <summary>Re-sends the lobby (after a host setting changed).</summary>

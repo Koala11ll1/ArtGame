@@ -9,7 +9,8 @@ namespace NightArtillery.Client;
 
 /// <summary>
 /// Match setup. Defaults come from the saved <see cref="Settings"/>; the command line overrides them:
-/// -- --seed 42 --bots 5 --name Vlad --lang en --no-volumetric --trees 0.5 --play --screenshots DIR --preview DIR.
+/// -- --seed 42 --bots 5 --name Vlad --map desert|forest|mountains --time day|night --lang en --no-volumetric --trees 0.5
+/// --play --screenshots DIR --preview DIR.
 /// Any of --seed, --bots, --name, --play, --screenshots, --preview skips the main menu and starts the match at once.
 /// </summary>
 public sealed class GameArgs
@@ -18,6 +19,8 @@ public sealed class GameArgs
     /// <summary>Pick a new seed for every match ("play again" included).</summary>
     public bool RandomSeed;
     public int Bots = 5;
+    /// <summary>Map type and day or night (offline match, or the match a host starts).</summary>
+    public MapStyle Style;
     public string Name = "Vlad";
     public string Locale = "uk";
     public bool VolumetricFog = true;
@@ -44,7 +47,7 @@ public sealed class GameArgs
     public static GameArgs FromSettings(Settings s) => new()
     {
         Name = s.Name, Bots = s.Bots, Locale = s.Locale, VolumetricFog = s.VolumetricFog, TreeDensity = s.TreeDensity,
-        RandomSeed = s.RandomSeed, Seed = s.RandomSeed ? NewSeed() : s.Seed,
+        RandomSeed = s.RandomSeed, Seed = s.RandomSeed ? NewSeed() : s.Seed, Style = s.Style,
     };
 
     public static ulong NewSeed() => (ulong)Random.Shared.Next(1, 1_000_000);
@@ -65,6 +68,8 @@ public sealed class GameArgs
                 case "--bots": g.Bots = Math.Clamp(int.Parse(Next()), 1, 9); g.StartsMatch = true; break;
                 case "--name": g.Name = Next(); g.StartsMatch = true; break;
                 case "--play": g.StartsMatch = true; break;
+                case "--map": if (MapStyle.TryParseBiome(Next(), out var biome)) g.Style = g.Style with { Biome = biome }; break;
+                case "--time": if (MapStyle.TryParseTime(Next(), out var time)) g.Style = g.Style with { Time = time }; break;
                 case "--lang": g.Locale = Next(); break;
                 case "--no-volumetric": g.VolumetricFog = false; break;
                 case "--trees": g.TreeDensity = Math.Clamp(float.Parse(Next(), System.Globalization.CultureInfo.InvariantCulture), 0f, 4f); break;
@@ -127,12 +132,12 @@ public partial class Main : Node3D
             var slots = new List<PlayerSlot> { new(Args.Name, false) };
             string[] botNames = { "Ворон", "Сокіл", "Беркут", "Яструб", "Пугач", "Шуліка", "Лунь", "Кречет", "Орлан" };
             for (int i = 0; i < Args.Bots; i++) slots.Add(new PlayerSlot(botNames[i], true));
-            Host = MatchHost.Create(Args.Seed, slots);
+            Host = MatchHost.Create(Args.Seed, slots, Args.Style);
         }
         AddChild(Host);
         var match = Host.Match;
 
-        Night = NightEnvironment.Create(Args.VolumetricFog);
+        Night = NightEnvironment.Create(Args.VolumetricFog, match.Map.Style);
         AddChild(Night);
         var t0 = Time.GetTicksMsec();
         Terrain = TerrainRenderer.Create(match.Map);

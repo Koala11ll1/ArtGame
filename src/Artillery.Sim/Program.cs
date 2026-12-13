@@ -1,13 +1,14 @@
 using Artillery.Core;
 
 // Console match: N bots play until someone reaches the kill limit or time runs out.
-// Usage: dotnet run --project src/Artillery.Sim -- [seed] [bots]
+// Usage: dotnet run --project src/Artillery.Sim -- [seed] [bots] [forest|desert|mountains]
 ulong seed = args.Length > 0 ? ulong.Parse(args[0]) : 2024;
 int bots = args.Length > 1 ? int.Parse(args[1]) : 6;
+var biome = args.Length > 2 && MapStyle.TryParseBiome(args[2], out var b) ? b : Biome.ForestHills;
 
 var slots = Enumerable.Range(0, bots).Select(i => new PlayerSlot($"Bot{i + 1}", true)).ToList();
-var m = new MatchState(seed, slots);
-Console.WriteLine($"Seed {seed}, {bots} bots");
+var m = new MatchState(seed, slots, new MapStyle(biome, DayTime.Night));
+Console.WriteLine($"Seed {seed}, {bots} bots, {biome}");
 foreach (var p in m.Players)
     Console.WriteLine($"  {p.Name,-6} spot {p.SpotIndex} at {m.SpotOf(p).Position}");
 

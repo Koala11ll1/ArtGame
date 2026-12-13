@@ -36,7 +36,8 @@ Settings (language, window, forest density, volumetric fog, mouse sensitivity, v
 are saved to `user://settings.cfg`. Any of `--seed`, `--bots`, `--name`, `--play`, `--screenshots`, `--preview`
 skips the menu and starts a match; Esc in a match opens the pause menu.
 
-Client options (after `--`): `--seed N`, `--bots N` (1–9), `--name X`, `--play`, `--lang uk|en`,
+Client options (after `--`): `--seed N`, `--bots N` (1–9), `--name X`, `--play`,
+`--map forest|desert|mountains`, `--time night|day` (also for `--host` and `--server`), `--lang uk|en`,
 `--no-volumetric` (turn off volumetric fog on weak GPUs), `--trees 0.5` (tree density),
 `--screenshots DIR` (scripted camera tour that saves PNGs and quits, use with `--fixed-fps 30`),
 `--preview DIR` (dev: renders figures, gun crews, builders at work and fortification levels to PNGs and quits; use with `--fixed-fps 10`),
@@ -44,6 +45,11 @@ Client options (after `--`): `--seed N`, `--bots N` (1–9), `--name X`, `--play
 `--export-sounds DIR` (dev: writes every synthesized sound to a WAV file and quits),
 `--server`, `--host`, `--connect ip:port`, `--port N`, `--fill N` (multiplayer, see above),
 `--ready` (dev: mark ready in the lobby by itself; a `--host` then starts once a second player is ready).
+
+Maps: the landscape type changes the relief itself (`Terrain` in Core, so server and clients agree): forest hills
+(the original), desert (dunes and two-step mesas, cacti, red rock) and mountains (every base on its own summit,
+snow above 245 m, trees below 190 m). Day or night only changes the sky and light. The host picks both in the menu
+or in the lobby; clients get them in `LobbyInfo` and `MatchStart` (protocol 2).
 
 All sounds are synthesized at startup (`game/scripts/Client/Audio`), there are no audio files.
 Far guns and explosions are heard late (speed of sound, 343 m/s); unrevealed enemy guns are heard from the centre of their map circle.

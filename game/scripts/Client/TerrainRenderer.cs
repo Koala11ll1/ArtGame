@@ -29,11 +29,18 @@ public partial class TerrainRenderer : Node3D
         return r;
     }
 
+    /// <summary>Mountain map: snow above this height, no trees above <see cref="TreeLine"/>.</summary>
+    public const float SnowLine = 245f;
+    public const float TreeLine = 190f;
+
     /// <summary>0..1 forest density used by both the ground tint and tree placement.</summary>
     public float ForestDensity(double x, double z)
     {
+        if (_map.Style.Biome == Biome.Desert) return 0;
         double n = _forest.Fbm(x / 420.0, z / 420.0, 4) * 0.5 + 0.5;
         double d = Mathf.SmoothStep(0.47f, 0.62f, (float)n);
+        if (_map.Style.Biome == Biome.Mountains)
+            d *= 1 - Mathf.SmoothStep(TreeLine - 40, TreeLine, (float)_map.Terrain.HeightAt(x, z));
         // No forest right next to bases
         foreach (var s in _map.Spots)
         {
@@ -58,12 +65,18 @@ public partial class TerrainRenderer : Node3D
     {
         var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shaders/terrain.gdshader") };
         // Ground textures made by tools/textures/terrain_textures.py; without them the shader keeps its procedural look.
-        foreach (var layer in new[] { "grass", "dirt", "rock", "forest" })
+        foreach (var layer in new[] { "grass", "dirt", "rock", "forest", "sand" })
             foreach (var kind in new[] { "albedo", "normal" })
             {
                 string path = $"res://assets/textures/terrain/{layer}_{kind}.png";
                 if (ResourceLoader.Exists(path)) material.SetShaderParameter($"{layer}_{kind}", GD.Load<Texture2D>(path));
             }
+        var biome = _map.Style.Biome;
+        material.SetShaderParameter("biome", (int)biome);
+        material.SetShaderParameter("snow_line", biome switch { Biome.Desert => 100000f, Biome.Mountains => SnowLine, _ => 200f });
+        material.SetShaderParameter("rock_slope", biome == Biome.Mountains ? 0.16f : 0.22f);
+        if (_map.Style.Time == DayTime.Day) material.SetShaderParameter("snow_color", new Color(0.72f, 0.75f, 0.8f));
+        else if (biome == Biome.Desert) material.SetShaderParameter("ground_tint", new Vector3(0.62f, 0.5f, 0.36f));
         int n = Mathf.CeilToInt(Extent * 2 / ChunkSize);
         var jobs = new List<(int cx, int cz)>();
         for (int cz = 0; cz < n; cz++)

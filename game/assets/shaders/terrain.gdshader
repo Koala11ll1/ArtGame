@@ -5,6 +5,14 @@ render_mode cull_disabled;
 
 // Vertex COLOR: r = trampled ground near bases, g = forest floor, b = crater darkening.
 uniform float snow_line = 200.0;
+// 0 = forest hills, 1 = desert, 2 = mountains (Artillery.Core.Biome).
+uniform int biome = 0;
+// Daylight would blow plain white snow out; the renderer dims it by day.
+uniform vec3 snow_color : source_color = vec3(0.90, 0.92, 0.95);
+// Multiplies the bare ground (not snow): keeps moonlit sand from reading as snow.
+uniform vec3 ground_tint = vec3(1.0);
+// Steepness where bare rock takes over (lower in the mountains).
+uniform float rock_slope = 0.22;
 
 // Tileable ground textures (tools/textures/terrain_textures.py). They only add detail: each one is divided by its own
 // average colour, so the large-scale palette below stays the same at any distance.
@@ -16,6 +24,9 @@ uniform sampler2D rock_albedo : source_color, filter_linear_mipmap_anisotropic, 
 uniform sampler2D rock_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D forest_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D forest_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D sand_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D sand_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float sand_tile = 4.0;
 uniform float grass_tile = 4.0;
 uniform float dirt_tile = 3.0;
 uniform float rock_tile = 7.0;
@@ -68,7 +79,7 @@ void fragment() {
 	vec3 dirt = mix(vec3(0.150, 0.115, 0.080), vec3(0.225, 0.180, 0.130), n_mid) * (0.85 + 0.3 * n_fine);
 	float strata = fbm2(vec2(p.x * 0.02 + wpos.y * 0.25, p.y * 0.02 - wpos.y * 0.2));
 	vec3 rock = mix(vec3(0.200, 0.200, 0.205), vec3(0.330, 0.320, 0.300), strata) * (0.8 + 0.4 * n_fine);
-	vec3 snow = vec3(0.78, 0.82, 0.90);
+	vec3 snow = snow_color * (0.92 + 0.12 * n_fine) * mix(vec3(1.0), vec3(0.93, 0.96, 1.04), n_mid);
 
 	float dist = length(wpos - CAMERA_POSITION_WORLD);
 	float far = smoothstep(40.0, 450.0, dist);
@@ -76,7 +87,19 @@ void fragment() {
 	vec3 an = abs(wnrm);
 	vec2 rock_p = an.x > an.z ? vec2(wpos.z, wpos.y) : vec2(wpos.x, wpos.y);
 	rock_p = mix(p, rock_p, smoothstep(0.3, 0.6, slope));
-	grass *= detail(grass_albedo, p, grass_tile, far);
+	if (biome == 1) {
+		// Desert: sand instead of grass, pale hard-pan instead of mud, red sandstone.
+		grass = mix(vec3(0.30, 0.21, 0.11), vec3(0.42, 0.31, 0.17), n_large) * (0.9 + 0.2 * n_mid);
+		grass *= detail(sand_albedo, p, sand_tile, far);
+		dirt = mix(vec3(0.26, 0.19, 0.12), vec3(0.34, 0.25, 0.16), n_mid) * (0.9 + 0.2 * n_fine);
+		rock *= vec3(1.35, 0.95, 0.72);
+	} else {
+		if (biome == 2) {
+			// Alpine meadow: shorter, yellower grass.
+			grass = mix(grass, vec3(0.13, 0.13, 0.07), 0.45);
+		}
+		grass *= detail(grass_albedo, p, grass_tile, far);
+	}
 	dirt *= detail(dirt_albedo, p, dirt_tile, far);
 	forest *= detail(forest_albedo, p, forest_tile, far);
 	rock *= detail(rock_albedo, rock_p, rock_tile, far);
@@ -85,8 +108,9 @@ void fragment() {
 	float dirt_w = clamp(COLOR.r * (0.7 + 0.6 * n_mid), 0.0, 1.0);
 	vec3 c = mix(grass, forest, forest_w);
 	c = mix(c, dirt, dirt_w);
-	float rock_w = smoothstep(0.22, 0.40, slope + (n_mid - 0.5) * 0.18);
+	float rock_w = smoothstep(rock_slope, rock_slope + 0.18, slope + (n_mid - 0.5) * 0.18);
 	c = mix(c, rock, rock_w);
+	c *= ground_tint;
 	float snow_w = smoothstep(snow_line - 25.0, snow_line + 15.0, wpos.y + (n_large - 0.5) * 70.0);
 	snow_w *= 1.0 - smoothstep(0.50, 0.75, slope);
 	c = mix(c, snow, snow_w);
@@ -98,7 +122,8 @@ void fragment() {
 	float hx = height_detail(p + vec2(e, 0.0));
 	float hz = height_detail(p + vec2(0.0, e));
 	float bump_strength = mix(0.6, 1.6, rock_w) * (1.0 - snow_w * 0.7);
-	vec2 tn = mix(dnormal(grass_normal, p, grass_tile), dnormal(forest_normal, p, forest_tile), forest_w);
+	vec2 ground_n = biome == 1 ? dnormal(sand_normal, p, sand_tile) : dnormal(grass_normal, p, grass_tile);
+	vec2 tn = mix(ground_n, dnormal(forest_normal, p, forest_tile), forest_w);
 	tn = mix(tn, dnormal(dirt_normal, p, dirt_tile), dirt_w);
 	tn = mix(tn, dnormal(rock_normal, rock_p, rock_tile), rock_w);
 	tn *= (1.0 - snow_w) * (1.0 - far * 0.8) * detail_strength;

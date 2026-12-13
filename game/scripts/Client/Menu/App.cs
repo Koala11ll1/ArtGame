@@ -47,7 +47,7 @@ public partial class App : Node
 
         if (_cli.PreviewDir != null) Swap(ModelPreview.Create(_cli.PreviewDir));
         else if (_cli.UiShotsDir != null) _ = UiShots.Run(this, _cli.UiShotsDir);
-        else if (_cli.HostFromCli) HostGame(_cli.Name, _cli.Port, _cli.FillTo);
+        else if (_cli.HostFromCli) HostGame(_cli.Name, _cli.Port, _cli.FillTo, _cli.Style);
         else if (_cli.Connect != null && LanDiscovery.ParseAddress(_cli.Connect) is { } a) JoinGame(a.Host, a.Port, _cli.Name);
         else if (_cli.StartsMatch) StartMatch(_cli);
         else ShowMenu();
@@ -63,10 +63,11 @@ public partial class App : Node
     // ───────────── Network ─────────────
 
     /// <summary>Starts a server in this game and opens the lobby as its host.</summary>
-    public Error HostGame(string name, int port, int fillTo)
+    public Error HostGame(string name, int port, int fillTo, MapStyle style)
     {
         var err = Net.Host(name, port, fillTo);
         if (err != Error.Ok) return err;
+        Net.Server!.SetStyle(style);
         Follow(Net.Client!);
         if (_cli.AutoReady)
         {
@@ -125,7 +126,8 @@ public partial class App : Node
             GetTree().Quit(1);
             return;
         }
-        GD.Print($"Dedicated server \"{name}\" on UDP {_cli.Port}, bots fill up to {_cli.FillTo} players.");
+        Net.Server!.SetStyle(_cli.Style);
+        GD.Print($"Dedicated server \"{name}\" on UDP {_cli.Port}, bots fill up to {_cli.FillTo} players, map {_cli.Style.Biome}, {_cli.Style.Time}.");
         GD.Print($"Same network: {string.Join(", ", NetNode.LocalAddresses())}. The match starts when every player is ready.");
     }
 
