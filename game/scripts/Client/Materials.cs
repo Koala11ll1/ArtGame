@@ -42,7 +42,7 @@ public static class Materials
                 ("stone_color", new Color(0.30f, 0.29f, 0.28f)), ("block_size", new Vector2(0.9f, 0.45f))),
             ["paving"] = Shader(sh + "stone.gdshader",
                 ("stone_color", new Color(0.32f, 0.29f, 0.25f)), ("block_size", new Vector2(0.75f, 0.75f)),
-                ("mortar_width", 0.05f), ("moss", 0.8f)),
+                ("mortar_width", 0.05f), ("moss", 0.8f), ("irregular", 0.6f)),
             ["roof"] = Shader(sh + "roof.gdshader"),
             ["roof_slate"] = Shader(sh + "roof.gdshader", ("tile_color", new Color(0.13f, 0.14f, 0.17f))),
             ["wood"] = Shader(sh + "wood.gdshader"),
@@ -78,7 +78,7 @@ public static class Materials
             ["brick"] = Std(new Color(0.45f, 0.2f, 0.13f), 0.95f),
             ["concrete"] = Shader(sh + "stone.gdshader",
                 ("stone_color", new Color(0.42f, 0.42f, 0.4f)), ("block_size", new Vector2(3.0f, 1.5f)),
-                ("mortar_width", 0.01f), ("moss", 0.15f)),
+                ("mortar_width", 0.01f), ("moss", 0.15f), ("irregular", 0.0f)),
             ["rubble"] = new StandardMaterial3D
             {
                 VertexColorUseAsAlbedo = true,

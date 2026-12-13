@@ -72,6 +72,8 @@ src/Artillery.Core.Tests  xUnit
 src/Artillery.Sim         console bot match
 game/                     Godot project (client; server wrapper in scripts/Server)
 tools/blender/figure.py   builds game/assets/characters/figure.glb (dev only)
+tools/blender/weapons.py  builds game/assets/weapons/{mortar,howitzer,rockets}.glb (dev only)
+tools/textures/           generates the tileable terrain textures (dev only)
 ```
 
 Everything visual is procedural: terrain chunks come from `Terrain.HeightAt`, castles and guns
@@ -86,4 +88,20 @@ figures are used. To rebuild it (Blender 4.x, only needed when you change the fi
 ```bash
 blender --background --factory-startup --python tools/blender/figure.py -- game/assets/characters/figure.glb
 godot --headless --path game --import
+```
+
+The guns work the same way: `tools/blender/weapons.py` models the mortar (one model for both calibres), the howitzer
+and the rocket launcher, one mesh per moving part, already in the frame of the node it hangs on. The game puts its own
+materials on the slots; without the files it falls back to the `MeshBuilder` guns.
+
+```bash
+blender --background --factory-startup --python tools/blender/weapons.py -- game/assets/weapons
+```
+
+The ground uses four tileable textures (grass, dirt, rock, forest floor; albedo + normal, 512 px) made by a numpy
+script. The terrain shader keeps its large-scale colours and only takes detail from them, sampled at two rotated
+scales so the repeat does not show; rock on cliffs is projected from the side.
+
+```bash
+python3 tools/textures/terrain_textures.py game/assets/textures/terrain
 ```

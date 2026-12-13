@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Artillery.Core;
 using Godot;
 
@@ -74,6 +75,22 @@ public partial class WeaponRig : Node3D
 
     private static void BuildMortar(WeaponRig rig, float s)
     {
+        if (Model("mortar", "Baseplate", s) is { } plate && Model("mortar", "Tube", s) is { } tubeModel
+            && Model("mortar", "Ammo", s) is { } ammoModel)
+        {
+            rig.Yaw.AddChild(plate);
+            rig.Pivot = new Node3D { Name = "Pivot", Position = new Vector3(0, 0.1f * s, 0) };
+            rig.Yaw.AddChild(rig.Pivot);
+            rig.Recoil = new Node3D { Name = "Recoil" };
+            rig.Pivot.AddChild(rig.Recoil);
+            rig.Recoil.AddChild(tubeModel);
+            rig.MuzzleLocal = new Vector3(0, 0, -1.35f * s);
+            rig._bipod = new MeshInstance3D { Name = "Bipod" };
+            rig.Yaw.AddChild(rig._bipod);
+            rig.AddChild(ammoModel);
+            return;
+        }
+
         // Baseplate (static, on the ground)
         var b = new MeshBuilder();
         b.Cylinder("metal", Vector3.Zero, 0.55f * s, 0.5f * s, 0.07f * s, 16);
@@ -146,8 +163,22 @@ public partial class WeaponRig : Node3D
 
     private static void BuildHowitzer(WeaponRig rig)
     {
-        var c = new MeshBuilder();
         const float axleY = 0.75f;
+        if (Model("howitzer", "Carriage") is { } carriage && Model("howitzer", "Barrel") is { } barrel
+            && Model("howitzer", "Ammo") is { } shells)
+        {
+            rig.Yaw.AddChild(carriage);
+            rig.Pivot = new Node3D { Name = "Pivot", Position = new Vector3(0, axleY + 0.75f, 0) };
+            rig.Yaw.AddChild(rig.Pivot);
+            rig.Recoil = new Node3D { Name = "Recoil" };
+            rig.Pivot.AddChild(rig.Recoil);
+            rig.Recoil.AddChild(barrel);
+            rig.MuzzleLocal = new Vector3(0, 0, -5.6f);
+            rig.AddChild(shells);
+            return;
+        }
+
+        var c = new MeshBuilder();
         // Axle and wheels
         c.Tube("metal_dark", new Vector3(-1.15f, axleY, 0), new Vector3(1.15f, axleY, 0), 0.07f, 0.07f, 8);
         foreach (int side in new[] { -1, 1 })
@@ -226,6 +257,20 @@ public partial class WeaponRig : Node3D
 
     private static void BuildRockets(WeaponRig rig)
     {
+        if (Model("rockets", "Trailer") is { } trailer && Model("rockets", "Turntable") is { } turntable
+            && Model("rockets", "Pod") is { } pod)
+        {
+            rig.AddChild(trailer);
+            rig.Yaw.AddChild(turntable);
+            rig.Pivot = new Node3D { Name = "Pivot", Position = new Vector3(0, 2.1f, 0.4f) };
+            rig.Yaw.AddChild(rig.Pivot);
+            rig.Recoil = new Node3D { Name = "Recoil" };
+            rig.Pivot.AddChild(rig.Recoil);
+            rig.Recoil.AddChild(pod);
+            rig.MuzzleLocal = new Vector3(0, 0.27f, -2.3f);
+            return;
+        }
+
         // Static trailer under the turntable
         var t = new MeshBuilder();
         t.Box("metal", new Vector3(0, 0.95f, 0.2f), new Vector3(2.0f, 0.25f, 4.2f));
@@ -281,5 +326,56 @@ public partial class WeaponRig : Node3D
         }
         rig.Recoil.AddChild(new MeshInstance3D { Mesh = p2.Build(Materials.All), Name = "Pod" });
         rig.MuzzleLocal = new Vector3(0, 0.27f, -len + 1.1f);
+    }
+
+    // ─────────────────────────── Blender models ───────────────────────────
+
+    /// <summary>Use the Blender meshes (tools/blender/weapons.py) when present; false keeps the procedural ones.</summary>
+    public static bool UseModels = true;
+
+    private sealed record Part(Mesh Mesh, Material?[] Materials);
+
+    private static readonly Dictionary<string, Dictionary<string, Part>?> Models = new();
+
+    /// <summary>
+    /// A named mesh from res://assets/weapons/{file}.glb with the game's materials on its slots, or null when the model
+    /// is missing. The meshes are authored in their node's frame, so they go straight under Yaw, Recoil or the root.
+    /// </summary>
+    private static MeshInstance3D? Model(string file, string name, float scale = 1f)
+    {
+        if (!UseModels) return null;
+        if (!Models.TryGetValue(file, out var parts))
+            Models[file] = parts = LoadModels($"res://assets/weapons/{file}.glb");
+        if (parts == null || !parts.TryGetValue(name, out var part)) return null;
+        var mi = new MeshInstance3D { Name = name, Mesh = part.Mesh, Scale = Vector3.One * scale };
+        for (int i = 0; i < part.Materials.Length; i++)
+            if (part.Materials[i] is { } m) mi.SetSurfaceOverrideMaterial(i, m);
+        return mi;
+    }
+
+    private static Dictionary<string, Part>? LoadModels(string path)
+    {
+        if (!ResourceLoader.Exists(path))
+        {
+            GD.PushWarning($"{path} not found, using procedural weapons");
+            return null;
+        }
+        var root = GD.Load<PackedScene>(path).Instantiate<Node>();
+        var parts = new Dictionary<string, Part>();
+        foreach (var node in root.FindChildren("*", nameof(MeshInstance3D), true, false))
+        {
+            var mi = (MeshInstance3D)node;
+            var mats = new Material?[mi.Mesh.GetSurfaceCount()];
+            for (int i = 0; i < mats.Length; i++)
+            {
+                string slot = mi.Mesh.SurfaceGetMaterial(i)?.ResourceName ?? "";
+                int dot = slot.IndexOf('.');
+                if (dot > 0) slot = slot[..dot];
+                mats[i] = Materials.All.TryGetValue(slot, out var m) ? m : null;
+            }
+            parts[mi.Name] = new Part(mi.Mesh, mats);
+        }
+        root.Free();
+        return parts;
     }
 }

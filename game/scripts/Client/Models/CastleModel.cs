@@ -30,6 +30,7 @@ public static class CastleModel
         BuildHall(b, new Vector3(11f, 0, -11.5f));
         BuildYard(b, rng);
         BuildPit(b);
+        BuildMasonryDetails(b, rng);
 
         var mesh = new MeshInstance3D { Name = "CastleMesh", Mesh = b.Build(Materials.WithCloth(team)) };
         root.AddChild(mesh);
@@ -193,6 +194,68 @@ public static class CastleModel
         b.Box("window", c + new Vector3(-4.03f, 3.2f, 0.5f), new Vector3(0.06f, 1.0f, 0.9f));
         // Chimney
         b.Box("stone_dark", c + new Vector3(2.4f, 8.0f, -1.2f), new Vector3(0.9f, 3.5f, 0.9f));
+    }
+
+    /// <summary>
+    /// Plinths, string courses, corbels, quoins and putlog holes: small relief that breaks up the big wall boxes
+    /// without changing the footprint.
+    /// </summary>
+    private static void BuildMasonryDetails(MeshBuilder b, Random rng)
+    {
+        float inner = Half - TowerR + 0.6f;
+        float face = Half + WallT / 2;
+        // Each outer wall as (direction along the wall, outward normal); the south wall has the gate in the middle.
+        var walls = new[] { (Vector3.Right, Vector3.Forward), (Vector3.Right, Vector3.Back), (Vector3.Back, Vector3.Left), (Vector3.Back, Vector3.Right) };
+        foreach (var (along, outward) in walls)
+        {
+            bool south = outward == Vector3.Back;
+            var size = new Vector3(Mathf.Abs(along.X), 0, Mathf.Abs(along.Z));
+            var thick = new Vector3(Mathf.Abs(outward.X), 0, Mathf.Abs(outward.Z));
+            // Battered plinth and a string course two thirds up.
+            b.Box("stone_dark", outward * (face + 0.25f) + Vector3.Up * 0.3f, size * inner * 2 + thick * 0.7f + Vector3.Up * 2.2f);
+            b.Box("stone_dark", outward * (face + 0.08f) + Vector3.Up * (WallH - 2.6f), size * inner * 2 + thick * 0.25f + Vector3.Up * 0.25f);
+            // Corbels under the battlements.
+            for (float t = -inner + 0.6f; t < inner - 0.3f; t += 1.4f)
+            {
+                if (south && Mathf.Abs(t) < 7.2f) continue;
+                b.Box("stone_dark", along * t + outward * (face + 0.15f) + Vector3.Up * (WallH - 0.45f), size * 0.45f + thick * 0.35f + Vector3.Up * 0.5f);
+            }
+            // Putlog holes left from the scaffolding.
+            for (int k = 0; k < 9; k++)
+            {
+                float t = -inner + 2 + (float)rng.NextDouble() * (inner * 2 - 4);
+                if (south && Mathf.Abs(t) < 7.5f) continue;
+                float y = 2.5f + (int)(rng.NextDouble() * 3) * 1.7f;
+                b.Box("dark", along * t + outward * (face + 0.005f) + Vector3.Up * y, size * 0.22f + thick * 0.02f + Vector3.Up * 0.22f);
+            }
+        }
+        // Tower plinth rings and string courses.
+        foreach (var (sx, sz) in new[] { (-1, -1), (1, -1), (1, 1), (-1, 1) })
+        {
+            var c = new Vector3(sx * Half, 0, sz * Half);
+            b.Cylinder("stone_dark", c + Vector3.Up * 1.0f, TowerR + 0.15f, TowerR + 0.02f, 0.35f, 18, capTop: false);
+            b.Cylinder("stone_dark", c + Vector3.Up * (WallH - 2.6f), TowerR + 0.12f, TowerR + 0.12f, 0.25f, 18, capTop: false);
+        }
+        // Keep quoins: alternating long and short corner stones.
+        var keep = new Vector3(-10.5f, 0, -10.5f);
+        const float kw = 5f;
+        foreach (var (sx, sz) in new[] { (-1, -1), (1, -1), (-1, 1) })
+            for (int k = 0; k < 16; k++)
+            {
+                float y = 2.6f + k * 1.0f;
+                bool longX = k % 2 == 0;
+                var c = keep + new Vector3(sx * (kw + 0.04f), y, sz * (kw + 0.04f));
+                var off = longX ? new Vector3(-sx * 0.55f, 0, 0) : new Vector3(0, 0, -sz * 0.55f);
+                b.Box("stone_dark", c + off, longX ? new Vector3(1.2f, 0.9f, 0.14f) : new Vector3(0.14f, 0.9f, 1.2f));
+            }
+        // Timber framing on the hall's gable side and a lean-to over its door.
+        var hall = new Vector3(11f, 0, -11.5f);
+        foreach (float x in new[] { -3.6f, -0.8f, 0.8f, 3.6f })
+            b.Box("wood_dark", hall + new Vector3(x, 3.5f, 3.28f), new Vector3(0.22f, 4.6f, 0.08f));
+        b.Box("wood_dark", hall + new Vector3(0, 4.6f, 3.29f), new Vector3(7.6f, 0.2f, 0.08f));
+        b.BoxRotated("roof", hall + new Vector3(-1.5f, 2.95f, 3.75f), new Vector3(2.2f, 0.12f, 1.1f), 0);
+        b.Tube("wood_dark", hall + new Vector3(-2.5f, 0, 4.2f), hall + new Vector3(-2.5f, 2.9f, 4.2f), 0.08f, 0.08f, 6);
+        b.Tube("wood_dark", hall + new Vector3(-0.5f, 0, 4.2f), hall + new Vector3(-0.5f, 2.9f, 4.2f), 0.08f, 0.08f, 6);
     }
 
     private static void BuildYard(MeshBuilder b, Random rng)

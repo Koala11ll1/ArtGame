@@ -39,6 +39,7 @@ public partial class ModelPreview : Node3D
                 bases[i].Position = new Vector3(i * 60, 0, 0);
                 bases[i].Weapon.SetAim(0.3f, Mathf.DegToRad(65));
                 AddChild(bases[i]);
+                AddChild(new OmniLight3D { Position = new Vector3(i * 60 + 4, 5, 6), OmniRange = 16, LightEnergy = 2.5f, LightColor = new Color(1f, 0.9f, 0.8f) });
             }
 
             // Base works per preview base: (builders, fort level, building level, damage, activity)
@@ -112,6 +113,10 @@ public partial class ModelPreview : Node3D
                 GD.Print($"preview {name}");
             }
 
+            await Shot("weapon_mortar82", new Vector3(2.6f, 3.0f, 3.4f), new Vector3(0, 0.9f, -0.8f), 1, 99, crew: 1, frames: 30, fov: 45);
+            await Shot("weapon_mortar120", new Vector3(60 + 3.6f, 3.8f, 4.4f), new Vector3(60, 1.1f, -0.9f), 1, 99, crew: 1, frames: 30, fov: 45);
+            await Shot("weapon_howitzer", new Vector3(120 + 5.5f, 6.5f, 5.5f), new Vector3(120, 1.2f, -0.5f), 1, 99, crew: 1, frames: 30, fov: 50);
+            await Shot("weapon_rockets", new Vector3(180 + 5.5f, 6.5f, 5.0f), new Vector3(180, 1.6f, 0), 1, 99, crew: 1, frames: 30, fov: 50);
             await Shot("figures_front", new Vector3(-38.9f, 1.3f, -3.6f), new Vector3(-38.9f, 1.0f, 0), 1, 99, fov: 32);
             await Shot("figures_poses", new Vector3(-34.5f, 1.4f, -4.6f), new Vector3(-34.5f, 0.8f, 0), 1, 99, fov: 42);
             await Shot("figures_variety", new Vector3(-41f, 1.3f, 14.6f), new Vector3(-41f, 1.0f, 20), 1, 99, fov: 42);

@@ -6,6 +6,22 @@ render_mode cull_disabled;
 // Vertex COLOR: r = trampled ground near bases, g = forest floor, b = crater darkening.
 uniform float snow_line = 200.0;
 
+// Tileable ground textures (tools/textures/terrain_textures.py). They only add detail: each one is divided by its own
+// average colour, so the large-scale palette below stays the same at any distance.
+uniform sampler2D grass_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D grass_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D dirt_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D dirt_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rock_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rock_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D forest_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D forest_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float grass_tile = 4.0;
+uniform float dirt_tile = 3.0;
+uniform float rock_tile = 7.0;
+uniform float forest_tile = 3.0;
+uniform float detail_strength = 1.0;
+
 varying vec3 wpos;
 varying vec3 wnrm;
 
@@ -16,6 +32,25 @@ void vertex() {
 
 float height_detail(vec2 p) {
 	return fbm2(p * 0.35) * 0.6 + vnoise(p * 2.1) * 0.25;
+}
+
+// Two rotated scales of the same texture hide the repeat.
+vec2 rot_uv(vec2 p) {
+	return mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * p;
+}
+
+vec3 detail(sampler2D t, vec2 p, float tile, float far) {
+	vec3 avg = max(textureLod(t, vec2(0.5), 10.0).rgb, vec3(0.005));
+	vec3 a = texture(t, p / tile).rgb;
+	vec3 b = texture(t, rot_uv(p) / (tile * 3.3) + 0.37).rgb;
+	vec3 d = mix(a, b, 0.3 + 0.4 * far) / avg;
+	return mix(vec3(1.0), d, detail_strength * (1.0 - 0.55 * far));
+}
+
+vec2 dnormal(sampler2D t, vec2 p, float tile) {
+	vec2 a = texture(t, p / tile).xy * 2.0 - 1.0;
+	vec2 b = texture(t, rot_uv(p) / (tile * 3.3) + 0.37).xy * 2.0 - 1.0;
+	return a * 0.7 + b * 0.3;
 }
 
 void fragment() {
@@ -35,8 +70,21 @@ void fragment() {
 	vec3 rock = mix(vec3(0.200, 0.200, 0.205), vec3(0.330, 0.320, 0.300), strata) * (0.8 + 0.4 * n_fine);
 	vec3 snow = vec3(0.78, 0.82, 0.90);
 
-	vec3 c = mix(grass, forest, clamp(COLOR.g, 0.0, 1.0));
-	c = mix(c, dirt, clamp(COLOR.r * (0.7 + 0.6 * n_mid), 0.0, 1.0));
+	float dist = length(wpos - CAMERA_POSITION_WORLD);
+	float far = smoothstep(40.0, 450.0, dist);
+	// Rock on steep slopes is projected from the side so cliffs do not show stretched texels.
+	vec3 an = abs(wnrm);
+	vec2 rock_p = an.x > an.z ? vec2(wpos.z, wpos.y) : vec2(wpos.x, wpos.y);
+	rock_p = mix(p, rock_p, smoothstep(0.3, 0.6, slope));
+	grass *= detail(grass_albedo, p, grass_tile, far);
+	dirt *= detail(dirt_albedo, p, dirt_tile, far);
+	forest *= detail(forest_albedo, p, forest_tile, far);
+	rock *= detail(rock_albedo, rock_p, rock_tile, far);
+
+	float forest_w = clamp(COLOR.g, 0.0, 1.0);
+	float dirt_w = clamp(COLOR.r * (0.7 + 0.6 * n_mid), 0.0, 1.0);
+	vec3 c = mix(grass, forest, forest_w);
+	c = mix(c, dirt, dirt_w);
 	float rock_w = smoothstep(0.22, 0.40, slope + (n_mid - 0.5) * 0.18);
 	c = mix(c, rock, rock_w);
 	float snow_w = smoothstep(snow_line - 25.0, snow_line + 15.0, wpos.y + (n_large - 0.5) * 70.0);
@@ -50,7 +98,11 @@ void fragment() {
 	float hx = height_detail(p + vec2(e, 0.0));
 	float hz = height_detail(p + vec2(0.0, e));
 	float bump_strength = mix(0.6, 1.6, rock_w) * (1.0 - snow_w * 0.7);
-	vec3 n = normalize(wnrm + vec3(h0 - hx, 0.0, h0 - hz) * bump_strength);
+	vec2 tn = mix(dnormal(grass_normal, p, grass_tile), dnormal(forest_normal, p, forest_tile), forest_w);
+	tn = mix(tn, dnormal(dirt_normal, p, dirt_tile), dirt_w);
+	tn = mix(tn, dnormal(rock_normal, rock_p, rock_tile), rock_w);
+	tn *= (1.0 - snow_w) * (1.0 - far * 0.8) * detail_strength;
+	vec3 n = normalize(wnrm + vec3(h0 - hx, 0.0, h0 - hz) * bump_strength * 0.6 + vec3(tn.x, 0.0, -tn.y) * 0.8);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 
 	ALBEDO = c;

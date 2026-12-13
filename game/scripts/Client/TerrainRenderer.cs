@@ -57,6 +57,13 @@ public partial class TerrainRenderer : Node3D
     private void Build()
     {
         var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shaders/terrain.gdshader") };
+        // Ground textures made by tools/textures/terrain_textures.py; without them the shader keeps its procedural look.
+        foreach (var layer in new[] { "grass", "dirt", "rock", "forest" })
+            foreach (var kind in new[] { "albedo", "normal" })
+            {
+                string path = $"res://assets/textures/terrain/{layer}_{kind}.png";
+                if (ResourceLoader.Exists(path)) material.SetShaderParameter($"{layer}_{kind}", GD.Load<Texture2D>(path));
+            }
         int n = Mathf.CeilToInt(Extent * 2 / ChunkSize);
         var jobs = new List<(int cx, int cz)>();
         for (int cz = 0; cz < n; cz++)
