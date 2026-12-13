@@ -1,0 +1,295 @@
+using Artillery.Core;
+
+public class NetTests
+{
+    private static byte[] RoundTrip(NetMessage m)
+    {
+        var bytes = NetCodec.Encode(m);
+        var back = NetCodec.Decode(bytes);
+        Assert.Equal(m.GetType(), back.GetType());
+        Assert.Equal(bytes, NetCodec.Encode(back));
+        return bytes;
+    }
+
+    [Fact]
+    public void EveryMessageSurvivesEncoding()
+    {
+        var m = new MatchState(5, new[] { new PlayerSlot("Влад", false), new PlayerSlot("B", true) });
+        m.SetCoins(0, 5000);
+        m.BuyCrew(0);
+        m.BuyUpgrade(0, UpgradeKind.Power);
+        m.Fire(0, 1.0, 600);
+        for (int i = 0; i < 2000; i++) m.Tick();
+        Assert.True(m.Events.Count > 3);
+        foreach (var e in m.Events) RoundTrip(new EventMsg(e));
+        RoundTrip(new EventMsg(new BaseRevealed(0, 1, 3, new Vec3(1, 2, 3))));
+        RoundTrip(new EventMsg(new MatchEnded(1)));
+        RoundTrip(new SnapshotMsg(m.TakeSnapshot()));
+        RoundTrip(new Hello("Влад", NetCodec.Protocol));
+        RoundTrip(new SetReady(true));
+        RoundTrip(new Rejected(RejectReason.Full));
+        RoundTrip(new LobbyInfo("srv", 6, new[] { new LobbyPlayer("A", true, true), new LobbyPlayer("Б", false, false) }, 1));
+        RoundTrip(new MatchStart(77, new[] { new PlayerSlot("A", false) }, 0, m.TakeSnapshot(), new[] { new BaseRevealed(0, 1, 2, new Vec3(4, 5, 6)) }));
+        foreach (var i in new Intent[]
+                 {
+                     new FireIntent(1.5, 800), new BuyWeaponIntent(WeaponId.Howitzer152), new EquipWeaponIntent(WeaponId.Mortar82),
+                     new BuyUpgradeIntent(UpgradeKind.Radius), new BuyCrewIntent(), new SetCrewHoldIntent(true), new BuyBuilderIntent(),
+                     new StartFortificationIntent(),
+                 })
+            RoundTrip(new IntentMsg(i));
+    }
+
+    [Fact]
+    public void GarbageIsRejected()
+    {
+        var good = NetCodec.Encode(new IntentMsg(new FireIntent(1, 500)));
+        Assert.Throws<InvalidDataException>(() => NetCodec.Decode(good[..^3]));
+        Assert.Throws<InvalidDataException>(() => NetCodec.Decode(new byte[] { 99, 1, 2 }));
+        Assert.Throws<InvalidDataException>(() => NetCodec.Decode(Array.Empty<byte>()));
+        Assert.Throws<InvalidDataException>(() => NetCodec.Decode(NetCodec.Encode(new IntentMsg(new FireIntent(double.NaN, 500)))));
+        Assert.Throws<InvalidDataException>(() => NetCodec.Decode(new byte[] { 3, 2, 9 })); // weapon 9
+        var rng = new Random(1);
+        for (int i = 0; i < 2000; i++)
+        {
+            var junk = new byte[rng.Next(1, 60)];
+            rng.NextBytes(junk);
+            try { NetCodec.Decode(junk); } catch (InvalidDataException) { }
+        }
+    }
+
+    [Fact]
+    public void NamesAreCleanedAndShortened()
+    {
+        Assert.Equal("Влад", NetCodec.Name("  Влад\n"));
+        Assert.Equal("?", NetCodec.Name("   "));
+        Assert.Equal(NetCodec.MaxNameLength, NetCodec.Name(new string('x', 50)).Length);
+    }
+
+    /// <summary>Server plus clients in memory; every message goes through the codec.</summary>
+    private sealed class Net
+    {
+        public readonly ServerSession Server;
+        public readonly Dictionary<int, ClientSession> Clients = new();
+        public readonly List<(int Peer, NetMessage M)> Log = new();
+
+        public Net(int fillTo = 6) => Server = new ServerSession("test", fillTo, () => 4242);
+
+        public ClientSession Join(int peer, string name)
+        {
+            var c = new ClientSession(name);
+            Clients[peer] = c;
+            Server.Connect(peer);
+            Pump();
+            return c;
+        }
+
+        public void Leave(int peer)
+        {
+            Clients.Remove(peer);
+            Server.Disconnect(peer);
+            Pump();
+        }
+
+        public void Pump()
+        {
+            foreach (var (peer, c) in Clients)
+                foreach (var m in c.TakeOutgoing())
+                    Server.Receive(peer, NetCodec.Decode(NetCodec.Encode(m)));
+            foreach (var (peer, m) in Server.TakeOutgoing())
+            {
+                Log.Add((peer, m));
+                if (Clients.TryGetValue(peer, out var c)) c.Receive(NetCodec.Decode(NetCodec.Encode(m)));
+            }
+            foreach (var k in Server.TakeKicks()) Clients.Remove(k);
+        }
+
+        public void Tick()
+        {
+            Server.Tick();
+            foreach (var c in Clients.Values) c.Match?.Tick();
+            Pump();
+        }
+    }
+
+    [Fact]
+    public void LobbyNamesVersionAndStart()
+    {
+        var net = new Net();
+        var host = net.Join(ServerSession.HostPeer, "Vlad");
+        var a = net.Join(20, "vlad");
+        Assert.Equal(ClientSession.State.Lobby, a.Current);
+        Assert.Equal(new[] { "Vlad", "vlad 2" }, a.Lobby!.Players.Select(p => p.Name));
+        Assert.True(a.Lobby.Players[0].IsHost);
+        Assert.Equal(1, a.Lobby.You);
+
+        var old = new ClientSession("Old");
+        net.Clients[30] = old;
+        net.Server.Connect(30);
+        old.TakeOutgoing();
+        net.Server.Receive(30, new Hello("Old", NetCodec.Protocol - 1));
+        net.Pump();
+        Assert.Equal(RejectReason.WrongVersion, old.Reason);
+        Assert.False(net.Clients.ContainsKey(30));
+
+        a.SetReady(true);
+        net.Pump();
+        Assert.True(host.Lobby!.Players[1].Ready);
+        Assert.True(net.Server.StartMatch());
+        net.Pump();
+        Assert.Equal(ClientSession.State.Match, host.Current);
+        Assert.Equal(0, host.LocalId);
+        Assert.Equal(1, a.LocalId);
+        Assert.Equal(6, a.Match!.Players.Count);
+        Assert.True(a.Match.IsReplica);
+        Assert.Equal(net.Server.Match!.Players.Select(p => p.SpotIndex), a.Match.Players.Select(p => p.SpotIndex));
+
+        // Late joiners are turned away while a match runs
+        var late = net.Join(40, "Late");
+        Assert.Equal(RejectReason.InProgress, late.Reason);
+    }
+
+    [Fact]
+    public void DedicatedServerStartsWhenEveryoneIsReady()
+    {
+        var net = new Net { };
+        net.Server.AutoStart = true;
+        var a = net.Join(10, "A");
+        var b = net.Join(11, "B");
+        a.SetReady(true);
+        net.Tick();
+        Assert.Equal(ServerSession.Phase.Lobby, net.Server.Current);
+        b.SetReady(true);
+        net.Tick();
+        net.Tick();
+        Assert.Equal(ClientSession.State.Match, b.Current);
+    }
+
+    [Fact]
+    public void ReplicasFollowTheServerWithoutDrift()
+    {
+        var net = new Net(fillTo: 6);
+        var clients = new[] { net.Join(ServerSession.HostPeer, "Host"), net.Join(21, "A"), net.Join(22, "B") };
+        net.Server.StartMatch();
+        net.Pump();
+        var server = net.Server.Match!;
+        var rng = new Random(3);
+        int shots = 0;
+
+        for (int tick = 1; tick <= 60 * 240 && !server.IsOver; tick++)
+        {
+            foreach (var c in clients)
+            {
+                var m = c.Match!;
+                var me = m.Player(c.LocalId);
+                if (!me.CanFire || rng.NextDouble() > 0.05) continue;
+                // Aim at the circle of a random enemy, like a person would
+                var enemies = m.Players.Where(p => p.Id != me.Id && p.Alive).ToList();
+                var t = enemies[rng.Next(enemies.Count)];
+                var from = new Vec2(m.SpotOf(me).Position.X, m.SpotOf(me).Position.Z);
+                var to = m.SpotOf(t).CircleCenter;
+                double d = (to - from).Length;
+                if (d > me.Stats.Range || d < Balance.MinFireDistance) continue;
+                if (m.Fire(me.Id, Ballistics.AzimuthTo(from, to), d) == FireResult.Ok) shots++;
+                if (me.Coins > 400 && me.Crew == 0) m.BuyCrew(me.Id);
+            }
+            net.Tick();
+
+            if (tick % ServerSession.SnapshotEvery == 0)
+                foreach (var c in clients)
+                    for (int i = 0; i < server.Players.Count; i++)
+                    {
+                        var s = server.Player(i);
+                        var r = c.Match!.Player(i);
+                        Assert.Equal(s.SpotIndex, r.SpotIndex);
+                        Assert.Equal(s.Alive, r.Alive);
+                        Assert.Equal(s.Kills, r.Kills);
+                        Assert.Equal(s.Deaths, r.Deaths);
+                        Assert.Equal(s.Hp, r.Hp, 6);
+                        Assert.Equal(s.Coins, r.Coins, 6);
+                        Assert.Equal(s.Crew, r.Crew);
+                    }
+        }
+        Assert.True(shots > 50, $"only {shots} shots");
+        Assert.True(server.Players.Sum(p => p.Deaths) > 0, "nobody died: the test did not exercise destruction");
+        // Shells in flight are the same on every client
+        foreach (var c in clients)
+            Assert.Equal(server.Shells.Select(s => (s.Shot.ShotId, s.ShellIndex)).OrderBy(x => x),
+                c.Match!.Shells.Select(s => (s.Shot.ShotId, s.ShellIndex)).OrderBy(x => x));
+    }
+
+    [Fact]
+    public void FogOfWarRevealsOnlyToTheShooter()
+    {
+        var net = new Net(fillTo: 4);
+        net.Join(ServerSession.HostPeer, "Host");
+        net.Join(21, "A");
+        net.Server.StartMatch();
+        net.Pump();
+        // Let bots aim for both humans so they hit someone
+        net.Server.Match!.SetBot(0, true);
+        net.Server.Match.SetBot(1, true);
+        for (int i = 0; i < 60 * 300; i++) net.Tick();
+        var reveals = net.Log.Where(l => l.M is EventMsg { Event: BaseRevealed }).ToList();
+        Assert.NotEmpty(reveals);
+        var peerOf = new Dictionary<int, int> { [0] = ServerSession.HostPeer, [1] = 21 };
+        foreach (var (peer, m) in reveals)
+        {
+            var r = (BaseRevealed)((EventMsg)m).Event;
+            Assert.Equal(peerOf[r.ObserverId], peer);
+        }
+    }
+
+    [Fact]
+    public void LeaverIsPlayedByABotAndCanComeBack()
+    {
+        var net = new Net(fillTo: 4);
+        net.Join(ServerSession.HostPeer, "Host");
+        net.Join(21, "Andriy");
+        net.Server.StartMatch();
+        net.Pump();
+        for (int i = 0; i < 600; i++) net.Tick();
+
+        net.Leave(21);
+        Assert.True(net.Server.Match!.Player(1).IsBot);
+        for (int i = 0; i < 600; i++) net.Tick();
+        Assert.True(net.Clients[ServerSession.HostPeer].Match!.Player(1).IsBot);
+
+        var back = net.Join(23, "andriy");
+        Assert.Equal(ClientSession.State.Match, back.Current);
+        Assert.Equal(1, back.LocalId);
+        Assert.False(net.Server.Match!.Player(1).IsBot);
+        Assert.Equal(net.Server.Match.Time, back.Match!.Time, 6);
+        for (int i = 0; i < 60; i++) net.Tick();
+        Assert.Equal(net.Server.Match.Player(1).Coins, back.Match.Player(1).Coins, 0);
+    }
+
+    [Fact]
+    public void BackToLobbyAfterTheMatch()
+    {
+        var net = new Net(fillTo: 2);
+        var host = net.Join(ServerSession.HostPeer, "Host");
+        net.Server.StartMatch();
+        net.Pump();
+        net.Server.Match!.Advance(Balance.MatchDuration + 1);
+        for (int i = 0; i < (int)(ServerSession.LobbyAfterMatch * 60) + 5; i++) net.Tick();
+        Assert.Equal(ServerSession.Phase.Lobby, net.Server.Current);
+        Assert.Equal(ClientSession.State.Lobby, host.Current);
+        Assert.Null(host.Match);
+    }
+
+    [Fact]
+    public void ReplicaDecidesNothingItself()
+    {
+        var r = MatchState.Replica(9, new[] { new PlayerSlot("A", false), new PlayerSlot("B", true) });
+        r.SetCoins(0, 2000);
+        Assert.Equal(ShopResult.Ok, r.BuyCrew(0));
+        Assert.Equal(0, r.Player(0).Crew); // waits for the server
+        Assert.Equal(FireResult.Ok, r.Fire(0, 1, 600));
+        Assert.Empty(r.Shells); // the shell comes with the server's ShotFired
+        Assert.Equal(FireResult.Reloading, r.Fire(0, 1, 600));
+        Assert.Equal(2, r.TakeOutbox().Count);
+        for (int i = 0; i < 60 * 60; i++) r.Tick();
+        Assert.True(r.Player(0).Alive); // nobody shoots on a replica, not even bots
+        Assert.Empty(r.Events);
+    }
+}

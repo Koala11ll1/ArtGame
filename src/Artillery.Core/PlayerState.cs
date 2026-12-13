@@ -7,7 +7,7 @@ public sealed class PlayerState
 {
     public int Id { get; }
     public string Name { get; }
-    public bool IsBot { get; }
+    public bool IsBot { get; internal set; }
 
     public int SpotIndex { get; internal set; }
     public double Hp { get; internal set; } = Balance.BaseHp;

@@ -25,6 +25,7 @@ public sealed class MatchState
     private readonly List<PlayerState> _players = new();
     private readonly List<ActiveShell> _shells = new();
     private readonly List<GameEvent> _events = new();
+    private readonly List<Intent> _outbox = new();
     private readonly Dictionary<int, BotBrain> _bots = new();
     private readonly HashSet<(int observer, int target)> _revealed = new();
     private readonly Rng _rng;
@@ -40,6 +41,13 @@ public sealed class MatchState
     public IReadOnlyList<PlayerState> Players => _players;
     public IReadOnlyList<ActiveShell> Shells => _shells;
     public IReadOnlyList<GameEvent> Events => _events;
+    /// <summary>
+    /// Replica: the client-side copy of a networked match. It never decides anything: intents are checked locally
+    /// and queued in <see cref="Outbox"/> for the server; state changes come from <see cref="Apply"/> and
+    /// <see cref="ApplySnapshot"/>. Its tick only moves time, reload timers and shells in flight.
+    /// </summary>
+    public bool IsReplica { get; private init; }
+    public IReadOnlyList<Intent> Outbox => _outbox;
     public Vec2 CurrentWind => Wind.At(Seed, Time);
 
     public MatchState(ulong seed, IReadOnlyList<PlayerSlot> slots)
@@ -62,6 +70,16 @@ public sealed class MatchState
             _players.Add(p);
             if (p.IsBot) _bots[p.Id] = new BotBrain(p.Id, Rng.Hash(map.Seed, (ulong)(1000 + i)));
         }
+    }
+
+    /// <summary>Client copy of a networked match, see <see cref="IsReplica"/>.</summary>
+    public static MatchState Replica(ulong seed, IReadOnlyList<PlayerSlot> slots) =>
+        new(GameMap.Generate(seed), slots, replica: true);
+
+    private MatchState(GameMap map, IReadOnlyList<PlayerSlot> slots, bool replica) : this(map, slots)
+    {
+        IsReplica = replica;
+        if (replica) _bots.Clear();
     }
 
     public PlayerState Player(int id) => _players[id];
@@ -103,6 +121,14 @@ public sealed class MatchState
         var r = CanShoot(p, distance);
         if (r != FireResult.Ok) return r;
         p.Order = new CrewOrder(Normalize(azimuth), distance);
+        if (IsReplica)
+        {
+            // Show the reload at once; the server's ShotFired and snapshots correct it.
+            p.ReloadTimer = p.Stats.Reload;
+            p.ReadyTime = 0;
+            _outbox.Add(new FireIntent(azimuth, distance));
+            return FireResult.Ok;
+        }
         Launch(p, azimuth, distance, byCrew: false);
         return FireResult.Ok;
     }
@@ -164,6 +190,7 @@ public sealed class MatchState
         if (p.Owned.Contains(id)) return ShopResult.AlreadyOwned;
         int price = Balance.Weapon(id).Price;
         if (p.Coins < price) return ShopResult.NotEnoughCoins;
+        if (Queue(new BuyWeaponIntent(id))) return ShopResult.Ok;
         AddCoins(p, -price);
         p.Owned.Add(id);
         p.Weapon = id;
@@ -174,6 +201,7 @@ public sealed class MatchState
     {
         var p = _players[playerId];
         if (!p.Owned.Contains(id)) return ShopResult.NotOwned;
+        if (IsReplica) _outbox.Add(new EquipWeaponIntent(id));
         if (p.Weapon != id)
         {
             p.Weapon = id;
@@ -189,6 +217,7 @@ public sealed class MatchState
         if (level >= Balance.MaxUpgradeLevel) return ShopResult.MaxLevel;
         int price = Balance.UpgradePrices[level];
         if (p.Coins < price) return ShopResult.NotEnoughCoins;
+        if (Queue(new BuyUpgradeIntent(kind))) return ShopResult.Ok;
         AddCoins(p, -price);
         p.Upgrades[(int)kind]++;
         return ShopResult.Ok;
@@ -200,6 +229,7 @@ public sealed class MatchState
         if (p.Crew >= Balance.MaxCrew) return ShopResult.MaxLevel;
         int price = Balance.CrewPrices[p.Crew];
         if (p.Coins < price) return ShopResult.NotEnoughCoins;
+        if (Queue(new BuyCrewIntent())) return ShopResult.Ok;
         AddCoins(p, -price);
         p.Crew++;
         return ShopResult.Ok;
@@ -211,6 +241,7 @@ public sealed class MatchState
         if (p.Builders >= Balance.MaxBuilders) return ShopResult.MaxLevel;
         int price = Balance.BuilderPrices[p.Builders];
         if (p.Coins < price) return ShopResult.NotEnoughCoins;
+        if (Queue(new BuyBuilderIntent())) return ShopResult.Ok;
         AddCoins(p, -price);
         p.Builders++;
         return ShopResult.Ok;
@@ -226,6 +257,7 @@ public sealed class MatchState
         if (!p.Alive) return ShopResult.Busy;
         int price = Balance.FortPrices[p.FortLevel];
         if (p.Coins < price) return ShopResult.NotEnoughCoins;
+        if (Queue(new StartFortificationIntent())) return ShopResult.Ok;
         AddCoins(p, -price);
         p.BuildingLevel = p.FortLevel + 1;
         p.BuildProgress = 0;
@@ -274,7 +306,192 @@ public sealed class MatchState
         }
     }
 
-    public void SetCrewHold(int playerId, bool hold) => _players[playerId].CrewHold = hold;
+    public void SetCrewHold(int playerId, bool hold)
+    {
+        _players[playerId].CrewHold = hold;
+        if (IsReplica) _outbox.Add(new SetCrewHoldIntent(hold));
+    }
+
+    /// <summary>On a replica: queue the intent for the server instead of changing anything.</summary>
+    private bool Queue(Intent intent)
+    {
+        if (!IsReplica) return false;
+        _outbox.Add(intent);
+        return true;
+    }
+
+    public List<Intent> TakeOutbox()
+    {
+        var list = new List<Intent>(_outbox);
+        _outbox.Clear();
+        return list;
+    }
+
+    /// <summary>Server: carries out an intent received from the player's client.</summary>
+    public object Execute(int playerId, Intent intent) => intent switch
+    {
+        FireIntent f => Fire(playerId, f.Azimuth, f.Distance),
+        BuyWeaponIntent b => BuyWeapon(playerId, b.Weapon),
+        EquipWeaponIntent e => EquipWeapon(playerId, e.Weapon),
+        BuyUpgradeIntent u => BuyUpgrade(playerId, u.Kind),
+        BuyCrewIntent => BuyCrew(playerId),
+        BuyBuilderIntent => BuyBuilder(playerId),
+        StartFortificationIntent => StartFortification(playerId),
+        SetCrewHoldIntent h => Hold(playerId, h.Hold),
+        _ => ShopResult.UnknownItem,
+    };
+
+    private ShopResult Hold(int playerId, bool hold)
+    {
+        SetCrewHold(playerId, hold);
+        return ShopResult.Ok;
+    }
+
+    /// <summary>Server: a player who left is played by a bot until they come back.</summary>
+    public void SetBot(int playerId, bool bot)
+    {
+        var p = _players[playerId];
+        p.IsBot = bot;
+        if (bot && !IsReplica) _bots[playerId] = new BotBrain(playerId, Rng.Hash(Seed, (ulong)(2000 + playerId) + (ulong)(Time * 60)));
+        else _bots.Remove(playerId);
+    }
+
+    /// <summary>Server: the bases this observer has already hit (sent to a client that joins mid-match).</summary>
+    public List<BaseRevealed> RevealedFor(int observerId) =>
+        _revealed.Where(r => r.observer == observerId)
+            .Select(r => new BaseRevealed(observerId, r.target, _players[r.target].SpotIndex, SpotOf(_players[r.target]).Position))
+            .ToList();
+
+    // ───────────── Replica ─────────────
+
+    /// <summary>Server: everything a client needs to show the players (positions stay secret: only spot indices).</summary>
+    public MatchSnapshot TakeSnapshot() => new(Time, _players.Select(PlayerSnapshot.Of).ToArray());
+
+    /// <summary>Replica: takes the server's view of every player.</summary>
+    public void ApplySnapshot(MatchSnapshot s)
+    {
+        // Small clock differences are latency; only jump on a real gap.
+        if (Math.Abs(s.Time - Time) > 0.5) Time = s.Time;
+        for (int i = 0; i < s.Players.Length && i < _players.Count; i++) s.Players[i].ApplyTo(_players[i]);
+    }
+
+    /// <summary>
+    /// Replica: applies one event from the server and queues it in <see cref="Events"/>, so the client reacts to it
+    /// exactly as it does offline.
+    /// </summary>
+    public void Apply(GameEvent e)
+    {
+        switch (e)
+        {
+            case ShotFired shot:
+            {
+                var p = _players[shot.ShooterId];
+                p.SpotIndex = shot.SpotIndex;
+                p.Weapon = shot.Weapon;
+                var stats = WeaponStats.Compute(shot.Weapon, p.Upgrades);
+                p.ReloadTimer = stats.Reload;
+                p.ReadyTime = 0;
+                var origin = MuzzleOfSpot(shot.SpotIndex);
+                for (int i = 0; i < shot.ShellCount; i++)
+                {
+                    var sim = ShotSpread.CreateShell(shot, origin, i);
+                    var probe = ShotSpread.CreateShell(shot, origin, i);
+                    while (!probe.Step(Map.Terrain)) { }
+                    _shells.Add(new ActiveShell
+                    {
+                        Shot = shot, ShellIndex = i, Sim = sim, Stats = stats, PredictedImpact = probe.Position,
+                        Delay = i * shot.SalvoInterval,
+                    });
+                }
+                break;
+            }
+            case ShellImpact hit:
+                _shells.RemoveAll(s => s.Shot.ShotId == hit.ShotId && s.ShellIndex == hit.ShellIndex);
+                break;
+            case BaseDamaged d:
+                _players[d.TargetId].Hp = d.HpLeft;
+                _players[d.TargetId].LastDamagedAt = Time;
+                _players[d.AttackerId].DamageDealt += d.Damage;
+                break;
+            case BaseDestroyed d:
+            {
+                var t = _players[d.TargetId];
+                t.Hp = 0;
+                t.Alive = false;
+                t.Deaths++;
+                t.RespawnTimer = Balance.RespawnDelay;
+                t.Order = null;
+                t.FortLevel = Math.Max(0, t.FortLevel - Balance.FortLevelsLostOnDestroy);
+                t.BuildingLevel = 0;
+                t.BuildProgress = 0;
+                _players[d.AttackerId].Kills++;
+                _revealed.RemoveWhere(r => r.target == d.TargetId);
+                break;
+            }
+            case BaseRevealed r:
+                _players[r.TargetId].SpotIndex = r.SpotIndex;
+                _revealed.Add((r.ObserverId, r.TargetId));
+                break;
+            case BaseRepaired r:
+                _players[r.PlayerId].Hp = r.Hp;
+                break;
+            case FortificationStarted f:
+                _players[f.PlayerId].BuildingLevel = f.Level;
+                _players[f.PlayerId].BuildProgress = 0;
+                break;
+            case FortificationCompleted f:
+            {
+                var p = _players[f.PlayerId];
+                p.FortLevel = f.Level;
+                p.BuildingLevel = 0;
+                p.BuildProgress = 0;
+                p.Hp = f.Hp;
+                break;
+            }
+            case CoinsChanged c:
+                _players[c.PlayerId].Coins = c.Coins;
+                break;
+            case PlayerRespawned r:
+            {
+                var p = _players[r.PlayerId];
+                p.SpotIndex = r.SpotIndex;
+                p.Hp = p.MaxHp;
+                p.Alive = true;
+                p.LastDamagedAt = double.NegativeInfinity;
+                p.ReloadTimer = 0;
+                p.RespawnTimer = 0;
+                break;
+            }
+            case MatchEnded m:
+                IsOver = true;
+                WinnerId = m.WinnerId;
+                break;
+        }
+        _events.Add(e);
+    }
+
+    private void ReplicaTick(double dt)
+    {
+        foreach (var p in _players)
+        {
+            if (p.Alive)
+            {
+                p.Coins += Balance.PassiveIncomePerSec * dt;
+                if (p.ReloadTimer > 0) p.ReloadTimer = Math.Max(0, p.ReloadTimer - dt);
+                else p.ReadyTime += dt;
+                if (p.IsBuilding && ActivityOf(p.Id) == BuilderActivity.Building)
+                    p.BuildProgress = Math.Min(1, p.BuildProgress + p.Builders * dt / Balance.FortWork[p.BuildingLevel - 1]);
+            }
+            else p.RespawnTimer = Math.Max(0, p.RespawnTimer - dt);
+        }
+        for (int i = _shells.Count - 1; i >= 0; i--)
+        {
+            var s = _shells[i];
+            if (s.Delay > 0) { s.Delay -= dt; continue; }
+            // The server's ShellImpact brings the explosion; a shell that lands here first just waits for it out of sight.
+            if (s.Sim.Step(Map.Terrain)) _shells.RemoveAt(i);
+        }
+    }
 
     // ───────────── Simulation ─────────────
 
@@ -295,6 +512,11 @@ public sealed class MatchState
         if (IsOver) return;
         const double dt = Balance.Dt;
         Time += dt;
+        if (IsReplica)
+        {
+            ReplicaTick(dt);
+            return;
+        }
 
         foreach (var p in _players)
         {

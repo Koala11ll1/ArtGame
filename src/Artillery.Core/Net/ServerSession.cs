@@ -1,0 +1,234 @@
+namespace Artillery.Core;
+
+/// <summary>
+/// The authoritative server without any transport: lobby, match start, intents from clients, events and snapshots
+/// to clients, players leaving (a bot takes over) and coming back. The Godot layer only moves the bytes.
+/// Peer ids come from the transport; <see cref="HostPeer"/> is the host's own client when the server runs inside the game.
+/// </summary>
+public sealed class ServerSession
+{
+    public const int HostPeer = 1;
+    public const int SnapshotEvery = 6; // ticks: 10 per second
+    public const double LobbyAfterMatch = 12;
+
+    public enum Phase { Lobby, Match }
+
+    private sealed class Peer(int id)
+    {
+        public int Id { get; } = id;
+        public string? Name;
+        public bool Ready;
+        public int PlayerId = -1;
+    }
+
+    private static readonly string[] BotNames = { "Ворон", "Сокіл", "Беркут", "Яструб", "Пугач", "Шуліка", "Лунь", "Кречет", "Орлан" };
+
+    private readonly List<Peer> _peers = new();
+    private readonly List<(int Peer, NetMessage Message)> _out = new();
+    private readonly List<int> _kick = new();
+    /// <summary>Players who left a running match, by name, so they can take their base back.</summary>
+    private readonly Dictionary<string, int> _away = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Func<ulong> _newSeed;
+    private int _tick;
+    private double _overFor;
+
+    public string ServerName { get; set; }
+    /// <summary>Bots fill the match up to this many players.</summary>
+    public int FillTo { get; set; }
+    /// <summary>Dedicated server: starts by itself once every connected player is ready.</summary>
+    public bool AutoStart { get; set; }
+    public Phase Current { get; private set; } = Phase.Lobby;
+    public MatchState? Match { get; private set; }
+    public int HumanCount => _peers.Count(p => p.Name != null);
+
+    public ServerSession(string serverName, int fillTo, Func<ulong> newSeed)
+    {
+        ServerName = serverName;
+        FillTo = Math.Clamp(fillTo, 2, Balance.SpotCount);
+        _newSeed = newSeed;
+    }
+
+    /// <summary>Messages to send, in order. The transport sends and clears them.</summary>
+    public List<(int Peer, NetMessage Message)> TakeOutgoing()
+    {
+        var list = new List<(int, NetMessage)>(_out);
+        _out.Clear();
+        return list;
+    }
+
+    /// <summary>Peers to disconnect after their pending messages are sent.</summary>
+    public List<int> TakeKicks()
+    {
+        var list = new List<int>(_kick);
+        _kick.Clear();
+        return list;
+    }
+
+    public void Connect(int peer)
+    {
+        if (_peers.All(p => p.Id != peer)) _peers.Add(new Peer(peer));
+    }
+
+    public void Disconnect(int peer)
+    {
+        var p = _peers.Find(x => x.Id == peer);
+        if (p == null) return;
+        _peers.Remove(p);
+        if (Current == Phase.Match && p.PlayerId >= 0 && Match != null)
+        {
+            Match.SetBot(p.PlayerId, true);
+            if (p.Name != null) _away[p.Name] = p.PlayerId;
+        }
+        else BroadcastLobby();
+    }
+
+    public void Receive(int peer, NetMessage m)
+    {
+        var p = _peers.Find(x => x.Id == peer);
+        if (p == null) return;
+        switch (m)
+        {
+            case Hello h when p.Name == null:
+                Join(p, h);
+                break;
+            case SetReady r when p.Name != null && Current == Phase.Lobby:
+                p.Ready = r.Ready;
+                BroadcastLobby();
+                break;
+            case IntentMsg i when Current == Phase.Match && p.PlayerId >= 0 && Match is { IsOver: false }:
+                Match.Execute(p.PlayerId, i.Intent);
+                break;
+        }
+    }
+
+    private void Join(Peer p, Hello h)
+    {
+        if (h.Protocol != NetCodec.Protocol) { Reject(p, RejectReason.WrongVersion); return; }
+        string name = NetCodec.Name(h.Name);
+        if (Current == Phase.Match)
+        {
+            // Only someone who left this match can come back, by the same name.
+            if (_away.Remove(name, out int id) && Match != null)
+            {
+                p.Name = Match.Player(id).Name;
+                p.PlayerId = id;
+                Match.SetBot(id, false);
+                Send(p, StartMessage(id));
+            }
+            else Reject(p, RejectReason.InProgress);
+            return;
+        }
+        if (HumanCount >= Balance.SpotCount) { Reject(p, RejectReason.Full); return; }
+        p.Name = UniqueName(name);
+        BroadcastLobby();
+    }
+
+    private string UniqueName(string name)
+    {
+        bool Taken(string n) => _peers.Any(x => x.Name != null && string.Equals(x.Name, n, StringComparison.OrdinalIgnoreCase));
+        if (!Taken(name)) return name;
+        for (int i = 2; ; i++)
+        {
+            string suffix = $" {i}";
+            string n = (name.Length + suffix.Length > NetCodec.MaxNameLength ? name[..(NetCodec.MaxNameLength - suffix.Length)] : name) + suffix;
+            if (!Taken(n)) return n;
+        }
+    }
+
+    private void Reject(Peer p, RejectReason reason)
+    {
+        Send(p, new Rejected(reason));
+        _kick.Add(p.Id);
+    }
+
+    /// <summary>Starts the match with everyone in the lobby plus bots. Returns false if nobody is there.</summary>
+    public bool StartMatch()
+    {
+        if (Current != Phase.Lobby) return false;
+        var humans = _peers.Where(x => x.Name != null).Take(Balance.SpotCount).ToList();
+        if (humans.Count == 0) return false;
+        var slots = humans.Select(x => new PlayerSlot(x.Name!, false)).ToList();
+        int total = Math.Clamp(Math.Max(FillTo, humans.Count), 2, Balance.SpotCount);
+        var taken = new HashSet<string>(slots.Select(s => s.Name), StringComparer.OrdinalIgnoreCase);
+        foreach (var bot in BotNames)
+        {
+            if (slots.Count >= total) break;
+            if (!taken.Contains(bot)) slots.Add(new PlayerSlot(bot, true));
+        }
+        Match = new MatchState(_newSeed(), slots);
+        Current = Phase.Match;
+        _tick = 0;
+        _overFor = 0;
+        _away.Clear();
+        for (int i = 0; i < humans.Count; i++)
+        {
+            humans[i].PlayerId = i;
+            humans[i].Ready = false;
+            Send(humans[i], StartMessage(i));
+        }
+        return true;
+    }
+
+    private MatchStart StartMessage(int playerId)
+    {
+        var m = Match!;
+        return new MatchStart(m.Seed, m.Players.Select(x => new PlayerSlot(x.Name, x.IsBot)).ToArray(), playerId,
+            m.TakeSnapshot(), m.RevealedFor(playerId).ToArray());
+    }
+
+    /// <summary>One fixed step (<see cref="Balance.Dt"/>).</summary>
+    public void Tick()
+    {
+        if (Current == Phase.Lobby)
+        {
+            if (AutoStart && HumanCount > 0 && _peers.Where(x => x.Name != null).All(x => x.Ready)) StartMatch();
+            return;
+        }
+        var m = Match!;
+        m.Tick();
+        foreach (var e in m.Events)
+        {
+            if (e is BaseRevealed r)
+            {
+                // Fog of war: only the observer learns where the base is.
+                foreach (var p in _peers.Where(x => x.PlayerId == r.ObserverId)) Send(p, new EventMsg(e));
+            }
+            else Broadcast(new EventMsg(e));
+        }
+        m.ClearEvents();
+        if (++_tick % SnapshotEvery == 0) Broadcast(new SnapshotMsg(m.TakeSnapshot()));
+
+        if (m.IsOver)
+        {
+            _overFor += Balance.Dt;
+            if (_overFor >= LobbyAfterMatch) BackToLobby();
+        }
+    }
+
+    public void BackToLobby()
+    {
+        Current = Phase.Lobby;
+        Match = null;
+        _away.Clear();
+        foreach (var p in _peers) { p.PlayerId = -1; p.Ready = false; }
+        BroadcastLobby();
+    }
+
+    private void BroadcastLobby()
+    {
+        if (Current != Phase.Lobby) return;
+        var players = _peers.Where(x => x.Name != null).Select(x => new LobbyPlayer(x.Name!, x.Ready, x.Id == HostPeer)).ToArray();
+        foreach (var p in _peers.Where(x => x.Name != null))
+            Send(p, new LobbyInfo(ServerName, FillTo, players, Array.FindIndex(players, l => l.Name == p.Name)));
+    }
+
+    /// <summary>Re-sends the lobby (after a host setting changed).</summary>
+    public void RefreshLobby() => BroadcastLobby();
+
+    private void Broadcast(NetMessage m)
+    {
+        foreach (var p in _peers.Where(x => x.Name != null)) Send(p, m);
+    }
+
+    private void Send(Peer p, NetMessage m) => _out.Add((p.Id, m));
+}

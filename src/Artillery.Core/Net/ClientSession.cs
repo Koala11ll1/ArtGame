@@ -1,0 +1,78 @@
+namespace Artillery.Core;
+
+/// <summary>
+/// One player's side of a networked game, without any transport: says hello, follows the lobby, builds the replica
+/// match on <see cref="MatchStart"/> and feeds it events and snapshots. Intents queued by the replica go back as messages.
+/// </summary>
+public sealed class ClientSession
+{
+    public enum State { Connecting, Lobby, Match, Rejected }
+
+    private readonly List<NetMessage> _out = new();
+
+    public State Current { get; private set; } = State.Connecting;
+    public RejectReason? Reason { get; private set; }
+    public LobbyInfo? Lobby { get; private set; }
+    public MatchState? Match { get; private set; }
+    public int LocalId { get; private set; } = -1;
+    public string Name { get; }
+
+    /// <summary>Raised after the lobby changed or the client went back to it.</summary>
+    public event Action? LobbyChanged;
+    /// <summary>Raised when a match starts (or is resumed after a reconnect).</summary>
+    public event Action? MatchStarted;
+    public event Action? RejectedByServer;
+
+    public ClientSession(string name)
+    {
+        Name = NetCodec.Name(name);
+        _out.Add(new Hello(Name, NetCodec.Protocol));
+    }
+
+    public void SetReady(bool ready) => _out.Add(new SetReady(ready));
+
+    /// <summary>Messages for the server, intents of the replica included.</summary>
+    public List<NetMessage> TakeOutgoing()
+    {
+        if (Match != null)
+            foreach (var i in Match.TakeOutbox()) _out.Add(new IntentMsg(i));
+        var list = new List<NetMessage>(_out);
+        _out.Clear();
+        return list;
+    }
+
+    public void Receive(NetMessage m)
+    {
+        switch (m)
+        {
+            case Rejected r:
+                Reason = r.Reason;
+                Current = State.Rejected;
+                RejectedByServer?.Invoke();
+                break;
+            case LobbyInfo l:
+                Lobby = l;
+                Match = null;
+                LocalId = -1;
+                Current = State.Lobby;
+                LobbyChanged?.Invoke();
+                break;
+            case MatchStart s:
+                var match = MatchState.Replica(s.Seed, s.Slots);
+                match.ApplySnapshot(s.State);
+                foreach (var r in s.Revealed) match.Apply(r);
+                match.ClearEvents();
+                Match = match;
+                LocalId = s.YourId;
+                Current = State.Match;
+                MatchStarted?.Invoke();
+                break;
+            case EventMsg e:
+                Match?.Apply(e.Event);
+                break;
+            case SnapshotMsg s:
+                Match?.ApplySnapshot(s.State);
+                break;
+        }
+    }
+}

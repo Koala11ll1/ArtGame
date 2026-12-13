@@ -1,0 +1,247 @@
+using System.Text;
+
+namespace Artillery.Core;
+
+/// <summary>
+/// Compact binary encoding of <see cref="NetMessage"/>s. The first byte is the message type.
+/// <see cref="Decode"/> throws <see cref="InvalidDataException"/> on anything malformed.
+/// </summary>
+public static class NetCodec
+{
+    /// <summary>Bump on any change to the messages or the rules, so old builds can't join.</summary>
+    public const int Protocol = 1;
+
+    public const int MaxNameLength = 16;
+
+    private enum M : byte { Hello = 1, SetReady, Intent, Rejected, Lobby, Start, Event, Snapshot }
+    private enum E : byte { Shot = 1, Impact, Damaged, Destroyed, Revealed, Repaired, FortStarted, FortDone, Coins, Respawned, Ended }
+    private enum I : byte { Fire = 1, BuyWeapon, Equip, Upgrade, Crew, Hold, Builder, Fort }
+
+    public static byte[] Encode(NetMessage m)
+    {
+        using var ms = new MemoryStream();
+        using var w = new BinaryWriter(ms, Encoding.UTF8);
+        switch (m)
+        {
+            case Hello h: w.Write((byte)M.Hello); w.Write(h.Name); w.Write(h.Protocol); break;
+            case SetReady r: w.Write((byte)M.SetReady); w.Write(r.Ready); break;
+            case IntentMsg i: w.Write((byte)M.Intent); Write(w, i.Intent); break;
+            case Rejected r: w.Write((byte)M.Rejected); w.Write((byte)r.Reason); break;
+            case LobbyInfo l:
+                w.Write((byte)M.Lobby); w.Write(l.ServerName); w.Write(l.FillTo); w.Write(l.You);
+                w.Write(l.Players.Length);
+                foreach (var p in l.Players) { w.Write(p.Name); w.Write(p.Ready); w.Write(p.IsHost); }
+                break;
+            case MatchStart s:
+                w.Write((byte)M.Start); w.Write(s.Seed); w.Write(s.YourId);
+                w.Write(s.Slots.Length);
+                foreach (var p in s.Slots) { w.Write(p.Name); w.Write(p.IsBot); }
+                Write(w, s.State);
+                w.Write(s.Revealed.Length);
+                foreach (var r in s.Revealed) Write(w, r);
+                break;
+            case EventMsg e: w.Write((byte)M.Event); Write(w, e.Event); break;
+            case SnapshotMsg s: w.Write((byte)M.Snapshot); Write(w, s.State); break;
+            default: throw new ArgumentException($"Unknown message {m.GetType().Name}");
+        }
+        return ms.ToArray();
+    }
+
+    public static NetMessage Decode(byte[] data)
+    {
+        try
+        {
+            using var r = new BinaryReader(new MemoryStream(data), Encoding.UTF8);
+            NetMessage m = (M)r.ReadByte() switch
+            {
+                M.Hello => new Hello(Name(r.ReadString()), r.ReadInt32()),
+                M.SetReady => new SetReady(r.ReadBoolean()),
+                M.Intent => new IntentMsg(ReadIntent(r)),
+                M.Rejected => new Rejected((RejectReason)r.ReadByte()),
+                M.Lobby => ReadLobby(r),
+                M.Start => ReadStart(r),
+                M.Event => new EventMsg(ReadEvent(r)),
+                M.Snapshot => new SnapshotMsg(ReadSnapshot(r)),
+                var t => throw new InvalidDataException($"Unknown message type {t}"),
+            };
+            if (r.BaseStream.Position != r.BaseStream.Length) throw new InvalidDataException("Trailing bytes");
+            return m;
+        }
+        catch (Exception e) when (e is EndOfStreamException or IOException or ArgumentException or DecoderFallbackException or FormatException or InvalidCastException or OverflowException)
+        {
+            throw new InvalidDataException("Malformed message", e);
+        }
+    }
+
+    /// <summary>Trims and shortens a player name; empty names become "?".</summary>
+    public static string Name(string s)
+    {
+        s = new string(s.Where(c => !char.IsControl(c)).ToArray()).Trim();
+        if (s.Length > MaxNameLength) s = s[..MaxNameLength];
+        return s.Length == 0 ? "?" : s;
+    }
+
+    private static int Count(BinaryReader r, int max)
+    {
+        int n = r.ReadInt32();
+        if (n < 0 || n > max) throw new InvalidDataException($"Bad count {n}");
+        return n;
+    }
+
+    private static LobbyInfo ReadLobby(BinaryReader r)
+    {
+        string name = r.ReadString();
+        int fill = r.ReadInt32(), you = r.ReadInt32();
+        var players = new LobbyPlayer[Count(r, 64)];
+        for (int i = 0; i < players.Length; i++) players[i] = new LobbyPlayer(r.ReadString(), r.ReadBoolean(), r.ReadBoolean());
+        return new LobbyInfo(name, fill, players, you);
+    }
+
+    private static MatchStart ReadStart(BinaryReader r)
+    {
+        ulong seed = r.ReadUInt64();
+        int you = r.ReadInt32();
+        var slots = new PlayerSlot[Count(r, Balance.SpotCount)];
+        for (int i = 0; i < slots.Length; i++) slots[i] = new PlayerSlot(r.ReadString(), r.ReadBoolean());
+        var state = ReadSnapshot(r);
+        var rev = new BaseRevealed[Count(r, 64)];
+        for (int i = 0; i < rev.Length; i++) rev[i] = (BaseRevealed)ReadEvent(r);
+        return new MatchStart(seed, slots, you, state, rev);
+    }
+
+    // ── Intents ──
+
+    private static void Write(BinaryWriter w, Intent i)
+    {
+        switch (i)
+        {
+            case FireIntent f: w.Write((byte)I.Fire); w.Write(f.Azimuth); w.Write(f.Distance); break;
+            case BuyWeaponIntent b: w.Write((byte)I.BuyWeapon); w.Write((byte)b.Weapon); break;
+            case EquipWeaponIntent e: w.Write((byte)I.Equip); w.Write((byte)e.Weapon); break;
+            case BuyUpgradeIntent u: w.Write((byte)I.Upgrade); w.Write((byte)u.Kind); break;
+            case BuyCrewIntent: w.Write((byte)I.Crew); break;
+            case SetCrewHoldIntent h: w.Write((byte)I.Hold); w.Write(h.Hold); break;
+            case BuyBuilderIntent: w.Write((byte)I.Builder); break;
+            case StartFortificationIntent: w.Write((byte)I.Fort); break;
+            default: throw new ArgumentException($"Unknown intent {i.GetType().Name}");
+        }
+    }
+
+    private static Intent ReadIntent(BinaryReader r) => (I)r.ReadByte() switch
+    {
+        I.Fire => new FireIntent(Finite(r.ReadDouble()), Finite(r.ReadDouble())),
+        I.BuyWeapon => new BuyWeaponIntent(Weapon(r)),
+        I.Equip => new EquipWeaponIntent(Weapon(r)),
+        I.Upgrade => new BuyUpgradeIntent(r.ReadByte() is var k && k < 4 ? (UpgradeKind)k : throw new InvalidDataException("Bad upgrade")),
+        I.Crew => new BuyCrewIntent(),
+        I.Hold => new SetCrewHoldIntent(r.ReadBoolean()),
+        I.Builder => new BuyBuilderIntent(),
+        I.Fort => new StartFortificationIntent(),
+        var t => throw new InvalidDataException($"Unknown intent {t}"),
+    };
+
+    private static WeaponId Weapon(BinaryReader r)
+    {
+        byte b = r.ReadByte();
+        if (b >= Balance.Weapons.Length) throw new InvalidDataException("Bad weapon");
+        return (WeaponId)b;
+    }
+
+    private static double Finite(double d) => double.IsFinite(d) ? d : throw new InvalidDataException("Not a number");
+
+    // ── Events ──
+
+    private static void Write(BinaryWriter w, Vec3 v) { w.Write(v.X); w.Write(v.Y); w.Write(v.Z); }
+    private static Vec3 Vec3(BinaryReader r) => new(r.ReadDouble(), r.ReadDouble(), r.ReadDouble());
+
+    private static void Write(BinaryWriter w, GameEvent e)
+    {
+        switch (e)
+        {
+            case ShotFired s:
+                w.Write((byte)E.Shot); w.Write(s.ShotId); w.Write(s.ShooterId); w.Write(s.SpotIndex); w.Write((byte)s.Weapon);
+                w.Write(s.Azimuth); w.Write(s.Pitch); w.Write(s.Velocity); w.Write(s.Wind.X); w.Write(s.Wind.Z); w.Write(s.Seed);
+                w.Write(s.ShellCount); w.Write(s.SpreadDeg); w.Write(s.SalvoInterval); w.Write(s.ByCrew);
+                break;
+            case ShellImpact i:
+                w.Write((byte)E.Impact); w.Write(i.ShotId); w.Write(i.ShellIndex); w.Write(i.ShooterId); w.Write((byte)i.Weapon);
+                Write(w, i.Position); w.Write(i.BlastRadius);
+                break;
+            case BaseDamaged d: w.Write((byte)E.Damaged); w.Write(d.TargetId); w.Write(d.AttackerId); w.Write(d.Damage); w.Write(d.HpLeft); break;
+            case BaseDestroyed d: w.Write((byte)E.Destroyed); w.Write(d.TargetId); w.Write(d.AttackerId); break;
+            case BaseRevealed r: w.Write((byte)E.Revealed); w.Write(r.ObserverId); w.Write(r.TargetId); w.Write(r.SpotIndex); Write(w, r.Position); break;
+            case BaseRepaired r: w.Write((byte)E.Repaired); w.Write(r.PlayerId); w.Write(r.Hp); break;
+            case FortificationStarted f: w.Write((byte)E.FortStarted); w.Write(f.PlayerId); w.Write(f.Level); break;
+            case FortificationCompleted f: w.Write((byte)E.FortDone); w.Write(f.PlayerId); w.Write(f.Level); w.Write(f.MaxHp); w.Write(f.Hp); break;
+            case CoinsChanged c: w.Write((byte)E.Coins); w.Write(c.PlayerId); w.Write(c.Coins); w.Write(c.Delta); break;
+            case PlayerRespawned p: w.Write((byte)E.Respawned); w.Write(p.PlayerId); w.Write(p.SpotIndex); break;
+            case MatchEnded m: w.Write((byte)E.Ended); w.Write(m.WinnerId); break;
+            default: throw new ArgumentException($"Unknown event {e.GetType().Name}");
+        }
+    }
+
+    private static GameEvent ReadEvent(BinaryReader r) => (E)r.ReadByte() switch
+    {
+        E.Shot => new ShotFired(r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), Weapon(r), r.ReadDouble(), r.ReadDouble(), r.ReadDouble(),
+            new Vec2(r.ReadDouble(), r.ReadDouble()), r.ReadUInt64(), r.ReadInt32(), r.ReadDouble(), r.ReadDouble(), r.ReadBoolean()),
+        E.Impact => new ShellImpact(r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), Weapon(r), Vec3(r), r.ReadDouble()),
+        E.Damaged => new BaseDamaged(r.ReadInt32(), r.ReadInt32(), r.ReadDouble(), r.ReadDouble()),
+        E.Destroyed => new BaseDestroyed(r.ReadInt32(), r.ReadInt32()),
+        E.Revealed => new BaseRevealed(r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), Vec3(r)),
+        E.Repaired => new BaseRepaired(r.ReadInt32(), r.ReadDouble()),
+        E.FortStarted => new FortificationStarted(r.ReadInt32(), r.ReadInt32()),
+        E.FortDone => new FortificationCompleted(r.ReadInt32(), r.ReadInt32(), r.ReadDouble(), r.ReadDouble()),
+        E.Coins => new CoinsChanged(r.ReadInt32(), r.ReadDouble(), r.ReadDouble()),
+        E.Respawned => new PlayerRespawned(r.ReadInt32(), r.ReadInt32()),
+        E.Ended => new MatchEnded(r.ReadInt32()),
+        var t => throw new InvalidDataException($"Unknown event {t}"),
+    };
+
+    // ── Snapshots ──
+
+    private static void Write(BinaryWriter w, MatchSnapshot s)
+    {
+        w.Write(s.Time);
+        w.Write(s.Players.Length);
+        foreach (var p in s.Players)
+        {
+            w.Write(p.SpotIndex); w.Write(p.Hp); w.Write(p.Coins); w.Write(p.Alive); w.Write(p.IsBot); w.Write(p.RespawnTimer);
+            w.Write(p.ReloadTimer); w.Write(p.ReadyTime); w.Write((byte)p.Weapon); w.Write(p.Kills); w.Write(p.Deaths);
+            w.Write(p.DamageDealt); w.Write(p.Crew); w.Write(p.CrewHold);
+            w.Write(p.Order.HasValue);
+            if (p.Order is { } o) { w.Write(o.Azimuth); w.Write(o.Distance); }
+            w.Write(p.Builders); w.Write(p.FortLevel); w.Write(p.BuildingLevel); w.Write(p.BuildProgress); w.Write(p.LastDamagedAt);
+            w.Write(p.OwnedMask);
+            w.Write(p.Upgrades.Length);
+            foreach (var u in p.Upgrades) w.Write(u);
+        }
+    }
+
+    private static MatchSnapshot ReadSnapshot(BinaryReader r)
+    {
+        double time = r.ReadDouble();
+        var players = new PlayerSnapshot[Count(r, Balance.SpotCount)];
+        for (int i = 0; i < players.Length; i++)
+        {
+            int spot = r.ReadInt32();
+            if (spot < 0 || spot >= Balance.SpotCount) throw new InvalidDataException("Bad spot");
+            double hp = r.ReadDouble(), coins = r.ReadDouble();
+            bool alive = r.ReadBoolean(), bot = r.ReadBoolean();
+            double respawn = r.ReadDouble(), reload = r.ReadDouble(), ready = r.ReadDouble();
+            var weapon = Weapon(r);
+            int kills = r.ReadInt32(), deaths = r.ReadInt32();
+            double dmg = r.ReadDouble();
+            int crew = r.ReadInt32();
+            bool hold = r.ReadBoolean();
+            CrewOrder? order = r.ReadBoolean() ? new CrewOrder(r.ReadDouble(), r.ReadDouble()) : null;
+            int builders = r.ReadInt32(), fort = r.ReadInt32(), building = r.ReadInt32();
+            double progress = r.ReadDouble(), lastDamaged = r.ReadDouble();
+            int owned = r.ReadInt32();
+            var ups = new int[Count(r, 8)];
+            for (int k = 0; k < ups.Length; k++) ups[k] = r.ReadInt32();
+            players[i] = new PlayerSnapshot(spot, hp, coins, alive, bot, respawn, reload, ready, weapon, kills, deaths, dmg, crew, hold,
+                order, builders, fort, building, progress, lastDamaged, owned, ups);
+        }
+        return new MatchSnapshot(time, players);
+    }
+}
