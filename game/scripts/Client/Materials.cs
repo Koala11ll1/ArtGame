@@ -58,6 +58,10 @@ public static class Materials
             ["flame"] = Emissive(new Color(1.0f, 0.55f, 0.15f), 6.0f),
             ["rocket_tip"] = Std(new Color(0.45f, 0.08f, 0.05f), 0.5f, 0.3f),
             ["brass"] = Std(new Color(0.55f, 0.42f, 0.18f), 0.35f, 0.9f),
+            ["uniform"] = Std(new Color(0.20f, 0.22f, 0.14f), 0.95f),
+            ["gear"] = Std(new Color(0.13f, 0.14f, 0.09f), 0.9f),
+            ["helmet"] = Std(new Color(0.16f, 0.18f, 0.12f), 0.6f, 0.2f),
+            ["skin"] = Std(new Color(0.62f, 0.45f, 0.36f), 0.7f),
             ["foliage"] = new StandardMaterial3D
             {
                 VertexColorUseAsAlbedo = true,

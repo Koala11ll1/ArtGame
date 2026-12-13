@@ -21,7 +21,7 @@ public partial class ShopPanel : PanelContainer
         s.AddThemeStyleboxOverride("panel", UiStyle.Box(new Color(0.02f, 0.03f, 0.05f, 0.92f), pad: 22));
         s.SetAnchorsPreset(LayoutPreset.Center);
         s.CustomMinimumSize = new Vector2(820, 0);
-        s.Position = new Vector2(-410, -330);
+        s.Position = new Vector2(-410, -385);
         var root = new VBoxContainer();
         var header = new HBoxContainer();
         var title = UiStyle.Label(T("shop.title"), 30, UiStyle.Accent);
@@ -57,8 +57,9 @@ public partial class ShopPanel : PanelContainer
     {
         var me = _host.Match.Player(_me);
         var affordable = string.Concat(Balance.Weapons.Select(w => me.Coins >= w.Price ? '1' : '0'))
-            + string.Concat(Balance.UpgradePrices.Select(p => me.Coins >= p ? '1' : '0'));
-        return $"{me.Weapon}|{string.Join(",", me.OwnedWeapons.OrderBy(w => w))}|{string.Join(",", me.UpgradeLevels)}|{affordable}";
+            + string.Concat(Balance.UpgradePrices.Select(p => me.Coins >= p ? '1' : '0'))
+            + string.Concat(Balance.CrewPrices.Select(p => me.Coins >= p ? '1' : '0'));
+        return $"{me.Weapon}|{me.Crew}|{string.Join(",", me.OwnedWeapons.OrderBy(w => w))}|{string.Join(",", me.UpgradeLevels)}|{affordable}";
     }
 
     private void Rebuild()
@@ -90,6 +91,25 @@ public partial class ShopPanel : PanelContainer
                 btn.Pressed += () => { m.BuyWeapon(_me, w.Id); Rebuild(); };
             }
             btn.CustomMinimumSize = new Vector2(170, 40);
+            row.AddChild(btn);
+            _list.AddChild(row);
+        }
+        _list.AddChild(new HSeparator());
+        _list.AddChild(UiStyle.Label(T("shop.crew"), 20, UiStyle.Dim));
+        {
+            var row = new HBoxContainer();
+            var info = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            bool full = me.Crew >= Balance.MaxCrew;
+            double delay = Balance.CrewDelay[full ? Balance.MaxCrew - 1 : me.Crew];
+            info.AddChild(UiStyle.Label(full ? T("shop.crew_full") : T("shop.crew_next"), 18));
+            info.AddChild(UiStyle.Label(T("shop.crew_desc", delay.ToString("0.0")), 14, UiStyle.Dim));
+            row.AddChild(info);
+            row.AddChild(UiStyle.Label(new string('■', me.Crew) + new string('□', Balance.MaxCrew - me.Crew) + "   ", 20, UiStyle.Accent));
+            Button btn = full
+                ? new Button { Text = T("shop.max"), Disabled = true }
+                : new Button { Text = T("shop.buy", Balance.CrewPrices[me.Crew]), Disabled = me.Coins < Balance.CrewPrices[me.Crew] };
+            btn.Pressed += () => { m.BuyCrew(_me); Rebuild(); };
+            btn.CustomMinimumSize = new Vector2(170, 38);
             row.AddChild(btn);
             _list.AddChild(row);
         }

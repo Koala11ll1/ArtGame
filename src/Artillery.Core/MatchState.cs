@@ -99,19 +99,32 @@ public sealed class MatchState
 
     public FireResult Fire(int playerId, double azimuth, double distance)
     {
-        if (IsOver) return FireResult.MatchOver;
         var p = _players[playerId];
+        var r = CanShoot(p, distance);
+        if (r != FireResult.Ok) return r;
+        p.Order = new CrewOrder(Normalize(azimuth), distance);
+        Launch(p, azimuth, distance, byCrew: false);
+        return FireResult.Ok;
+    }
+
+    private FireResult CanShoot(PlayerState p, double distance)
+    {
+        if (IsOver) return FireResult.MatchOver;
         if (!p.Alive) return FireResult.Dead;
         if (p.ReloadTimer > 0) return FireResult.Reloading;
-        var stats = p.Stats;
-        if (distance > stats.Range + 1e-6) return FireResult.OutOfRange;
+        if (distance > p.Stats.Range + 1e-6) return FireResult.OutOfRange;
         if (distance < Balance.MinFireDistance) return FireResult.TooClose;
+        return FireResult.Ok;
+    }
 
+    private void Launch(PlayerState p, double azimuth, double distance, bool byCrew)
+    {
+        var stats = p.Stats;
         double v = stats.LaunchSpeed;
         var shot = new ShotFired(
             _nextShotId++, p.Id, p.SpotIndex, p.Weapon,
             Normalize(azimuth), Ballistics.PitchFor(distance, v), v, CurrentWind,
-            _rng.NextULong(), stats.ShellCount, stats.SpreadDeg, stats.SalvoInterval);
+            _rng.NextULong(), stats.ShellCount, stats.SpreadDeg, stats.SalvoInterval, byCrew);
 
         var origin = MuzzleOf(p);
         for (int i = 0; i < shot.ShellCount; i++)
@@ -129,9 +142,20 @@ public sealed class MatchState
             });
         }
         p.ReloadTimer = stats.Reload;
+        p.ReadyTime = 0;
         _events.Add(shot);
-        return FireResult.Ok;
     }
+
+    /// <summary>The crew fires the last order once the player has had <see cref="Balance.CrewDelay"/> to act.</summary>
+    private void CrewTick(PlayerState p)
+    {
+        if (p.Crew <= 0 || p.CrewHold || p.Order is not { } o) return;
+        if (p.ReadyTime < Balance.CrewDelay[p.Crew - 1]) return;
+        // A weapon with less range than the order: the crew waits for a new one.
+        if (CanShoot(p, o.Distance) != FireResult.Ok) return;
+        Launch(p, o.Azimuth, o.Distance, byCrew: true);
+    }
+
 
     public ShopResult BuyWeapon(int playerId, WeaponId id)
     {
@@ -170,6 +194,19 @@ public sealed class MatchState
         return ShopResult.Ok;
     }
 
+    public ShopResult BuyCrew(int playerId)
+    {
+        var p = _players[playerId];
+        if (p.Crew >= Balance.MaxCrew) return ShopResult.MaxLevel;
+        int price = Balance.CrewPrices[p.Crew];
+        if (p.Coins < price) return ShopResult.NotEnoughCoins;
+        AddCoins(p, -price);
+        p.Crew++;
+        return ShopResult.Ok;
+    }
+
+    public void SetCrewHold(int playerId, bool hold) => _players[playerId].CrewHold = hold;
+
     // ───────────── Simulation ─────────────
 
     /// <summary>Advances the match by real time, internally in fixed steps of <see cref="Balance.Dt"/>.</summary>
@@ -196,6 +233,8 @@ public sealed class MatchState
             {
                 p.Coins += Balance.PassiveIncomePerSec * dt;
                 if (p.ReloadTimer > 0) p.ReloadTimer = Math.Max(0, p.ReloadTimer - dt);
+                else p.ReadyTime += dt;
+                CrewTick(p);
             }
             else
             {
@@ -255,6 +294,7 @@ public sealed class MatchState
         target.Alive = false;
         target.Deaths++;
         target.RespawnTimer = Balance.RespawnDelay;
+        target.Order = null; // the old aim means nothing from a new spot
         AddCoins(target, -target.Coins * Balance.DeathCoinPenalty);
         attacker.Kills++;
         AddCoins(attacker, Balance.KillBonus);

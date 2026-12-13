@@ -121,6 +121,18 @@ public class MatchTests
     }
 
     [Fact]
+    public void DestroyedBaseForgetsCrewOrderButKeepsCrew()
+    {
+        var m = CloseDuel();
+        m.SetCoins(1, Balance.CrewPrices[0]);
+        Assert.Equal(ShopResult.Ok, m.BuyCrew(1));
+        Assert.Equal(FireResult.Ok, m.Fire(1, 0.5, 300));
+        HitUntil(m, 0, 1, () => !m.Player(1).Alive);
+        Assert.Null(m.Player(1).Order);
+        Assert.Equal(1, m.Player(1).Crew);
+    }
+
+    [Fact]
     public void DestroyedBaseLosesCoinsAndRespawnsOnFreeSpot()
     {
         var m = CloseDuel();

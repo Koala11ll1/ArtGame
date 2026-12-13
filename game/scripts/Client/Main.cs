@@ -7,7 +7,7 @@ using NightArtillery.Server;
 
 namespace NightArtillery.Client;
 
-/// <summary>Command line: -- --seed 42 --bots 5 --name Vlad --lang en --no-volumetric --screenshots DIR</summary>
+/// <summary>Command line: -- --seed 42 --bots 5 --name Vlad --lang en --no-volumetric --screenshots DIR --preview DIR</summary>
 public sealed class GameArgs
 {
     public ulong Seed = 2024;
@@ -17,6 +17,7 @@ public sealed class GameArgs
     public bool VolumetricFog = true;
     public float TreeDensity = 1f;
     public string? ScreenshotDir;
+    public string? PreviewDir;
 
     public static GameArgs Parse(string[] a)
     {
@@ -33,6 +34,7 @@ public sealed class GameArgs
                 case "--no-volumetric": g.VolumetricFog = false; break;
                 case "--trees": g.TreeDensity = Math.Clamp(float.Parse(Next(), System.Globalization.CultureInfo.InvariantCulture), 0f, 4f); break;
                 case "--screenshots": g.ScreenshotDir = Next(); break;
+                case "--preview": g.PreviewDir = Next(); break;
             }
         }
         return g;
@@ -60,6 +62,13 @@ public partial class Main : Node3D
     {
         Args = GameArgs.Parse(OS.GetCmdlineUserArgs());
         Localization.Install(Args.Locale);
+        if (Args.PreviewDir != null)
+        {
+            SetProcess(false);
+            SetProcessUnhandledInput(false);
+            AddChild(ModelPreview.Create(Args.PreviewDir));
+            return;
+        }
 
         var slots = new List<PlayerSlot> { new(Args.Name, false) };
         string[] botNames = { "Ворон", "Сокіл", "Беркут", "Яструб", "Пугач", "Шуліка", "Лунь", "Кречет", "Орлан" };
@@ -153,6 +162,7 @@ public partial class Main : Node3D
                     if (Map.Visible) Map.CenterOnMe();
                     break;
                 case Key.B: Shop.Toggle(); break;
+                case Key.G: Host.Match.SetCrewHold(LocalId, !Host.Match.Player(LocalId).CrewHold); break;
                 case Key.C: Cam.Mode = Cam.Mode == CameraMode.Shell ? CameraMode.Weapon : CameraMode.Shell; break;
                 case Key.Key1: Host.Match.EquipWeapon(LocalId, WeaponId.Mortar82); break;
                 case Key.Key2: Host.Match.EquipWeapon(LocalId, WeaponId.Mortar120); break;

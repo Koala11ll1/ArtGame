@@ -55,14 +55,15 @@ public static class CastleModel
 
         // Battlements on the outer edge, a low parapet on the inner edge
         float o = Half + WallT / 2 - 0.35f, i = Half - WallT / 2 + 0.2f;
-        b.Merlons("stone", new Vector3(-inner, 0, -o), new Vector3(inner, 0, -o), WallH - 1, 0.7f);
-        b.Merlons("stone", new Vector3(-inner, 0, o), new Vector3(-5, 0, o), WallH - 1, 0.7f);
-        b.Merlons("stone", new Vector3(5, 0, o), new Vector3(inner, 0, o), WallH - 1, 0.7f);
-        b.Merlons("stone", new Vector3(-o, 0, -inner), new Vector3(-o, 0, inner), WallH - 1, 0.7f);
-        b.Merlons("stone", new Vector3(o, 0, -inner), new Vector3(o, 0, inner), WallH - 1, 0.7f);
-        b.Box("stone", new Vector3(0, WallH - 0.6f, -i), new Vector3(inner * 2, 0.8f, 0.4f));
-        b.Box("stone", new Vector3(-i, WallH - 0.6f, 0), new Vector3(0.4f, 0.8f, inner * 2));
-        b.Box("stone", new Vector3(i, WallH - 0.6f, 0), new Vector3(0.4f, 0.8f, inner * 2));
+        // Wall tops are at WallH: battlements and parapet stand on them so the guards are covered to the chest.
+        b.Merlons("stone", new Vector3(-inner, 0, -o), new Vector3(inner, 0, -o), WallH, 0.7f);
+        b.Merlons("stone", new Vector3(-inner, 0, o), new Vector3(-5, 0, o), WallH, 0.7f);
+        b.Merlons("stone", new Vector3(5, 0, o), new Vector3(inner, 0, o), WallH, 0.7f);
+        b.Merlons("stone", new Vector3(-o, 0, -inner), new Vector3(-o, 0, inner), WallH, 0.7f);
+        b.Merlons("stone", new Vector3(o, 0, -inner), new Vector3(o, 0, inner), WallH, 0.7f);
+        b.Box("stone", new Vector3(0, WallH + 0.35f, -i), new Vector3(inner * 2, 0.7f, 0.4f));
+        b.Box("stone", new Vector3(-i, WallH + 0.35f, 0), new Vector3(0.4f, 0.7f, inner * 2));
+        b.Box("stone", new Vector3(i, WallH + 0.35f, 0), new Vector3(0.4f, 0.7f, inner * 2));
 
         // Buttresses on the outside
         for (int k = -1; k <= 1; k += 2)

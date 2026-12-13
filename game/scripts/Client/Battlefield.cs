@@ -12,6 +12,7 @@ public partial class BaseView : Node3D
     public int PlayerId;
     public WeaponRig Weapon = null!;
     public Node3D Castle = null!;
+    public CrewView Crew = null!;
     private Node3D? _fires;
     private WeaponId _weaponId;
 
@@ -20,6 +21,9 @@ public partial class BaseView : Node3D
         var v = new BaseView { PlayerId = playerId, Name = $"Base_{playerId}" };
         v.Castle = CastleModel.Build(team, (ulong)(playerId * 7919 + 13));
         v.AddChild(v.Castle);
+        v.AddChild(SentryView.Create(team, (ulong)(playerId * 31 + 5)));
+        v.Crew = CrewView.Create(team);
+        v.AddChild(v.Crew);
         v.SetWeapon(weapon);
         return v;
     }
@@ -127,6 +131,7 @@ public partial class Battlefield : Node3D
                 v.Weapon.SetAim((float)shot.Azimuth, (float)shot.Pitch);
                 v.SetWeapon(shot.Weapon);
                 v.Weapon.Kick();
+                v.Crew.OnShot();
                 if (v.Visible)
                 {
                     var flash = MuzzleFlash.Create(shot.Weapon switch
@@ -174,6 +179,12 @@ public partial class Battlefield : Node3D
 
     public override void _Process(double delta)
     {
+        foreach (var p in _match.Players)
+        {
+            var b = _bases[p.Id];
+            b.Crew.Tick(p.Weapon, 1 + p.Crew, (float)p.ReloadProgress, b.Weapon.Yaw.Rotation.Y, (float)delta);
+        }
+
         var alive = new HashSet<(int, int)>();
         foreach (var s in _match.Shells)
         {

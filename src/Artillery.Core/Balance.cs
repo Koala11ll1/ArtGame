@@ -89,6 +89,14 @@ public static class Balance
     /// <summary>Blast radius bonus per level (additive): +15%.</summary>
     public const double UpgradeRadiusStep = 0.15;
 
+    // Crew: hired gunners keep firing the player's last aim on their own.
+    // Not in the prototype: chosen so a full crew costs about as much as the howitzer + one upgrade.
+    public const int MaxCrew = 3;
+    public static readonly int[] CrewPrices = { 400, 650, 950 };
+    /// <summary>Seconds a reloaded weapon waits before the crew fires it, for 1, 2, 3 hired gunners.
+    /// The player always gets this window to fire (and re-aim) first.</summary>
+    public static readonly double[] CrewDelay = { 3.0, 1.6, 0.6 };
+
     // Bots
     public const double BotFirstShotError = 85;
     public const double BotErrorDecay = 0.55;

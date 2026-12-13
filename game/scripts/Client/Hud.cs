@@ -14,7 +14,7 @@ public partial class Hud : Control
     private AimController _aim = null!;
     private Camera3D _cam = null!;
 
-    private Label _name = null!, _hpText = null!, _coins = null!, _weapon = null!, _reloadText = null!, _aimText = null!;
+    private Label _name = null!, _hpText = null!, _coins = null!, _weapon = null!, _reloadText = null!, _aimText = null!, _crewText = null!;
     private ProgressBar _hp = null!, _reload = null!;
     private Label _incoming = null!, _center = null!, _centerSub = null!, _hint = null!;
     private WindGauge _wind = null!;
@@ -73,6 +73,9 @@ public partial class Hud : Control
         _reloadText = UiStyle.Label("", 14, UiStyle.Dim);
         _reloadText.HorizontalAlignment = HorizontalAlignment.Center;
         bc.AddChild(_reloadText);
+        _crewText = UiStyle.Label("", 14, new Color(0.75f, 0.85f, 0.6f));
+        _crewText.HorizontalAlignment = HorizontalAlignment.Center;
+        bc.AddChild(_crewText);
         _aimText = UiStyle.Label("", 24);
         _aimText.HorizontalAlignment = HorizontalAlignment.Center;
         bc.AddChild(_aimText);
@@ -157,6 +160,17 @@ public partial class Hud : Control
         }
     }
 
+    private static string CrewStatus(PlayerState me)
+    {
+        if (me.Crew <= 0) return "";
+        if (me.CrewHold) return T("crew.hold", me.Crew);
+        if (me.Order is not { } o) return T("crew.no_order", me.Crew);
+        if (o.Distance > me.Stats.Range) return T("crew.out_of_range", me.Crew);
+        if (!me.CanFire) return T("crew.loading", me.Crew);
+        double left = System.Math.Max(0, Balance.CrewDelay[me.Crew - 1] - me.ReadyTime);
+        return T("crew.firing_in", me.Crew, left.ToString("0.0"));
+    }
+
     public void FlashIncoming(double seconds) => _incomingUntil = _now + seconds;
 
     private void AddFeed(string text, Color color)
@@ -187,6 +201,8 @@ public partial class Hud : Control
         _weapon.Text = T(Balance.Weapon(me.Weapon).Key);
         _reload.Value = me.ReloadProgress;
         _reloadText.Text = me.CanFire ? T("hud.ready") : $"{T("hud.reload")} {T("unit.s_value", me.ReloadTimer.ToString("0.0"))}";
+        _crewText.Visible = me.Crew > 0;
+        _crewText.Text = CrewStatus(me);
         _aimText.Text = $"{T("hud.azimuth")} {Mathf.RadToDeg((float)_aim.Azimuth):000.0}°   ·   {T("hud.distance")} {_aim.Distance:0} / {T("unit.m_value", stats.Range.ToString("0"))}";
 
         var wind = m.CurrentWind;

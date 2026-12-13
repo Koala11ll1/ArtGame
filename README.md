@@ -22,7 +22,8 @@ godot --path game -- --seed 7 --bots 7 --name Vlad --lang en
 
 Client options (after `--`): `--seed N`, `--bots N` (1–9), `--name X`, `--lang uk|en`,
 `--no-volumetric` (turn off volumetric fog on weak GPUs), `--trees 0.5` (tree density),
-`--screenshots DIR` (scripted camera tour that saves PNGs and quits, use with `--fixed-fps 30`).
+`--screenshots DIR` (scripted camera tour that saves PNGs and quits, use with `--fixed-fps 30`),
+`--preview DIR` (dev: renders gun crews, soldier poses and sentries to PNGs in a few minutes and quits).
 
 ## Controls
 
@@ -35,6 +36,7 @@ Client options (after `--`): `--seed N`, `--bots N` (1–9), `--name X`, `--lang
 | M | tactical map (LMB on the map aims) |
 | B | arsenal (buy / equip / upgrade) |
 | 1–4 | equip an owned weapon |
+| G | crew: hold fire / resume |
 | C | shell camera |
 | Tab | scoreboard |
 | F12 | screenshot to `user://` |

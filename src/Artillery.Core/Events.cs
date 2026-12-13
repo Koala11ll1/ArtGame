@@ -6,7 +6,7 @@ public abstract record GameEvent;
 public sealed record ShotFired(
     int ShotId, int ShooterId, int SpotIndex, WeaponId Weapon,
     double Azimuth, double Pitch, double Velocity, Vec2 Wind, ulong Seed, int ShellCount,
-    double SpreadDeg, double SalvoInterval) : GameEvent;
+    double SpreadDeg, double SalvoInterval, bool ByCrew = false) : GameEvent;
 
 public sealed record ShellImpact(int ShotId, int ShellIndex, int ShooterId, WeaponId Weapon, Vec3 Position, double BlastRadius) : GameEvent;
 
