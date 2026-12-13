@@ -1,0 +1,187 @@
+using Godot;
+using NightArtillery.Client.Models;
+
+namespace NightArtillery.Client;
+
+/// <summary>
+/// Where a person can stand inside the castle, in base-local metres (origin = base centre on the ground).
+/// Matches <see cref="CastleModel"/>: the paved yard, the stairs up the west wall, the four wall walks
+/// behind their battlements and the corner towers joining them. Cosmetic only: walking has no game rules.
+/// </summary>
+public static class CastleWalk
+{
+    /// <summary>Highest step a person climbs; anything higher blocks, any drop is fine.</summary>
+    public const float MaxStep = 1.2f;
+    private const float Walk = CastleModel.WallH;
+    private static readonly float YardEdge = CastleModel.Half - CastleModel.WallT / 2 - 0.35f;
+    private static readonly float WalkInner = CastleModel.Half - CastleModel.WallT / 2 + 0.55f;
+    private static readonly float WalkOuter = CastleModel.Half + CastleModel.WallT / 2 - 0.75f;
+    private static readonly float WallRun = CastleModel.Half - CastleModel.TowerR + 0.6f;
+
+    // Stairs: 8 steps along +z against the west wall (BuildYard).
+    private const float StairX0 = -CastleModel.Half + 1.2f, StairX1 = -CastleModel.Half + 3.2f;
+    private const float StairZ0 = 3.55f, StairDepth = 0.9f;
+    private const int StairSteps = 8;
+    private const float LandingZ0 = StairZ0 + (StairSteps - 1) * StairDepth - 0.45f, LandingZ1 = StairZ0 + StairSteps * StairDepth;
+
+    /// <summary>Floor height at a point, or null where a person cannot stand (buildings, battlements, outside).</summary>
+    public static float? Floor(float x, float z)
+    {
+        float ax = Mathf.Abs(x), az = Mathf.Abs(z);
+
+        // Corner towers: a doorway on each side links the wall walks through the tower floor.
+        var corner = new Vector2(Mathf.Sign(x) * CastleModel.Half, Mathf.Sign(z) * CastleModel.Half);
+        if (new Vector2(x, z).DistanceTo(corner) < CastleModel.TowerR - 0.4f) return Walk;
+
+        // Stairs and the gap in the parapet at their top.
+        if (x >= StairX0 && x <= StairX1 && z >= StairZ0 && z <= LandingZ1)
+            return 1 + 0.95f * Mathf.Min(StairSteps - 1, Mathf.FloorToInt((z - StairZ0) / StairDepth));
+        if (x < StairX0 && x > -WalkInner - 0.01f && z >= LandingZ0 && z <= LandingZ1)
+            return Walk;
+
+        // Wall walks between the inner parapet and the battlements; the gatehouse cuts the south one.
+        bool onWestEast = ax >= WalkInner && ax <= WalkOuter && az <= WallRun;
+        bool onNorthSouth = az >= WalkInner && az <= WalkOuter && ax <= WallRun && !(z > 0 && ax < 6.6f);
+        if (onWestEast || onNorthSouth) return Walk;
+
+        if (ax > YardEdge || az > YardEdge) return null;
+        return Blocked(x, z) ? null : 0;
+    }
+
+    private static bool Blocked(float x, float z)
+    {
+        if (x * x + z * z < 6.2f * 6.2f) return true; // sandbag ring around the weapon
+        if (InBox(x, z, -10.5f, -10.5f, 5.9f, 5.9f)) return true; // keep
+        if (InBox(x, z, 11f, -11.5f, 4.3f, 3.6f)) return true; // hall
+        if (InBox(x, z, -12f, -1f, 1.4f, 2.3f)) return true; // hay cart
+        if (InBox(x, z, -12f, 12.5f, 2.6f, 3.2f)) return true; // barrels
+        if (InBox(x, z, 13.6f, 11.6f, 3.2f, 4.2f)) return true; // crates
+        foreach (var b in Braziers)
+            if (new Vector2(x, z).DistanceSquaredTo(b) < 0.8f * 0.8f) return true;
+        return false;
+    }
+
+    private static readonly Vector2[] Braziers = { new(-10, 9), new(10, 9), new(-4, -6.5f), new(13, 1) };
+
+    private static bool InBox(float x, float z, float cx, float cz, float hx, float hz) =>
+        Mathf.Abs(x - cx) < hx && Mathf.Abs(z - cz) < hz;
+
+    /// <summary>Moves from a point by a step, sliding along whatever blocks it.</summary>
+    public static (Vector2 pos, float floor) Move(Vector2 from, float floor, Vector2 step)
+    {
+        foreach (var s in new[] { step, new Vector2(step.X, 0), new Vector2(0, step.Y) })
+        {
+            if (s.LengthSquared() < 1e-8f) continue;
+            var to = from + s;
+            if (Floor(to.X, to.Y) is { } f && f - floor <= MaxStep) return (to, f);
+        }
+        return (from, floor);
+    }
+
+    /// <summary>Where the player appears on leaving the gun: just south of the sandbags.</summary>
+    public static readonly Vector2 Start = new(0, 7.4f);
+}
+
+/// <summary>The player as a person walking around their own castle, with a third-person camera.</summary>
+public partial class OnFootWalker : Node3D
+{
+    private const float WalkSpeed = 3.2f, RunSpeed = 6.5f;
+    private Soldier _man = null!;
+    private Vector2 _pos = CastleWalk.Start;
+    private float _floor, _shownFloor, _phase;
+    public float Yaw;
+    public float Pitch = -0.25f;
+    public float Distance = 4.6f;
+    public System.Func<Vector3> BaseOrigin = null!;
+    public System.Func<bool> InputBlocked = () => false;
+
+    public static OnFootWalker Create(Color team)
+    {
+        var w = new OnFootWalker { Name = "OnFoot", Visible = false };
+        w._man = Soldier.Create(team, Outfit.Gunner, 0.37f);
+        w.AddChild(w._man);
+        return w;
+    }
+
+    public bool Active => Visible;
+
+    public void Enter(float facing)
+    {
+        _pos = CastleWalk.Start;
+        _floor = _shownFloor = 0;
+        Yaw = facing;
+        Visible = true;
+        Place();
+    }
+
+    public void Leave() => Visible = false;
+
+    /// <summary>Dev (screenshots): put the man somewhere directly.</summary>
+    public void Teleport(Vector2 pos, float yaw)
+    {
+        _pos = pos;
+        _floor = _shownFloor = CastleWalk.Floor(pos.X, pos.Y) ?? 0;
+        Yaw = yaw;
+        Place();
+    }
+
+    public void Look(Vector2 mouse, float sens)
+    {
+        Yaw += mouse.X * 0.0035f * sens;
+        Pitch = Mathf.Clamp(Pitch - mouse.Y * 0.003f * sens, -1.1f, 0.45f);
+    }
+
+    public override void _Process(double delta)
+    {
+        if (!Visible) return;
+        float dt = (float)delta;
+        var input = Vector2.Zero;
+        if (!InputBlocked())
+        {
+            if (Input.IsKeyPressed(Key.W)) input.Y -= 1;
+            if (Input.IsKeyPressed(Key.S)) input.Y += 1;
+            if (Input.IsKeyPressed(Key.A)) input.X -= 1;
+            if (Input.IsKeyPressed(Key.D)) input.X += 1;
+        }
+        bool run = Input.IsKeyPressed(Key.Shift);
+        if (input.LengthSquared() > 0)
+        {
+            // Camera-relative: forward is where the camera looks (azimuth convention: 0 = −Z, clockwise).
+            var fwd = new Vector2(Mathf.Sin(Yaw), -Mathf.Cos(Yaw));
+            var right = new Vector2(Mathf.Cos(Yaw), Mathf.Sin(Yaw));
+            var dir = (fwd * -input.Y + right * input.X).Normalized();
+            float speed = run ? RunSpeed : WalkSpeed;
+            // Small sub-steps so fast frames cannot skip through a thin wall.
+            var step = dir * speed * dt;
+            int n = Mathf.Max(1, Mathf.CeilToInt(step.Length() / 0.25f));
+            for (int i = 0; i < n; i++) (_pos, _floor) = CastleWalk.Move(_pos, _floor, step / n);
+            _man.Rotation = new Vector3(0, Mathf.Atan2(-dir.X, -dir.Y), 0);
+            _phase += dt * (run ? 11f : 6.5f);
+            _man.Snap(Pose.Walk(_phase));
+        }
+        else
+        {
+            _man.Target = Pose.Stand;
+        }
+        // Climb smoothly, fall quickly.
+        _shownFloor = _floor > _shownFloor
+            ? Mathf.MoveToward(_shownFloor, _floor, dt * 6f)
+            : Mathf.MoveToward(_shownFloor, _floor, dt * 14f);
+        Place();
+    }
+
+    private void Place()
+    {
+        var origin = BaseOrigin();
+        _man.GlobalPosition = origin + new Vector3(_pos.X, _shownFloor + 0.06f, _pos.Y);
+    }
+
+    /// <summary>Third-person camera pose: behind and above the man, looking past him.</summary>
+    public (Vector3 from, Vector3 lookAt) CameraPose()
+    {
+        var head = _man.GlobalPosition + Vector3.Up * 1.6f;
+        var look = new Vector3(Mathf.Sin(Yaw) * Mathf.Cos(Pitch), Mathf.Sin(Pitch), -Mathf.Cos(Yaw) * Mathf.Cos(Pitch));
+        var from = head - look * Distance + Vector3.Up * 0.5f;
+        return (from, head + look * 6);
+    }
+}

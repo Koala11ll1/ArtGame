@@ -135,6 +135,8 @@ public partial class Battlefield : Node3D
 
     private MatchState _match = null!;
     private int _localId;
+    /// <summary>The local player left the gun (one man fewer at it).</summary>
+    public bool LocalOnFoot;
     private readonly Dictionary<int, BaseView> _bases = new();
     private readonly Dictionary<(int shot, int shell), ShellView> _shells = new();
     private readonly Queue<Node3D> _craters = new();
@@ -235,7 +237,9 @@ public partial class Battlefield : Node3D
         foreach (var p in _match.Players)
         {
             var b = _bases[p.Id];
-            b.Crew.Tick(p.Weapon, 1 + p.Crew, (float)p.ReloadProgress, b.Weapon.Yaw.Rotation.Y, (float)delta);
+            // The player is one of the men at the gun unless they walked off.
+            int men = (p.Id == _localId && LocalOnFoot ? 0 : 1) + p.Crew;
+            b.Crew.Tick(p.Weapon, men, (float)p.ReloadProgress, b.Weapon.Yaw.Rotation.Y, (float)delta);
             b.UpdateWorks(p, _match.ActivityOf(p.Id), (float)delta);
         }
 

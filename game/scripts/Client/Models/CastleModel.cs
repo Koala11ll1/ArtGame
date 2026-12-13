@@ -88,6 +88,14 @@ public static class CastleModel
         const int seg = 18;
         b.Cylinder("stone", c + Vector3.Down * 2, TowerR + 0.5f, TowerR, 3.0f, seg, capTop: false);
         b.Cylinder("stone", c + Vector3.Up * 1, TowerR, TowerR, TowerH - 1, seg, capTop: true);
+        // Doorways from the wall walks into the tower.
+        foreach (var dir in new[] { new Vector3(-Mathf.Sign(c.X), 0, 0), new Vector3(0, 0, -Mathf.Sign(c.Z)) })
+        {
+            var d = c + dir * (TowerR + 0.02f) + Vector3.Up * (WallH + 1.15f);
+            var size = dir.X != 0 ? new Vector3(0.08f, 2.3f, 1.3f) : new Vector3(1.3f, 2.3f, 0.08f);
+            b.Box("dark", d, size);
+            b.Box("stone_dark", d + Vector3.Up * 1.25f + dir * 0.06f, dir.X != 0 ? new Vector3(0.2f, 0.25f, 1.7f) : new Vector3(1.7f, 0.25f, 0.2f));
+        }
         // Corbelled top ring
         b.Cylinder("stone_dark", c + Vector3.Up * (TowerH - 0.6f), TowerR, TowerR + 0.6f, 0.6f, seg, capTop: false);
         b.Cylinder("stone", c + Vector3.Up * TowerH, TowerR + 0.6f, TowerR + 0.6f, 0.5f, seg, capTop: true);

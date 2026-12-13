@@ -153,6 +153,8 @@ public partial class Hud : Control
 
     public void ShowHints(bool v) => _hint.Visible = v;
 
+    public void SetOnFoot(bool on) => _hint.Text = T(on ? "hud.hint_foot" : "hud.hint");
+
     public void OnEvent(GameEvent e)
     {
         var m = _host.Match;

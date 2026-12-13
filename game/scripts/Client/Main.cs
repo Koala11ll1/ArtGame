@@ -111,6 +111,10 @@ public partial class Main : Node3D
     public NightEnvironment Night { get; private set; } = null!;
 
     private bool _rotating;
+    private OnFootWalker _foot = null!;
+    /// <summary>The player left the gun and walks around the castle.</summary>
+    public bool OnFoot => _foot.Active;
+    public OnFootWalker Walker => _foot;
     private int _loggedAt;
 
     private const double EndScreenDelay = 2.5;
@@ -176,6 +180,11 @@ public partial class Main : Node3D
         Cam.MakeCurrent();
         Field.Camera = Cam;
 
+        _foot = OnFootWalker.Create(Battlefield.TeamColors[LocalId % Battlefield.TeamColors.Length]);
+        _foot.BaseOrigin = () => Field.BaseOf(LocalId).GlobalPosition;
+        _foot.InputBlocked = () => Shop.Visible || Map.Visible || _end != null;
+        AddChild(_foot);
+
         var ui = new CanvasLayer { Name = "UI" };
         AddChild(ui);
         Hud = Hud.Create(Host, LocalId, Aim, Cam);
@@ -226,14 +235,24 @@ public partial class Main : Node3D
             if (_end == null && _overFor > EndScreenDelay) ShowEndScreen();
         }
 
-        if (Args.ScreenshotDir != null || Shop.Visible || _end != null) return;
+        if (OnFoot)
+        {
+            if (!me.Alive || _end != null) SetOnFoot(false);
+            else
+            {
+                var (from, at) = _foot.CameraPose();
+                Cam.SetFree(from, at);
+            }
+        }
+
+        Hud.ScoreboardVisible = Input.IsKeyPressed(Key.Tab);
+        if (Args.ScreenshotDir != null || Shop.Visible || _end != null || OnFoot) return;
         float dt = (float)delta;
         float fast = Input.IsKeyPressed(Key.Shift) ? 4f : 1f;
         if (Input.IsKeyPressed(Key.A)) Aim.Azimuth -= dt * 0.35 * fast;
         if (Input.IsKeyPressed(Key.D)) Aim.Azimuth += dt * 0.35 * fast;
         if (Input.IsKeyPressed(Key.W)) Aim.Distance += dt * 120 * fast;
         if (Input.IsKeyPressed(Key.S)) Aim.Distance -= dt * 120 * fast;
-        Hud.ScoreboardVisible = Input.IsKeyPressed(Key.Tab);
         _ = me;
     }
 
@@ -244,14 +263,15 @@ public partial class Main : Node3D
         {
             switch (k.Keycode)
             {
-                case Key.Space: Fire(); break;
+                case Key.F: SetOnFoot(!OnFoot); break;
+                case Key.Space when !OnFoot: Fire(); break;
                 case Key.M:
                     Map.Visible = !Map.Visible;
                     if (Map.Visible) Map.CenterOnMe();
                     break;
                 case Key.B: Shop.Toggle(); break;
                 case Key.G: Host.Match.SetCrewHold(LocalId, !Host.Match.Player(LocalId).CrewHold); break;
-                case Key.C: Cam.Mode = Cam.Mode == CameraMode.Shell ? CameraMode.Weapon : CameraMode.Shell; break;
+                case Key.C when !OnFoot: Cam.Mode = Cam.Mode == CameraMode.Shell ? CameraMode.Weapon : CameraMode.Shell; break;
                 case Key.Key1: Host.Match.EquipWeapon(LocalId, WeaponId.Mortar82); break;
                 case Key.Key2: Host.Match.EquipWeapon(LocalId, WeaponId.Mortar120); break;
                 case Key.Key3: Host.Match.EquipWeapon(LocalId, WeaponId.Howitzer152); break;
@@ -266,6 +286,11 @@ public partial class Main : Node3D
         else if (e is InputEventMouseButton mb)
         {
             if (mb.ButtonIndex == MouseButton.Right) _rotating = mb.Pressed;
+            else if (OnFoot)
+            {
+                if (mb.ButtonIndex == MouseButton.WheelUp) _foot.Distance = Mathf.Max(2.2f, _foot.Distance - 0.5f);
+                else if (mb.ButtonIndex == MouseButton.WheelDown) _foot.Distance = Mathf.Min(12f, _foot.Distance + 0.5f);
+            }
             else if (mb.ButtonIndex == MouseButton.Left && mb.Pressed && !Map.Visible && !Shop.Visible) Fire();
             else if (mb.ButtonIndex == MouseButton.WheelUp) Aim.Distance += Input.IsKeyPressed(Key.Shift) ? 100 : 20;
             else if (mb.ButtonIndex == MouseButton.WheelDown) Aim.Distance -= Input.IsKeyPressed(Key.Shift) ? 100 : 20;
@@ -273,8 +298,31 @@ public partial class Main : Node3D
         else if (e is InputEventMouseMotion mm && _rotating)
         {
             float sens = _app.Settings.MouseSensitivity;
+            if (OnFoot)
+            {
+                _foot.Look(mm.Relative, sens);
+                return;
+            }
             Aim.Azimuth += mm.Relative.X * 0.0025 * sens;
             Cam.LookPitch = Mathf.Clamp(Cam.LookPitch - mm.Relative.Y * 0.003f * sens, -0.6f, 0.9f);
+        }
+    }
+
+    /// <summary>Leave the gun as a person walking around the castle, or go back to it.</summary>
+    public void SetOnFoot(bool on)
+    {
+        if (on == OnFoot) return;
+        if (on && !Host.Match.Player(LocalId).Alive) return;
+        Field.LocalOnFoot = on;
+        Hud.SetOnFoot(on);
+        if (on)
+        {
+            _foot.Enter((float)Aim.Azimuth);
+        }
+        else
+        {
+            _foot.Leave();
+            Cam.Mode = CameraMode.Weapon;
         }
     }
 

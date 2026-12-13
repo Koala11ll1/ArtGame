@@ -90,6 +90,18 @@ public partial class ScreenshotDirector : Node
         await Frames(4);
         await Shot("03_courtyard");
 
+        // On foot: out of the gun, in the yard and up on the west wall
+        _main.SetOnFoot(true);
+        _main.Walker.Teleport(new Vector2(-6, 9), Mathf.DegToRad(-60));
+        _main.Walker.Pitch = -0.2f;
+        await Frames(6);
+        await Shot("36_on_foot_yard");
+        _main.Walker.Teleport(new Vector2(-18.9f, 2), Mathf.DegToRad(10));
+        _main.Walker.Pitch = -0.32f;
+        await Frames(6);
+        await Shot("37_on_foot_wall");
+        _main.SetOnFoot(false);
+
         // 4. Aerial view of the valley
         FreeCam(myPos + new Vector3(-260, 190, 330), myPos + new Vector3(250, 0, -300), 65);
         await Frames(4);

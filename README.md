@@ -66,6 +66,7 @@ Far guns and explosions are heard late (speed of sound, 343 m/s); unrevealed ene
 | B | arsenal (buy / equip / upgrade) |
 | 1–4 | equip an owned weapon |
 | G | crew: hold fire / resume |
+| F | leave the gun and walk around the castle (WASD, Shift run, RMB look); F again to return |
 | C | shell camera |
 | Tab | scoreboard |
 | F12 | screenshot to `user://` |

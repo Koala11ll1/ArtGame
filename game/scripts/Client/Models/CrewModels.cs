@@ -31,7 +31,7 @@ public partial class CrewView : Node3D
         Rotation = new Vector3(0, weapon == WeaponId.RocketLauncher ? 0 : weaponYaw, 0);
         if (!IsVisibleInTree()) return;
         _sinceShot += dt;
-        count = Mathf.Clamp(count, 1, 4);
+        count = Mathf.Clamp(count, 0, 4);
 
         while (_men.Count < count)
         {
