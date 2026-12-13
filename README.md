@@ -1,7 +1,21 @@
 # Night Artillery
 
 Multiplayer 3D artillery game for PC (Godot 4.8 .NET, C#). See `CLAUDE.md` for the design and
-`docs/ROADMAP.md` for progress.
+`docs/ROADMAP.md` for progress. **Picking the project up in a new session or on another PC: start with
+`docs/HANDOFF.md`** (state, setup, what is untested, what is next). All work is on the branch
+`claude/optimistic-faraday-j213kq`.
+
+## What is in the game
+
+- 4–10 players or bots, 10 castles on a 2.7 km map, mortars to rocket launchers, wind, fog of war (enemy bases are
+  only rough circles until you hit them).
+- Coins for hits: buy weapons, upgrades, a gun crew that fires your last aim, builders that repair and fortify.
+- Each base has a **keep** (falls at 0) and **walls** (take most hits from outside). Close hits kill gunners at the
+  gun and working builders at the walls.
+- Bots at five skill levels (recruit … veteran).
+- Three landscapes (forest hills, desert, mountains with castles on summits), each by night or day.
+- Leave the gun and walk around your castle and along its walls (F).
+- Online: host from the game or a dedicated server, LAN discovery, UPnP, rejoin after a disconnect.
 
 ## Requirements
 
@@ -49,7 +63,8 @@ Client options (after `--`): `--seed N`, `--bots N` (1–9), `--name X`, `--play
 Maps: the landscape type changes the relief itself (`Terrain` in Core, so server and clients agree): forest hills
 (the original), desert (dunes and two-step mesas, cacti, red rock) and mountains (every base on its own summit,
 snow above 245 m, trees below 190 m). Day or night only changes the sky and light. The host picks both in the menu
-or in the lobby; clients get them in `LobbyInfo` and `MatchStart` (protocol 2).
+or in the lobby; clients get them in `LobbyInfo` and `MatchStart`. The network protocol is now 4
+(3 added the bot skill, 4 the wall/keep integrity and the `MenKilled` event).
 
 All sounds are synthesized at startup (`game/scripts/Client/Audio`), there are no audio files.
 Far guns and explosions are heard late (speed of sound, 343 m/s); unrevealed enemy guns are heard from the centre of their map circle.
@@ -80,6 +95,7 @@ src/Artillery.Sim         console bot match
 game/                     Godot project (client; server wrapper in scripts/Server)
 tools/blender/figure.py   builds game/assets/characters/figure.glb (dev only)
 tools/blender/weapons.py  builds game/assets/weapons/{mortar,howitzer,rockets}.glb (dev only)
+docs/HANDOFF.md           state of the project and next steps for a new session
 tools/textures/           generates the tileable terrain textures (dev only)
 ```
 
