@@ -75,6 +75,18 @@ public partial class ModelPreview : Node3D
             }
             AddChild(new OmniLight3D { Position = new Vector3(-37, 2.5f, -4), OmniRange = 20, LightEnergy = 4f });
 
+            // Variety: the same outfits with different seeds (skin, hair, headgear, scarf, glasses, sleeves)
+            for (int i = 0; i < 9; i++)
+            {
+                var outfit = i < 5 ? Outfit.Gunner : i < 7 ? Outfit.Sentry : Outfit.Builder;
+                var s = Soldier.Create(team, outfit, 0.7f + i * 1.37f);
+                s.Position = new Vector3(-44.4f + i * 0.85f, 0, 20);
+                s.Snap(i % 2 == 0 ? Pose.Stand : outfit == Outfit.Sentry ? Pose.Guard : Pose.HandsOnHips);
+                s.SetProcess(false);
+                AddChild(s);
+            }
+            AddChild(new OmniLight3D { Position = new Vector3(-41, 2.5f, 16), OmniRange = 20, LightEnergy = 4f });
+
             var cam = new Camera3D { Fov = 40 };
             AddChild(cam);
             cam.MakeCurrent();
@@ -102,6 +114,8 @@ public partial class ModelPreview : Node3D
 
             await Shot("figures_front", new Vector3(-38.9f, 1.3f, -3.6f), new Vector3(-38.9f, 1.0f, 0), 1, 99, fov: 32);
             await Shot("figures_poses", new Vector3(-34.5f, 1.4f, -4.6f), new Vector3(-34.5f, 0.8f, 0), 1, 99, fov: 42);
+            await Shot("figures_variety", new Vector3(-41f, 1.3f, 14.6f), new Vector3(-41f, 1.0f, 20), 1, 99, fov: 42);
+            await Shot("faces_variety", new Vector3(-42.3f, 1.62f, 18.4f), new Vector3(-42.3f, 1.58f, 20), 1, 99, fov: 42);
             await Shot("face_closeup", new Vector3(-39.7f, 1.75f, -1.4f), new Vector3(-39.7f, 1.6f, 0), 1, 99, fov: 30);
             await Shot("crew_mortar_ready", new Vector3(6, 5, 9), new Vector3(0, 1, 0), 1, 99, frames: 40);
             await Shot("crew_mortar_cover", new Vector3(6, 5, 9), new Vector3(0, 1, 0), 0.05f, 0.1f, frames: 40);
