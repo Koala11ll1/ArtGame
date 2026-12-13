@@ -180,6 +180,28 @@ public class MatchTests
     }
 
     [Fact]
+    public void IncomingWarningOnlyAfterApexAndNearBase()
+    {
+        var m = CloseDuel();
+        var a = m.Player(0);
+        var t = m.SpotOf(m.Player(1)).Position;
+        var (az, d) = Ballistics.SolveAim(m.MuzzleOf(a), new Vec2(t.X, t.Z), a.Stats.LaunchSpeed, a.Stats.Range, m.CurrentWind, m.Map.Terrain);
+        Assert.Equal(FireResult.Ok, m.Fire(0, az, d));
+        var shell = m.Shells[0];
+        bool warnedBeforeApex = false, warnedAfter = false;
+        while (m.Shells.Count > 0)
+        {
+            m.Tick();
+            if (m.Shells.Count == 0) break;
+            if (shell.Sim.Velocity.Y > 0) warnedBeforeApex |= m.IsUnderFire(1);
+            else warnedAfter |= m.IsUnderFire(1);
+            Assert.False(m.IsUnderFire(0));
+        }
+        Assert.False(warnedBeforeApex);
+        Assert.True(warnedAfter);
+    }
+
+    [Fact]
     public void BotMatchPlaysToTheEnd()
     {
         var slots = Enumerable.Range(0, 6).Select(i => new PlayerSlot($"Bot{i}", true)).ToList();

@@ -42,6 +42,28 @@ public class BallisticsTests
     }
 
     [Fact]
+    public void SolveAimHitsTargetWithWindOnRealTerrain()
+    {
+        var map = GameMap.Generate(9);
+        var from = map.Spots[0].Position + new Vec3(0, Balance.MuzzleHeight, 0);
+        var to = map.Spots.Skip(1).OrderBy(s => Vec3.HorizontalDistance(s.Position, from)).First().Position;
+        double v = Ballistics.LaunchSpeed(2250);
+        var wind = new Vec2(2.2, -1.4);
+        var (az, d) = Ballistics.SolveAim(from, new Vec2(to.X, to.Z), v, 2250, wind, map.Terrain);
+        var hit = Ballistics.PredictImpact(from, az, Ballistics.PitchFor(d, v), v, wind, map.Terrain);
+        Assert.True(Vec3.HorizontalDistance(hit, to) < 3);
+    }
+
+    [Fact]
+    public void SolveAimClampsTargetsBeyondRange()
+    {
+        double v = Ballistics.LaunchSpeed(1200);
+        var (az, d) = Ballistics.SolveAim(Vec3.Zero, new Vec2(0, -3000), v, 1200, new Vec2(0, 0), new FlatTerrain());
+        Assert.Equal(1200, d, 6);
+        Assert.Equal(0, az, 6);
+    }
+
+    [Fact]
     public void SimulationIsDeterministic()
     {
         var map = GameMap.Generate(3);

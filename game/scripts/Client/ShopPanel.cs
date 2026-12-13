@@ -13,7 +13,7 @@ public partial class ShopPanel : PanelContainer
     private int _me;
     private VBoxContainer _list = null!;
     private Label _coins = null!;
-    private double _refresh;
+    private string _state = "";
 
     public static ShopPanel Create(MatchHost host, int me)
     {
@@ -46,13 +46,24 @@ public partial class ShopPanel : PanelContainer
     public override void _Process(double delta)
     {
         if (!Visible) return;
-        _refresh -= delta;
-        _coins.Text = $"◉ {_host.Match.Player(_me).Coins:0}";
-        if (_refresh <= 0) { Rebuild(); _refresh = 0.5; }
+        var me = _host.Match.Player(_me);
+        _coins.Text = $"◉ {me.Coins:0}";
+        // Rebuild only when something a button depends on changed; rebuilding under the cursor eats clicks.
+        string state = StateKey();
+        if (state != _state) Rebuild();
+    }
+
+    private string StateKey()
+    {
+        var me = _host.Match.Player(_me);
+        var affordable = string.Concat(Balance.Weapons.Select(w => me.Coins >= w.Price ? '1' : '0'))
+            + string.Concat(Balance.UpgradePrices.Select(p => me.Coins >= p ? '1' : '0'));
+        return $"{me.Weapon}|{string.Join(",", me.OwnedWeapons.OrderBy(w => w))}|{string.Join(",", me.UpgradeLevels)}|{affordable}";
     }
 
     private void Rebuild()
     {
+        _state = StateKey();
         foreach (var c in _list.GetChildren()) c.QueueFree();
         var m = _host.Match;
         var me = m.Player(_me);

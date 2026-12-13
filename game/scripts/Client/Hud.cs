@@ -149,17 +149,10 @@ public partial class Hud : Control
                     d.AttackerId == _me ? UiStyle.Good : d.TargetId == _me ? UiStyle.Danger : UiStyle.Text);
                 break;
             case BaseDamaged dmg when dmg.AttackerId == _me:
-                AddFeed(T("hud.hit", Mathf.RoundToInt((float)(dmg.Damage * Balance.CoinsPerDamage))), UiStyle.Accent);
+                AddFeed(T("hud.hit", Mathf.RoundToInt((float)dmg.Damage)), UiStyle.Accent);
                 break;
             case BaseRevealed r when r.ObserverId == _me:
                 AddFeed(T("hud.revealed", m.Player(r.TargetId).Name), new Color(1f, 0.55f, 0.4f));
-                break;
-            case ShotFired s when s.ShooterId != _me:
-                // Incoming if the shot is heading close to our base (server would send this only post-apex).
-                var my = m.SpotOf(m.Player(_me)).Position;
-                var origin = m.MuzzleOfSpot(s.SpotIndex);
-                var land = origin + Ballistics.Direction(s.Azimuth, 0) * (s.Velocity * s.Velocity / Balance.Gravity * System.Math.Sin(2 * s.Pitch));
-                if (Vec3.HorizontalDistance(land, my) < 180) _incomingUntil = _now + 8;
                 break;
         }
     }
@@ -193,14 +186,15 @@ public partial class Hud : Control
         _coins.Text = $"◉ {me.Coins:0}";
         _weapon.Text = T(Balance.Weapon(me.Weapon).Key);
         _reload.Value = me.ReloadProgress;
-        _reloadText.Text = me.CanFire ? T("hud.ready") : $"{T("hud.reload")} {me.ReloadTimer:0.0} с";
-        _aimText.Text = $"{T("hud.azimuth")} {Mathf.RadToDeg((float)_aim.Azimuth):000.0}°   ·   {T("hud.distance")} {_aim.Distance:0} / {stats.Range:0} м";
+        _reloadText.Text = me.CanFire ? T("hud.ready") : $"{T("hud.reload")} {T("unit.s_value", me.ReloadTimer.ToString("0.0"))}";
+        _aimText.Text = $"{T("hud.azimuth")} {Mathf.RadToDeg((float)_aim.Azimuth):000.0}°   ·   {T("hud.distance")} {_aim.Distance:0} / {T("unit.m_value", stats.Range.ToString("0"))}";
 
         var wind = m.CurrentWind;
         _wind.Wind = new Vector2((float)wind.X, (float)wind.Z);
         _wind.CameraYaw = _cam.GlobalRotation.Y;
         _wind.Change = Wind.TimeToChange(m.Time);
 
+        if (m.IsUnderFire(_me)) _incomingUntil = _now + 1.0;
         _incoming.Visible = _now < _incomingUntil && ((int)(_now * 3) % 2 == 0);
 
         for (int i = _feedItems.Count - 1; i >= 0; i--)
@@ -288,7 +282,7 @@ public partial class WindGauge : Control
         var nd = new Vector2(Mathf.Sin(na), -Mathf.Cos(na));
         DrawString(font, center + nd * (r + 12) - new Vector2(5, -6), "N", HorizontalAlignment.Left, -1, 14, UiStyle.Danger);
 
-        DrawString(font, new Vector2(8, 152), $"{Localization.T("hud.wind")} {strength:0.0} м/с²", HorizontalAlignment.Left, -1, 18, UiStyle.Text);
+        DrawString(font, new Vector2(8, 152), $"{Localization.T("hud.wind")} {Localization.T("unit.accel_value", strength.ToString("0.0"))}", HorizontalAlignment.Left, -1, 18, UiStyle.Text);
         DrawString(font, new Vector2(8, 170), Localization.T("hud.wind_change", Mathf.CeilToInt((float)Change)), HorizontalAlignment.Left, -1, 13, UiStyle.Dim);
     }
 }

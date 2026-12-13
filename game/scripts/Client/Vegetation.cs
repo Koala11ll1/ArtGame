@@ -18,6 +18,7 @@ public partial class Vegetation : Node3D
 
     private void Build(GameMap map, TerrainRenderer terrain, float density)
     {
+        if (density <= 0.01f) return;
         var meshes = new[] { PineMesh(0), PineMesh(1), FirMesh(), DeadTreeMesh() };
         var rock = RockMesh();
         var rng = new Rng(Rng.Hash(map.Seed, 0x7EE5));

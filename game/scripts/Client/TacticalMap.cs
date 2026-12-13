@@ -15,7 +15,7 @@ public partial class TacticalMap : Control
     private MatchHost _host = null!;
     private int _me;
     private AimController _aim = null!;
-    private readonly List<(Vec3 pos, double time)> _hits = new();
+    private readonly List<(Vec3 pos, double time, double radius)> _hits = new();
     private float _zoom = 1f;
     private Vector2 _pan;     // map-space center (x, z)
     private bool _dragging;
@@ -40,7 +40,7 @@ public partial class TacticalMap : Control
     {
         if (e is ShellImpact hit && hit.ShooterId == _me)
         {
-            _hits.Add((hit.Position, _host.Match.Time));
+            _hits.Add((hit.Position, _host.Match.Time, hit.BlastRadius));
             if (_hits.Count > 80) _hits.RemoveAt(0);
         }
     }
@@ -130,13 +130,13 @@ public partial class TacticalMap : Control
         }
 
         // Own hits
-        foreach (var (pos, time) in _hits)
+        foreach (var (pos, time, radius) in _hits)
         {
             float age = (float)(m.Time - time);
             float alpha = Mathf.Clamp(1 - age / 120f, 0.25f, 1f);
             var hp = ToScreen(pos.X, pos.Z);
             DrawCircle(hp, 4, new Color(1f, 0.6f, 0.2f, alpha));
-            DrawArc(hp, (float)me.Stats.BlastRadius * ppm, 0, Mathf.Tau, 24, new Color(1f, 0.6f, 0.2f, alpha * 0.3f), 1);
+            DrawArc(hp, (float)radius * ppm, 0, Mathf.Tau, 24, new Color(1f, 0.6f, 0.2f, alpha * 0.3f), 1);
         }
 
         // Own base
@@ -168,7 +168,7 @@ public partial class TacticalMap : Control
         DrawLine(bl, bl + new Vector2(bar, 0), UiStyle.Text, 2);
         DrawLine(bl, bl - new Vector2(0, 8), UiStyle.Text, 2);
         DrawLine(bl + new Vector2(bar, 0), bl + new Vector2(bar, -8), UiStyle.Text, 2);
-        DrawString(font, bl + new Vector2(0, -14), "500 м", HorizontalAlignment.Left, -1, 14, UiStyle.Text);
+        DrawString(font, bl + new Vector2(0, -14), Localization.T("unit.m_value", 500), HorizontalAlignment.Left, -1, 14, UiStyle.Text);
     }
 
     private void DrawDashedCircle(Vector2 c, float r, Color color)

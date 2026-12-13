@@ -9,6 +9,8 @@ public sealed class ActiveShell
     public required int ShellIndex { get; init; }
     public required ShellSim Sim { get; init; }
     public required WeaponStats Stats { get; init; }
+    /// <summary>Where this shell will land (server knowledge; wind is fixed for the whole flight).</summary>
+    public required Vec3 PredictedImpact { get; init; }
     /// <summary>Seconds until this shell of a salvo leaves the barrel.</summary>
     public double Delay { get; internal set; }
     public bool Launched => Delay <= 0;
@@ -76,6 +78,23 @@ public sealed class MatchState
     public Vec3? VisibleBasePosition(int observerId, int targetId) =>
         IsRevealed(observerId, targetId) ? SpotOf(_players[targetId]).Position : null;
 
+    /// <summary>
+    /// "Incoming shell" warning: an enemy shell past its apex that will land within
+    /// <see cref="Balance.IncomingWarningRadius"/> of the player's base.
+    /// </summary>
+    public bool IsUnderFire(int playerId)
+    {
+        var me = _players[playerId];
+        if (!me.Alive) return false;
+        var basePos = SpotOf(me).Position;
+        foreach (var s in _shells)
+        {
+            if (s.Shot.ShooterId == playerId || !s.Launched || s.Sim.Velocity.Y > 0) continue;
+            if (Vec3.HorizontalDistance(s.PredictedImpact, basePos) < Balance.IncomingWarningRadius) return true;
+        }
+        return false;
+    }
+
     // ───────────── Intents ─────────────
 
     public FireResult Fire(int playerId, double azimuth, double distance)
@@ -97,10 +116,13 @@ public sealed class MatchState
         var origin = MuzzleOf(p);
         for (int i = 0; i < shot.ShellCount; i++)
         {
+            var probe = ShotSpread.CreateShell(shot, origin, i);
+            while (!probe.Step(Map.Terrain)) { }
             _shells.Add(new ActiveShell
             {
                 Shot = shot,
                 ShellIndex = i,
+                PredictedImpact = probe.Position,
                 Sim = ShotSpread.CreateShell(shot, origin, i),
                 Stats = stats,
                 Delay = i * stats.SalvoInterval,

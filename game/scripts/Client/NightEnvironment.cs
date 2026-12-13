@@ -61,10 +61,10 @@ public partial class NightEnvironment : Node3D
         if (volumetricFog)
         {
             env.VolumetricFogEnabled = true;
-            env.VolumetricFogDensity = 0.0035f;
-            env.VolumetricFogAlbedo = new Color(0.55f, 0.62f, 0.8f);
+            env.VolumetricFogDensity = 0.0012f;
+            env.VolumetricFogAlbedo = new Color(0.45f, 0.5f, 0.62f);
             env.VolumetricFogLength = 180f;
-            env.VolumetricFogAmbientInject = 0.15f;
+            env.VolumetricFogAmbientInject = 0.04f;
             env.VolumetricFogAnisotropy = 0.4f;
         }
 

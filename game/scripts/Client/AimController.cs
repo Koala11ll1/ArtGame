@@ -23,6 +23,7 @@ public partial class AimController : Node3D
     private MeshInstance3D _ringInner = null!;
     private double _lastAz = double.NaN, _lastDist, _lastRange;
     private int _lastSpot = -1;
+    private readonly System.Collections.Generic.List<Vector3> _path = new();
 
     public static AimController Create(MatchHost host, int playerId)
     {
@@ -67,7 +68,11 @@ public partial class AimController : Node3D
         Clamp();
     }
 
-    public FireResult Fire() => _host.Match.Fire(_playerId, Azimuth, Distance);
+    public FireResult Fire()
+    {
+        Clamp();
+        return _host.Match.Fire(_playerId, Azimuth, Distance);
+    }
 
     public float Pitch => (float)Ballistics.PitchFor(Distance, Me.Stats.LaunchSpeed);
 
@@ -80,39 +85,23 @@ public partial class AimController : Node3D
         _arc.Visible = _ring.Visible = _ringInner.Visible = show;
         if (!me.Alive) return;
         var stats = me.Stats;
-        if (Azimuth == _lastAz && Distance == _lastDist && stats.Range == _lastRange && me.SpotIndex == _lastSpot) return;
+        if (Azimuth == _lastAz && Distance == _lastDist && stats.Range == _lastRange && me.SpotIndex == _lastSpot)
+        {
+            BuildRibbon();
+            return;
+        }
         _lastAz = Azimuth; _lastDist = Distance; _lastRange = stats.Range; _lastSpot = me.SpotIndex;
 
         var match = _host.Match;
         double v = stats.LaunchSpeed;
         double pitch = Ballistics.PitchFor(Distance, v);
         var sim = new ShellSim(match.MuzzleOf(me), Ballistics.Direction(Azimuth, pitch) * v, new Vec2(0, 0));
-        _arcMesh.ClearSurfaces();
-        _arcMesh.SurfaceBegin(Mesh.PrimitiveType.TriangleStrip);
+        _path.Clear();
+        _path.Add(sim.Position.ToGd());
         int i = 0;
-        var cam = GetViewport().GetCamera3D();
-        var eye = cam?.GlobalPosition ?? Vector3.Zero;
-        Vector3 prev = sim.Position.ToGd();
-        while (true)
-        {
-            bool landed = sim.Step(match.Terrain());
-            if (i++ % 3 == 0 || landed)
-            {
-                var p = sim.Position.ToGd();
-                var dir = (p - prev).Normalized();
-                var side = dir.Cross(eye - p).Normalized() * 0.35f;
-                float a = 0.25f + 0.55f * Mathf.Clamp(i / 120f, 0, 1);
-                _arcMesh.SurfaceSetColor(new Color(1, 1, 1, a));
-                _arcMesh.SurfaceSetUV(new Vector2(0, 0));
-                _arcMesh.SurfaceAddVertex(p - side);
-                _arcMesh.SurfaceSetColor(new Color(1, 1, 1, a));
-                _arcMesh.SurfaceSetUV(new Vector2(0, 1));
-                _arcMesh.SurfaceAddVertex(p + side);
-                prev = p;
-            }
-            if (landed) break;
-        }
-        _arcMesh.SurfaceEnd();
+        while (!sim.Step(match.Terrain()))
+            if (++i % 3 == 0) _path.Add(sim.Position.ToGd());
+        _path.Add(sim.Position.ToGd());
 
         PredictedImpact = sim.Position;
         var hp = PredictedImpact.ToGd();
@@ -121,6 +110,30 @@ public partial class AimController : Node3D
         _ring.Scale = new Vector3(r, 2, r);
         _ringInner.Position = hp + Vector3.Up * 0.6f;
         _ringInner.Scale = new Vector3(3, 2, 3);
+        BuildRibbon();
+    }
+
+    /// <summary>Camera-facing ribbon along the cached path; cheap enough to redo every frame.</summary>
+    private void BuildRibbon()
+    {
+        _arcMesh.ClearSurfaces();
+        if (_path.Count < 2 || !_arc.Visible) return;
+        var eye = GetViewport().GetCamera3D()?.GlobalPosition ?? Vector3.Zero;
+        _arcMesh.SurfaceBegin(Mesh.PrimitiveType.TriangleStrip);
+        for (int k = 0; k < _path.Count; k++)
+        {
+            var p = _path[k];
+            var dir = (k < _path.Count - 1 ? _path[k + 1] - p : p - _path[k - 1]).Normalized();
+            var side = dir.Cross(eye - p).Normalized() * 0.35f;
+            float a = 0.25f + 0.55f * Mathf.Clamp(k * 3 / 120f, 0, 1);
+            _arcMesh.SurfaceSetColor(new Color(1, 1, 1, a));
+            _arcMesh.SurfaceSetUV(new Vector2(0, 0));
+            _arcMesh.SurfaceAddVertex(p - side);
+            _arcMesh.SurfaceSetColor(new Color(1, 1, 1, a));
+            _arcMesh.SurfaceSetUV(new Vector2(0, 1));
+            _arcMesh.SurfaceAddVertex(p + side);
+        }
+        _arcMesh.SurfaceEnd();
     }
 }
 

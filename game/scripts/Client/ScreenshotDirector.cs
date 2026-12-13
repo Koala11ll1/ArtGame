@@ -22,7 +22,26 @@ public partial class ScreenshotDirector : Node
         _dir = dir;
     }
 
-    public override void _Ready() => _ = Run();
+    public override async void _Ready()
+    {
+        try
+        {
+            await Run();
+            GetTree().Quit();
+        }
+        catch (System.Exception e)
+        {
+            GD.PushError($"Screenshot tour failed: {e}");
+            GetTree().Quit(1);
+        }
+    }
+
+    /// <summary>Steps the match until the condition holds, the match ends, or the time limit passes.</summary>
+    private void StepUntil(System.Func<bool> done, double maxSeconds = 60)
+    {
+        int limit = (int)(maxSeconds / Balance.Dt);
+        for (int i = 0; i < limit && !done() && !_main.Host.Match.IsOver; i++) _main.Host.Step();
+    }
 
     private async Task Frames(int n)
     {
@@ -38,10 +57,8 @@ public partial class ScreenshotDirector : Node
 
     private void FreeCam(Vector3 from, Vector3 lookAt, float fov = 60)
     {
-        _main.Cam.Mode = CameraMode.Free;
         _main.Cam.Fov = fov;
-        _main.Cam.GlobalPosition = from;
-        _main.Cam.LookAt(lookAt, Vector3.Up);
+        _main.Cam.SetFree(from, lookAt);
     }
 
     private async Task Run()
@@ -56,11 +73,9 @@ public partial class ScreenshotDirector : Node
         var target = m.Players.Where(p => p.Id != me.Id)
             .OrderBy(p => Vec3.HorizontalDistance(m.SpotOf(p).Position, m.SpotOf(me).Position)).First();
         var targetPos = m.SpotOf(target).Position;
-        // Give the player money so the demo can show bigger guns later.
-        m.BuyUpgrade(me.Id, UpgradeKind.Accuracy); // no-op without coins, intent path stays honest
 
         // 1. Behind the weapon, aiming at the enemy's circle
-        _main.Aim.AimAt(target.SpotIndex >= 0 ? m.Map.Spots[target.SpotIndex].CircleCenter : new Vec2(0, 0));
+        _main.Aim.AimAt(m.Map.Spots[target.SpotIndex].CircleCenter);
         _main.Cam.Mode = CameraMode.Weapon;
         await Frames(20);
         await Shot("01_weapon_view");
@@ -89,7 +104,8 @@ public partial class ScreenshotDirector : Node
         _main.Aim.Distance = dist;
         _main.Cam.Mode = CameraMode.Weapon;
         await Frames(3);
-        _main.Aim.Fire();
+        var fired = _main.Aim.Fire();
+        if (fired != FireResult.Ok) throw new System.InvalidOperationException($"Demo shot rejected: {fired}");
         _main.Host.Flush();
         _main.Host.Step();
         await Frames(3);
@@ -106,7 +122,7 @@ public partial class ScreenshotDirector : Node
         var tp = targetPos.ToGd();
         var side = (tp - myPos).Normalized().Cross(Vector3.Up);
         FreeCam(tp + side * 110 + Vector3.Up * 35 - (tp - myPos).Normalized() * 40, tp + Vector3.Up * 8, 55);
-        while (m.Shells.Any(s => s == shell)) _main.Host.Step();
+        StepUntil(() => !m.Shells.Any(s => s == shell), 30);
         await Frames(5);
         await Shot("07_impact");
         await Frames(25);
@@ -115,7 +131,7 @@ public partial class ScreenshotDirector : Node
         // 7. Tactical map after a few more shots
         for (int i = 0; i < 4; i++)
         {
-            while (!me.CanFire) _main.Host.Step();
+            StepUntil(() => me.CanFire, 30);
             var aim = Ballistics.SolveAim(m.MuzzleOf(me), new Vec2(targetPos.X + (i - 2) * 25, targetPos.Z + i * 15), stats.LaunchSpeed, stats.Range, m.CurrentWind, m.Map.Terrain);
             m.Fire(me.Id, aim.azimuth, aim.distance);
             _main.Host.Step();
@@ -158,7 +174,7 @@ public partial class ScreenshotDirector : Node
         ShellImpact? impact = null;
         void Catch(GameEvent e) { if (e is ShellImpact si && si.ShooterId != me.Id) impact ??= si; }
         _main.Host.EventRaised += Catch;
-        for (int i = 0; i < 60 * 60 && impact == null; i++) _main.Host.Step();
+        StepUntil(() => impact != null, 60);
         _main.Host.EventRaised -= Catch;
         if (impact != null)
         {
@@ -184,7 +200,5 @@ public partial class ScreenshotDirector : Node
         _main.Shop.Toggle();
         await Frames(3);
         await Shot("13_shop");
-
-        GetTree().Quit();
     }
 }

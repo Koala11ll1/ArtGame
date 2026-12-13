@@ -31,7 +31,7 @@ public sealed class GameArgs
                 case "--name": g.Name = Next(); break;
                 case "--lang": g.Locale = Next(); break;
                 case "--no-volumetric": g.VolumetricFog = false; break;
-                case "--trees": g.TreeDensity = float.Parse(Next(), System.Globalization.CultureInfo.InvariantCulture); break;
+                case "--trees": g.TreeDensity = Math.Clamp(float.Parse(Next(), System.Globalization.CultureInfo.InvariantCulture), 0f, 4f); break;
                 case "--screenshots": g.ScreenshotDir = Next(); break;
             }
         }

@@ -9,8 +9,8 @@ public enum CameraMode { Weapon, Shell, Free }
 public partial class CameraRig : Camera3D
 {
     public CameraMode Mode = CameraMode.Weapon;
-    public float LookPitch = Mathf.DegToRad(-6);
-    public float Distance = 7.5f;
+    public float LookPitch = Mathf.DegToRad(-17);
+    public float Distance = 8.5f;
     public float Height = 10.5f;
     private float _shake;
     private Vector3 _smoothPos;
@@ -18,6 +18,15 @@ public partial class CameraRig : Camera3D
     private double _shellHold;
     private Vector3 _lastShellPos;
     private Vector3 _lastShellVel;
+    private Transform3D _freeBase;
+
+    /// <summary>Scripted camera placement; shake is applied around this pose instead of accumulating.</summary>
+    public void SetFree(Vector3 from, Vector3 lookAt)
+    {
+        Mode = CameraMode.Free;
+        _freeBase = new Transform3D(Basis.Identity, from).LookingAt(lookAt, Vector3.Up);
+        GlobalTransform = _freeBase;
+    }
 
     public Battlefield Field = null!;
     public System.Func<(Vector3 basePos, float azimuth)> WeaponPose = null!;
@@ -61,6 +70,7 @@ public partial class CameraRig : Camera3D
                 break;
             }
             case CameraMode.Free:
+                GlobalTransform = _freeBase;
                 ApplyShake(dt);
                 return;
             default:

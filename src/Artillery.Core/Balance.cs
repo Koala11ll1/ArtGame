@@ -55,6 +55,8 @@ public static class Balance
     public const double Dt = 1.0 / 60.0;
     public const double MaxShellFlightTime = 60;
     public const double MinFireDistance = 80;
+    /// <summary>Enemy shells predicted to land this close to a base trigger the "incoming" warning.</summary>
+    public const double IncomingWarningRadius = 150;
 
     // Wind (acceleration, m/s²)
     public const double WindMin = 0.4;
