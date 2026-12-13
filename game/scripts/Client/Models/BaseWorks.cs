@@ -139,23 +139,23 @@ public static class FortificationModel
     private static void Gabion(MeshBuilder b, Vector3 c, float yaw, float unit)
     {
         float w = unit - 0.08f, hh = 1.15f, d = 1.15f;
-        b.BoxRotated("stone_dark", c, new Vector3(w - 0.04f, hh - 0.04f, d - 0.04f), yaw);
+        b.BoxRotated("paving", c, new Vector3(w - 0.04f, hh - 0.04f, d - 0.04f), yaw);
         var basis = new Basis(Vector3.Up, yaw);
         Vector3 X(float x, float y, float z) => c + basis * new Vector3(x, y, z);
         const float t = 0.035f;
         foreach (float sx in new[] { -w / 2, w / 2 })
             foreach (float sz in new[] { -d / 2, d / 2 })
-                b.BoxRotated("metal_dark", X(sx, 0, sz), new Vector3(t, hh, t), yaw);
+                b.BoxRotated("steel", X(sx, 0, sz), new Vector3(t, hh, t), yaw);
         foreach (float sy in new[] { -hh / 2, hh / 2 })
         {
-            b.BoxRotated("metal_dark", X(0, sy, -d / 2), new Vector3(w, t, t), yaw);
-            b.BoxRotated("metal_dark", X(0, sy, d / 2), new Vector3(w, t, t), yaw);
+            b.BoxRotated("steel", X(0, sy, -d / 2), new Vector3(w, t, t), yaw);
+            b.BoxRotated("steel", X(0, sy, d / 2), new Vector3(w, t, t), yaw);
         }
         // Mesh wires on the outer face
         for (int k = 1; k < 3; k++)
         {
-            b.BoxRotated("metal_dark", X(-w / 2 + k * w / 3, 0, -d / 2 - 0.01f), new Vector3(0.015f, hh, 0.015f), yaw);
-            b.BoxRotated("metal_dark", X(0, -hh / 2 + k * hh / 3, -d / 2 - 0.01f), new Vector3(w, 0.015f, 0.015f), yaw);
+            b.BoxRotated("steel", X(-w / 2 + k * w / 3, 0, -d / 2 - 0.01f), new Vector3(0.015f, hh, 0.015f), yaw);
+            b.BoxRotated("steel", X(0, -hh / 2 + k * hh / 3, -d / 2 - 0.01f), new Vector3(w, 0.015f, 0.015f), yaw);
         }
     }
 
@@ -167,7 +167,7 @@ public static class FortificationModel
         {
             var dir = basis * a.Normalized();
             var c = p + Vector3.Up * 0.75f;
-            b.Tube("metal_dark", c - dir * 1.1f, c + dir * 1.1f, 0.09f, 0.09f, 6);
+            b.Tube("metal", c - dir * 1.1f, c + dir * 1.1f, 0.09f, 0.09f, 6);
         }
     }
 }

@@ -108,7 +108,8 @@ public partial class ModelPreview : Node3D
             await Shot("builders_repair", new Vector3(60 + 3, 10, 6), new Vector3(60 + 1, 0.5f, -13), 1, 99, frames: 300, fov: 62);
             await Shot("builders_scaffold", new Vector3(120 + 6, 6, 11), new Vector3(120 + 16, 2.5f, 2), 1, 99, frames: 250, fov: 55);
             await Shot("fort_1", new Vector3(60 + 40, 30, 55), new Vector3(60, 4, 0), 1, 99, frames: 2, fov: 50);
-            await Shot("fort_3", new Vector3(180 - 30, 38, 62), new Vector3(180 + 2, 2, 0), 1, 99, frames: 2, fov: 58);
+            await Shot("fort_3", new Vector3(180 + 34, 40, -60), new Vector3(180 - 2, 2, 0), 1, 99, frames: 2, fov: 58);
+            await Shot("fort_gabions", new Vector3(180 - 8, 8, -46), new Vector3(180 + 2, 1, -28), 1, 99, frames: 2, fov: 60);
             await Shot("fort_2_gate", new Vector3(120 + 14, 8, 45), new Vector3(120, 4, 20), 1, 99, frames: 2, fov: 60);
             GetTree().Quit();
         }
