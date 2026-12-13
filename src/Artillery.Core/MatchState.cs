@@ -1,0 +1,281 @@
+namespace Artillery.Core;
+
+public sealed record PlayerSlot(string Name, bool IsBot);
+
+/// <summary>A shell currently in the air (server side).</summary>
+public sealed class ActiveShell
+{
+    public required ShotFired Shot { get; init; }
+    public required int ShellIndex { get; init; }
+    public required ShellSim Sim { get; init; }
+    public required WeaponStats Stats { get; init; }
+    /// <summary>Seconds until this shell of a salvo leaves the barrel.</summary>
+    public double Delay { get; internal set; }
+    public bool Launched => Delay <= 0;
+}
+
+/// <summary>
+/// Authoritative match: players, bases, coins, reloads, shells, deaths and respawns.
+/// Advance it with <see cref="Tick"/> using a fixed step; read and clear <see cref="Events"/> afterwards.
+/// </summary>
+public sealed class MatchState
+{
+    private readonly List<PlayerState> _players = new();
+    private readonly List<ActiveShell> _shells = new();
+    private readonly List<GameEvent> _events = new();
+    private readonly Dictionary<int, BotBrain> _bots = new();
+    private readonly HashSet<(int observer, int target)> _revealed = new();
+    private readonly Rng _rng;
+    private int _nextShotId = 1;
+    private double _accumulator;
+
+    public GameMap Map { get; }
+    public ulong Seed => Map.Seed;
+    public double Time { get; private set; }
+    public bool IsOver { get; private set; }
+    public int WinnerId { get; private set; } = -1;
+
+    public IReadOnlyList<PlayerState> Players => _players;
+    public IReadOnlyList<ActiveShell> Shells => _shells;
+    public IReadOnlyList<GameEvent> Events => _events;
+    public Vec2 CurrentWind => Wind.At(Seed, Time);
+
+    public MatchState(ulong seed, IReadOnlyList<PlayerSlot> slots)
+        : this(GameMap.Generate(seed), slots) { }
+
+    public MatchState(GameMap map, IReadOnlyList<PlayerSlot> slots)
+    {
+        if (slots.Count > map.Spots.Count)
+            throw new ArgumentException($"At most {map.Spots.Count} players");
+        Map = map;
+        _rng = new Rng(Rng.Hash(map.Seed, 0x5E4E4));
+
+        // Random distinct spots
+        var free = Enumerable.Range(0, map.Spots.Count).ToList();
+        for (int i = 0; i < slots.Count; i++)
+        {
+            int k = _rng.NextInt(free.Count);
+            var p = new PlayerState(i, slots[i].Name, slots[i].IsBot) { SpotIndex = free[k] };
+            free.RemoveAt(k);
+            _players.Add(p);
+            if (p.IsBot) _bots[p.Id] = new BotBrain(p.Id, Rng.Hash(map.Seed, (ulong)(1000 + i)));
+        }
+    }
+
+    public PlayerState Player(int id) => _players[id];
+    public Spot SpotOf(PlayerState p) => Map.Spots[p.SpotIndex];
+    public Vec3 MuzzleOf(PlayerState p) => SpotOf(p).Position + new Vec3(0, Balance.MuzzleHeight, 0);
+    public Vec3 MuzzleOfSpot(int spotIndex) => Map.Spots[spotIndex].Position + new Vec3(0, Balance.MuzzleHeight, 0);
+
+    public void ClearEvents() => _events.Clear();
+
+    /// <summary>Fog of war: the exact base position is known only to the owner and to players who hit it.</summary>
+    public bool IsRevealed(int observerId, int targetId) =>
+        observerId == targetId || _revealed.Contains((observerId, targetId));
+
+    public Vec3? VisibleBasePosition(int observerId, int targetId) =>
+        IsRevealed(observerId, targetId) ? SpotOf(_players[targetId]).Position : null;
+
+    // ───────────── Intents ─────────────
+
+    public FireResult Fire(int playerId, double azimuth, double distance)
+    {
+        if (IsOver) return FireResult.MatchOver;
+        var p = _players[playerId];
+        if (!p.Alive) return FireResult.Dead;
+        if (p.ReloadTimer > 0) return FireResult.Reloading;
+        var stats = p.Stats;
+        if (distance > stats.Range + 1e-6) return FireResult.OutOfRange;
+        if (distance < Balance.MinFireDistance) return FireResult.TooClose;
+
+        double v = stats.LaunchSpeed;
+        var shot = new ShotFired(
+            _nextShotId++, p.Id, p.SpotIndex, p.Weapon,
+            Normalize(azimuth), Ballistics.PitchFor(distance, v), v, CurrentWind,
+            _rng.NextULong(), stats.ShellCount, stats.SpreadDeg, stats.SalvoInterval);
+
+        var origin = MuzzleOf(p);
+        for (int i = 0; i < shot.ShellCount; i++)
+        {
+            _shells.Add(new ActiveShell
+            {
+                Shot = shot,
+                ShellIndex = i,
+                Sim = ShotSpread.CreateShell(shot, origin, i),
+                Stats = stats,
+                Delay = i * stats.SalvoInterval,
+            });
+        }
+        p.ReloadTimer = stats.Reload;
+        _events.Add(shot);
+        return FireResult.Ok;
+    }
+
+    public ShopResult BuyWeapon(int playerId, WeaponId id)
+    {
+        var p = _players[playerId];
+        if ((int)id < 0 || (int)id >= Balance.Weapons.Length) return ShopResult.UnknownItem;
+        if (p.Owned.Contains(id)) return ShopResult.AlreadyOwned;
+        int price = Balance.Weapon(id).Price;
+        if (p.Coins < price) return ShopResult.NotEnoughCoins;
+        AddCoins(p, -price);
+        p.Owned.Add(id);
+        p.Weapon = id;
+        return ShopResult.Ok;
+    }
+
+    public ShopResult EquipWeapon(int playerId, WeaponId id)
+    {
+        var p = _players[playerId];
+        if (!p.Owned.Contains(id)) return ShopResult.NotOwned;
+        if (p.Weapon != id)
+        {
+            p.Weapon = id;
+            p.ReloadTimer = Math.Max(p.ReloadTimer, 1.0);
+        }
+        return ShopResult.Ok;
+    }
+
+    public ShopResult BuyUpgrade(int playerId, UpgradeKind kind)
+    {
+        var p = _players[playerId];
+        int level = p.Upgrades[(int)kind];
+        if (level >= Balance.MaxUpgradeLevel) return ShopResult.MaxLevel;
+        int price = Balance.UpgradePrices[level];
+        if (p.Coins < price) return ShopResult.NotEnoughCoins;
+        AddCoins(p, -price);
+        p.Upgrades[(int)kind]++;
+        return ShopResult.Ok;
+    }
+
+    // ───────────── Simulation ─────────────
+
+    /// <summary>Advances the match by real time, internally in fixed steps of <see cref="Balance.Dt"/>.</summary>
+    public void Advance(double seconds)
+    {
+        _accumulator += seconds;
+        while (_accumulator >= Balance.Dt)
+        {
+            Tick();
+            _accumulator -= Balance.Dt;
+        }
+    }
+
+    /// <summary>One fixed step.</summary>
+    public void Tick()
+    {
+        if (IsOver) return;
+        const double dt = Balance.Dt;
+        Time += dt;
+
+        foreach (var p in _players)
+        {
+            if (p.Alive)
+            {
+                p.Coins += Balance.PassiveIncomePerSec * dt;
+                if (p.ReloadTimer > 0) p.ReloadTimer = Math.Max(0, p.ReloadTimer - dt);
+            }
+            else
+            {
+                p.RespawnTimer -= dt;
+                if (p.RespawnTimer <= 0) Respawn(p);
+            }
+        }
+
+        foreach (var bot in _bots.Values) bot.Tick(this, dt);
+
+        for (int i = _shells.Count - 1; i >= 0; i--)
+        {
+            var s = _shells[i];
+            if (s.Delay > 0)
+            {
+                s.Delay -= dt;
+                continue;
+            }
+            if (s.Sim.Step(Map.Terrain))
+            {
+                _shells.RemoveAt(i);
+                Detonate(s);
+            }
+        }
+
+        if (Time >= Balance.MatchDuration) EndMatch();
+    }
+
+    private void Detonate(ActiveShell s)
+    {
+        var at = s.Sim.Position;
+        var attacker = _players[s.Shot.ShooterId];
+        _events.Add(new ShellImpact(s.Shot.ShotId, s.ShellIndex, attacker.Id, s.Shot.Weapon, at, s.Stats.BlastRadius));
+
+        foreach (var target in _players)
+        {
+            if (!target.Alive || target.Id == attacker.Id) continue;
+            var basePos = SpotOf(target).Position;
+            double dmg = DamageModel.At(Vec3.HorizontalDistance(at, basePos), s.Stats.Damage, s.Stats.BlastRadius);
+            if (dmg <= 0) continue;
+            dmg = Math.Min(dmg, target.Hp);
+            target.Hp -= dmg;
+            attacker.DamageDealt += dmg;
+            _events.Add(new BaseDamaged(target.Id, attacker.Id, dmg, target.Hp));
+            AddCoins(attacker, Balance.CoinsPerDamage * dmg);
+
+            if (_revealed.Add((attacker.Id, target.Id)))
+                _events.Add(new BaseRevealed(attacker.Id, target.Id, target.SpotIndex, basePos));
+
+            if (target.Hp <= 1e-9) Destroy(target, attacker);
+        }
+    }
+
+    private void Destroy(PlayerState target, PlayerState attacker)
+    {
+        target.Hp = 0;
+        target.Alive = false;
+        target.Deaths++;
+        target.RespawnTimer = Balance.RespawnDelay;
+        AddCoins(target, -target.Coins * Balance.DeathCoinPenalty);
+        attacker.Kills++;
+        AddCoins(attacker, Balance.KillBonus);
+        _revealed.RemoveWhere(r => r.target == target.Id);
+        _events.Add(new BaseDestroyed(target.Id, attacker.Id));
+        if (attacker.Kills >= Balance.KillsToWin) EndMatch();
+    }
+
+    private void Respawn(PlayerState p)
+    {
+        var occupied = _players.Where(o => o.Id != p.Id).Select(o => o.SpotIndex).ToHashSet();
+        // Prefer a spot different from the one just lost when possible.
+        var free = Enumerable.Range(0, Map.Spots.Count)
+            .Where(i => !occupied.Contains(i) && i != p.SpotIndex).ToList();
+        if (free.Count == 0) free.Add(p.SpotIndex);
+        p.SpotIndex = free[_rng.NextInt(free.Count)];
+        p.Hp = Balance.BaseHp;
+        p.Alive = true;
+        p.ReloadTimer = 0;
+        p.RespawnTimer = 0;
+        _events.Add(new PlayerRespawned(p.Id, p.SpotIndex));
+    }
+
+    private void EndMatch()
+    {
+        if (IsOver) return;
+        IsOver = true;
+        WinnerId = _players.OrderByDescending(p => p.Kills).ThenByDescending(p => p.DamageDealt).First().Id;
+        _events.Add(new MatchEnded(WinnerId));
+    }
+
+    private void AddCoins(PlayerState p, double delta)
+    {
+        p.Coins = Math.Max(0, p.Coins + delta);
+        _events.Add(new CoinsChanged(p.Id, p.Coins, delta));
+    }
+
+    private static double Normalize(double a)
+    {
+        a %= 2 * Math.PI;
+        return a < 0 ? a + 2 * Math.PI : a;
+    }
+
+    /// <summary>Test/debug helper.</summary>
+    internal void SetCoins(int playerId, double coins) => _players[playerId].Coins = coins;
+}

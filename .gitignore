@@ -1,0 +1,19 @@
+# .NET
+bin/
+obj/
+*.user
+.vs/
+.idea/
+TestResults/
+
+# Godot
+.godot/
+game/.godot/
+*.import.tmp
+export_presets.local.cfg
+/build/
+/screenshots_tmp/
+
+# OS
+.DS_Store
+Thumbs.db

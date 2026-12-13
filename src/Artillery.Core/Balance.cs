@@ -1,0 +1,121 @@
+namespace Artillery.Core;
+
+public enum WeaponId { Mortar82 = 0, Mortar120 = 1, Howitzer152 = 2, RocketLauncher = 3 }
+
+public enum UpgradeKind { Accuracy = 0, Reload = 1, Power = 2, Radius = 3 }
+
+/// <param name="Range">Maximum firing distance, m. Also defines launch speed: v = √(Range·G).</param>
+/// <param name="BlastRadius">Damage falloff distance beyond the castle radius, m.</param>
+/// <param name="SpreadDeg">Angular spread, degrees.</param>
+/// <param name="SalvoInterval">Delay between shells of one salvo, s.</param>
+public sealed record WeaponDef(
+    WeaponId Id,
+    string Key,
+    double Range,
+    double BlastRadius,
+    double Damage,
+    double Reload,
+    double SpreadDeg,
+    int ShellCount,
+    int Price,
+    double SalvoInterval = 0);
+
+/// <summary>Every gameplay number lives here. Values come from the browser prototype.</summary>
+public static class Balance
+{
+    // Map
+    public const double MapSize = 2700;
+    public const double MapHalf = MapSize / 2;
+    public const int SpotCount = 10;
+    public const double MinSpotDistance = 600;
+    public const double SpotMargin = 180;
+
+    // Bases
+    public const double CastleRadius = 30;
+    public const double CircleRadius = 90;
+    public const double CircleMaxOffset = 45;
+    public const double BaseHp = 1000;
+    /// <summary>Height above the ground the shells leave the barrel.</summary>
+    public const double MuzzleHeight = 4;
+
+    // Terrain flattening around spots
+    public const double SpotFlatRadius = 55;
+    public const double SpotBlendRadius = 140;
+
+    // Economy
+    public const double PassiveIncomePerSec = 2;
+    public const double CoinsPerDamage = 0.6;
+    public const double KillBonus = 250;
+    public const double DeathCoinPenalty = 0.25;
+    public const double RespawnDelay = 5;
+    public const double StartCoins = 0;
+
+    // Physics
+    public const double Gravity = 80;
+    public const double Dt = 1.0 / 60.0;
+    public const double MaxShellFlightTime = 60;
+    public const double MinFireDistance = 80;
+
+    // Wind (acceleration, m/s²)
+    public const double WindMin = 0.4;
+    public const double WindMax = 3.0;
+    public const double WindPeriod = 40;
+
+    // Match end (not in the prototype table: chosen so a bot match finishes in ~10 min)
+    public const double MatchDuration = 15 * 60;
+    public const int KillsToWin = 10;
+
+    public static readonly WeaponDef[] Weapons =
+    {
+        new(WeaponId.Mortar82,       "weapon.mortar82",   1200, 28, 110,  3, 1.1, 1,    0),
+        new(WeaponId.Mortar120,      "weapon.mortar120",  1650, 42, 190,  5, 0.9, 1,  350),
+        new(WeaponId.Howitzer152,    "weapon.howitzer152",2250, 55, 300,  7, 0.7, 1,  900),
+        new(WeaponId.RocketLauncher, "weapon.rockets",    2900, 34,  95, 12, 1.8, 6, 1600, SalvoInterval: 0.22),
+    };
+
+    public static WeaponDef Weapon(WeaponId id) => Weapons[(int)id];
+
+    // Upgrades: 3 levels each
+    public const int MaxUpgradeLevel = 3;
+    public static readonly int[] UpgradePrices = { 150, 300, 520 };
+    /// <summary>Spread multiplier per level (multiplicative): −18%.</summary>
+    public const double UpgradeAccuracyStep = 0.18;
+    /// <summary>Reload multiplier per level (multiplicative): −15%.</summary>
+    public const double UpgradeReloadStep = 0.15;
+    /// <summary>Damage bonus per level (additive): +20%.</summary>
+    public const double UpgradePowerStep = 0.20;
+    /// <summary>Blast radius bonus per level (additive): +15%.</summary>
+    public const double UpgradeRadiusStep = 0.15;
+
+    // Bots
+    public const double BotFirstShotError = 85;
+    public const double BotErrorDecay = 0.55;
+    public const double BotThinkMin = 0.6;
+    public const double BotThinkMax = 2.2;
+}
+
+/// <summary>Weapon stats after the player's upgrades.</summary>
+public readonly record struct WeaponStats(
+    WeaponId Id, double Range, double BlastRadius, double Damage, double Reload,
+    double SpreadDeg, int ShellCount, double SalvoInterval)
+{
+    public double LaunchSpeed => Ballistics.LaunchSpeed(Range);
+
+    public static WeaponStats Compute(WeaponId id, IReadOnlyList<int> upgradeLevels)
+    {
+        var w = Balance.Weapon(id);
+        int acc = upgradeLevels[(int)UpgradeKind.Accuracy];
+        int rel = upgradeLevels[(int)UpgradeKind.Reload];
+        int pow = upgradeLevels[(int)UpgradeKind.Power];
+        int rad = upgradeLevels[(int)UpgradeKind.Radius];
+        return new WeaponStats(
+            id,
+            w.Range,
+            w.BlastRadius * (1 + Balance.UpgradeRadiusStep * rad),
+            w.Damage * (1 + Balance.UpgradePowerStep * pow),
+            w.Reload * Math.Pow(1 - Balance.UpgradeReloadStep, rel),
+            w.SpreadDeg * Math.Pow(1 - Balance.UpgradeAccuracyStep, acc),
+            w.ShellCount,
+            w.SalvoInterval);
+    }
+}

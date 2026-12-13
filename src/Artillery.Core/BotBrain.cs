@@ -1,0 +1,108 @@
+namespace Artillery.Core;
+
+/// <summary>
+/// Server-side bot, like the prototype: the first shot lands somewhere inside the target's circle,
+/// each next shot halves the error, and the bot compensates for most of the wind drift.
+/// </summary>
+public sealed class BotBrain
+{
+    private readonly int _playerId;
+    private readonly Rng _rng;
+    private readonly double _windSkill;
+    private int _targetId = -1;
+    private int _targetSpot = -1;
+    private Vec2 _error;
+    private double _think;
+
+    public BotBrain(int playerId, ulong seed)
+    {
+        _playerId = playerId;
+        _rng = new Rng(seed);
+        _windSkill = _rng.Range(0.7, 1.0);
+        _think = _rng.Range(1.5, 4.0);
+    }
+
+    public int TargetId => _targetId;
+
+    public void Tick(MatchState match, double dt)
+    {
+        var me = match.Player(_playerId);
+        if (!me.Alive) { _targetId = -1; return; }
+
+        _think -= dt;
+        if (_think > 0 || !me.CanFire) return;
+        _think = _rng.Range(Balance.BotThinkMin, Balance.BotThinkMax);
+
+        Shop(match, me);
+
+        var stats = me.Stats;
+        var mySpot = match.SpotOf(me);
+        var my2 = new Vec2(mySpot.Position.X, mySpot.Position.Z);
+
+        if (!ValidTarget(match, me, stats))
+            PickTarget(match, me, stats, my2);
+        if (_targetId < 0) return;
+
+        var target = match.Player(_targetId);
+        var tp = match.SpotOf(target).Position;
+        var aim = new Vec2(tp.X, tp.Z) + _error;
+
+        // Wind compensation: aim against the expected drift.
+        double dist = (aim - my2).Length;
+        var drift = Ballistics.WindDrift(dist, stats.LaunchSpeed, match.CurrentWind);
+        aim -= drift * _windSkill;
+
+        dist = Math.Clamp((aim - my2).Length, Balance.MinFireDistance, stats.Range);
+        double az = Ballistics.AzimuthTo(my2, aim);
+        if (match.Fire(_playerId, az, dist) == FireResult.Ok)
+        {
+            double decay = Balance.BotErrorDecay * _rng.Range(0.8, 1.2);
+            _error = _error * decay + _rng.InDisk(6);
+        }
+    }
+
+    private bool ValidTarget(MatchState match, PlayerState me, WeaponStats stats)
+    {
+        if (_targetId < 0) return false;
+        var t = match.Player(_targetId);
+        if (!t.Alive || t.SpotIndex != _targetSpot) return false;
+        return InRange(match, me, t, stats);
+    }
+
+    private static bool InRange(MatchState match, PlayerState me, PlayerState t, WeaponStats stats) =>
+        Vec3.HorizontalDistance(match.SpotOf(me).Position, match.SpotOf(t).Position) <= stats.Range - 20;
+
+    private void PickTarget(MatchState match, PlayerState me, WeaponStats stats, Vec2 my2)
+    {
+        var candidates = match.Players
+            .Where(p => p.Id != me.Id && p.Alive && InRange(match, me, p, stats))
+            .ToList();
+        if (candidates.Count == 0) { _targetId = -1; return; }
+
+        // Prefer weakened bases, otherwise random.
+        var t = _rng.NextDouble() < 0.4
+            ? candidates.OrderBy(p => p.Hp).First()
+            : candidates[_rng.NextInt(candidates.Count)];
+        _targetId = t.Id;
+        _targetSpot = t.SpotIndex;
+        _error = match.IsRevealed(me.Id, t.Id)
+            ? _rng.InDisk(20)
+            : _rng.InDisk(Balance.BotFirstShotError);
+    }
+
+    private void Shop(MatchState match, PlayerState me)
+    {
+        // Buy the next weapon when affordable, then upgrades.
+        foreach (var w in Balance.Weapons)
+        {
+            if (me.OwnedWeapons.Contains(w.Id)) continue;
+            if (me.Coins >= w.Price + 50 && match.BuyWeapon(me.Id, w.Id) == ShopResult.Ok) return;
+            break;
+        }
+        if (me.Coins > 600)
+        {
+            var kind = (UpgradeKind)_rng.NextInt(4);
+            match.BuyUpgrade(me.Id, kind);
+        }
+    }
+}
