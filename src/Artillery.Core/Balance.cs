@@ -7,6 +7,7 @@ public enum UpgradeKind { Accuracy = 0, Reload = 1, Power = 2, Radius = 3 }
 /// <param name="Range">Maximum firing distance, m. Also defines launch speed: v = √(Range·G).</param>
 /// <param name="BlastRadius">Damage falloff distance beyond the castle radius, m.</param>
 /// <param name="SpreadDeg">Angular spread, degrees.</param>
+/// <param name="Rounds">Shots (salvoes) in one ammunition crate.</param>
 /// <param name="SalvoInterval">Delay between shells of one salvo, s.</param>
 public sealed record WeaponDef(
     WeaponId Id,
@@ -18,6 +19,7 @@ public sealed record WeaponDef(
     double SpreadDeg,
     int ShellCount,
     int Price,
+    int Rounds,
     double SalvoInterval = 0);
 
 /// <summary>Every gameplay number lives here. Values come from the browser prototype.</summary>
@@ -45,10 +47,10 @@ public static class Balance
     /// go straight to the keep and kill faster.</summary>
     public const double WallAbsorb = 0.7;
     /// <summary>Half-size of the square curtain wall and its thickness (matches the castle model).</summary>
-    public const double WallHalf = 19;
+    public const double WallHalf = 24;
     public const double WallThickness = 2.4;
     /// <summary>Builders work along the inner face of the walls, this far from the centre.</summary>
-    public const double BuilderLine = 16.6;
+    public const double BuilderLine = 21.6;
     /// <summary>A shell kills one gunner (at the weapon pit in the centre) or one working builder this close.</summary>
     public static double CasualtyRadius(double blastRadius) => 3 + 0.25 * blastRadius;
     /// <summary>Paid to the attacker per gunner or builder killed.</summary>
@@ -91,10 +93,10 @@ public static class Balance
 
     public static readonly WeaponDef[] Weapons =
     {
-        new(WeaponId.Mortar82,       "weapon.mortar82",   1200, 28, 110,  3, 1.1, 1,    0),
-        new(WeaponId.Mortar120,      "weapon.mortar120",  1650, 42, 190,  5, 0.9, 1,  350),
-        new(WeaponId.Howitzer152,    "weapon.howitzer152",2250, 55, 300,  7, 0.7, 1,  900),
-        new(WeaponId.RocketLauncher, "weapon.rockets",    2900, 34,  95, 12, 1.8, 6, 1600, SalvoInterval: 0.22),
+        new(WeaponId.Mortar82,       "weapon.mortar82",   1200, 28, 110,  3, 1.1, 1,    0, 12),
+        new(WeaponId.Mortar120,      "weapon.mortar120",  1650, 42, 190,  5, 0.9, 1,  350, 8),
+        new(WeaponId.Howitzer152,    "weapon.howitzer152",2250, 55, 300,  7, 0.7, 1,  900, 6),
+        new(WeaponId.RocketLauncher, "weapon.rockets",    2900, 34,  95, 12, 1.8, 6, 1600, 3, SalvoInterval: 0.22),
     };
 
     public static WeaponDef Weapon(WeaponId id) => Weapons[(int)id];
@@ -118,6 +120,66 @@ public static class Balance
     /// <summary>Seconds a reloaded weapon waits before the crew fires it, for 1, 2, 3 hired gunners.
     /// The player always gets this window to fire (and re-aim) first.</summary>
     public static readonly double[] CrewDelay = { 3.0, 1.6, 0.6 };
+
+    // Gun drill: three well-timed actions (shell, charge, breech) while the weapon reloads.
+    public const int LoadSteps = 3;
+    /// <summary>Reload progress at which each action is due, and how far off it may be.</summary>
+    public static readonly double[] LoadMarks = { 0.25, 0.5, 0.75 };
+    public const double LoadWindow = 0.09;
+    /// <summary>Share of the reload a good action saves and a bad one costs (a bad one also ends the drill).</summary>
+    public const double LoadBonus = 0.12;
+    public const double LoadPenalty = 0.10;
+    /// <summary>Spread multiplier of a shot loaded without a mistake.</summary>
+    public const double PerfectLoadSpread = 0.7;
+    /// <summary>Network delay the server forgives when it judges an action, s.</summary>
+    public const double LoadLagTolerance = 0.3;
+
+    // Ammunition: a crate stands at the gun; a new one comes from the depot under the yard.
+    /// <summary>Seconds a man needs to the depot and back. Without hired gunners nobody serves the gun meanwhile.</summary>
+    public const double RestockTime = 15;
+    /// <summary>Hired gunners go for the next crate by themselves once this share of the last one is left.</summary>
+    public const double RestockAt = 0.5;
+    /// <summary>The player walking with a crate can't be back at the gun sooner than this, s.</summary>
+    public const double CarryMinTime = 1.5;
+
+    // Cover: everyone hides. Nobody in the yard dies and hits hurt less, but the gun and the works stand still.
+    public const double CoverDamage = 0.6;
+    public const double CoverLeaveTime = 1.0;
+
+    // Fire: a heavy hit on the keep can set it alight. It hurts until it is put out, but never destroys the base.
+    public const double FireMinHit = 40;
+    public const double FireChance = 0.35;
+    /// <summary>Keep damage per second of a full fire, and how fast it dies down by itself, per builder, for a bot.</summary>
+    public const double FireDamage = 10;
+    public const double FireFade = 0.03;
+    public const double FireFadePerBuilder = 0.05;
+    public const double FireFadeBot = 0.12;
+    public const double DouseStep = 0.08;
+    /// <summary>Buckets can't come faster than this, however many people help.</summary>
+    public const double DouseInterval = 0.12;
+
+    // Moving to another spot: hides the base again.
+    public const double MovePrice = 200;
+    public const double MoveTime = 6;
+
+    // Several people at one gun
+    public const int MaxGunCrew = 4;
+    /// <summary>A shell landing this close to an enemy base gives the spotter a correction, rounded to the step.</summary>
+    public const double SpotRadius = 220;
+    public const double SpotStep = 25;
+
+    // Waves: everyone together against bots
+    public const int WaveCount = 8;
+    public const double WaveBreakTime = 15;
+    /// <summary>Attackers still standing after this long withdraw, so a wave always ends.</summary>
+    public const double WaveTime = 150;
+    /// <summary>Spare castles, shared by all defenders.</summary>
+    public static int WaveLives(int defenders) => 2 + defenders;
+    /// <summary>Share of the normal integrity an attacker's base has.</summary>
+    public const double AttackerHp = 0.5;
+    public const double WaveHeal = 0.5;
+    public static int WaveSize(int wave, int defenders) => (wave * defenders + 2) / 3;
+    public static double WaveReward(int wave) => 150 + 50 * wave;
 
     // Builders: repair the base between hits and build fortifications. Not in the prototype.
     public const int MaxBuilders = 3;

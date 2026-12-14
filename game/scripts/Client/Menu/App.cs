@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Artillery.Core;
 using Godot;
 using NightArtillery.Net;
@@ -69,6 +70,7 @@ public partial class App : Node
         if (err != Error.Ok) return err;
         Net.Server!.SetStyle(style);
         Net.Server.SetBotSkill(Settings.BotSkill);
+        Net.Server.SetMode(_cli.HostFromCli ? _cli.Mode : Settings.Mode);
         Follow(Net.Client!);
         Swap(LobbyScreen.Create(this));
         return Error.Ok;
@@ -107,6 +109,8 @@ public partial class App : Node
             {
                 // Dev (network tests): everyone is ready, the leader starts once there are two players
                 client.SetReady(true);
+                if (_cli.Crew != null && l.You >= 0 && l.Players[l.You].CrewOf != _cli.Crew && l.Players.Any(p => p.Name == _cli.Crew))
+                    client.Send(new JoinCrew(_cli.Crew));
                 if (l.Players.Length > 1 && l.Players[l.You].IsLeader && l.Problem() == StartProblem.None) client.Send(new StartRequest());
             }
             if (_current is not LobbyScreen) Swap(LobbyScreen.Create(this));
@@ -130,6 +134,7 @@ public partial class App : Node
         }
         Net.Server!.SetStyle(_cli.Style);
         Net.Server.SetBotSkill(_cli.BotSkill);
+        Net.Server.SetMode(_cli.Mode);
         GD.Print($"Dedicated server \"{name}\" on UDP {_cli.Port}, bots ({_cli.BotSkill}) fill up to {_cli.FillTo} players, map {_cli.Style.Biome}, {_cli.Style.Time}.");
         GD.Print($"Same network: {string.Join(", ", NetNode.LocalAddresses())}. Whoever joins first leads the lobby and starts the match.");
     }

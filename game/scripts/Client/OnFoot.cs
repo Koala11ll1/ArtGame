@@ -1,3 +1,4 @@
+using Artillery.Core;
 using Godot;
 using NightArtillery.Client.Models;
 
@@ -13,6 +14,8 @@ public static class CastleWalk
     /// <summary>Highest step a person climbs; anything higher blocks, any drop is fine.</summary>
     public const float MaxStep = 1.2f;
     private const float Walk = CastleModel.WallH;
+    /// <summary>The breaches of the castle the player walks in: a person can climb over the stones there.</summary>
+    public static CastleRuins? Ruins;
     private static readonly float YardEdge = CastleModel.Half - CastleModel.WallT / 2 - 0.35f;
     private static readonly float WalkInner = CastleModel.Half - CastleModel.WallT / 2 + 0.55f;
     private static readonly float WalkOuter = CastleModel.Half + CastleModel.WallT / 2 - 0.75f;
@@ -25,17 +28,29 @@ public static class CastleWalk
     private const float LandingZ0 = StairZ0 + (StairSteps - 1) * StairDepth - 0.45f, LandingZ1 = StairZ0 + StairSteps * StairDepth;
 
     /// <summary>Floor height at a point, or null where a person cannot stand (buildings, battlements, outside).</summary>
-    public static float? Floor(float x, float z)
+    /// <param name="from">Height the person comes from: the depot lies under the yard.</param>
+    public static float? Floor(float x, float z, float from = 0)
     {
+        bool below = from < -0.5f;
+        if (DepotModel.OnStairs(x, z) && DepotModel.StairY(x) is var stair && (below || stair >= -MaxStep)) return stair;
+        if (below) return DepotModel.InRoom(x, z) ? DepotModel.Floor : null;
+
         float ax = Mathf.Abs(x), az = Mathf.Abs(z);
 
         // Corner towers: a doorway on each side links the wall walks through the tower floor.
         var corner = new Vector2(Mathf.Sign(x) * CastleModel.Half, Mathf.Sign(z) * CastleModel.Half);
-        if (new Vector2(x, z).DistanceTo(corner) < CastleModel.TowerR - 0.4f) return Walk;
+        if (new Vector2(x, z).DistanceTo(corner) < CastleModel.TowerR - 0.4f)
+            return Ruins != null && Ruins.TopAt(x, z) < Walk - 0.7f ? (float)Ruins.TopAt(x, z) : Walk;
 
         // Stairs and the gap in the parapet at their top.
         if (x >= StairX0 && x <= StairX1 && z >= StairZ0 && z <= LandingZ1)
             return 1 + 0.95f * Mathf.Min(StairSteps - 1, Mathf.FloorToInt((z - StairZ0) / StairDepth));
+        if (Ruins != null && Mathf.Max(ax, az) is var square && square > YardEdge && square <= WalkOuter && Mathf.Min(ax, az) <= WallRun)
+        {
+            var wall = ax > az ? x < 0 ? CastlePart.West : CastlePart.East : z < 0 ? CastlePart.North : CastlePart.South;
+            float top = (float)Ruins.WallTop(wall, ax > az ? z : x);
+            if (top < Walk - 0.7f) return top;
+        }
         if (x < StairX0 && x > -WalkInner - 0.01f && z >= LandingZ0 && z <= LandingZ1)
             return Walk;
 
@@ -56,12 +71,15 @@ public static class CastleWalk
         if (InBox(x, z, -12f, -1f, 1.4f, 2.3f)) return true; // hay cart
         if (InBox(x, z, -12f, 12.5f, 2.6f, 3.2f)) return true; // barrels
         if (InBox(x, z, 13.6f, 11.6f, 3.2f, 4.2f)) return true; // crates
+        if (InBox(x, z, (DepotModel.StairX0 + DepotModel.StairX1) / 2 + 0.3f, DepotModel.MidZ, 2.5f, 1.6f)) return true; // depot stairs and their parapet
+        foreach (var (cx, cz, hx, hz) in CastleModel.Props)
+            if (InBox(x, z, cx, cz, hx, hz)) return true;
         foreach (var b in Braziers)
             if (new Vector2(x, z).DistanceSquaredTo(b) < 0.8f * 0.8f) return true;
         return false;
     }
 
-    private static readonly Vector2[] Braziers = { new(-10, 9), new(10, 9), new(-4, -6.5f), new(13, 1) };
+    private static readonly Vector2[] Braziers = { new(-10, 9), new(10, 9), new(-4, -6.5f), new(13, 1), new(-18, 12), new(17.5f, -7.5f) };
 
     private static bool InBox(float x, float z, float cx, float cz, float hx, float hz) =>
         Mathf.Abs(x - cx) < hx && Mathf.Abs(z - cz) < hz;
@@ -73,7 +91,7 @@ public static class CastleWalk
         {
             if (s.LengthSquared() < 1e-8f) continue;
             var to = from + s;
-            if (Floor(to.X, to.Y) is { } f && f - floor <= MaxStep) return (to, f);
+            if (Floor(to.X, to.Y, floor) is { } f && f - floor <= MaxStep) return (to, f);
         }
         return (from, floor);
     }
@@ -87,6 +105,11 @@ public partial class OnFootWalker : Node3D
 {
     private const float WalkSpeed = 3.2f, RunSpeed = 6.5f;
     private Soldier _man = null!;
+    private MeshInstance3D _crate = null!;
+    /// <summary>He has a crate from the depot in his hands.</summary>
+    public bool Carrying;
+    public bool AtDepot => _floor <= DepotModel.Floor && _pos.X > 8.5f;
+    public bool AtGun => _floor > -0.5f && _floor < 1 && _pos.Length() < 8.5f;
     private Vector2 _pos = CastleWalk.Start;
     private float _floor, _shownFloor, _phase;
     public float Yaw;
@@ -100,8 +123,11 @@ public partial class OnFootWalker : Node3D
         var w = new OnFootWalker { Name = "OnFoot", Visible = false };
         w._man = Soldier.Create(team, Outfit.Gunner, 0.37f, look);
         w.AddChild(w._man);
+        w._man.AddChild(w._crate = AmmoView.CrateMesh());
         return w;
     }
+
+    public void AddNameTag(string nick, Color team) => _man.AddChild(BaseView.NameTag(nick, team, new Vector3(0, 2.15f, 0)));
 
     public bool Active => Visible;
 
@@ -117,10 +143,10 @@ public partial class OnFootWalker : Node3D
     public void Leave() => Visible = false;
 
     /// <summary>Dev (screenshots): put the man somewhere directly.</summary>
-    public void Teleport(Vector2 pos, float yaw)
+    public void Teleport(Vector2 pos, float yaw, bool underground = false)
     {
         _pos = pos;
-        _floor = _shownFloor = CastleWalk.Floor(pos.X, pos.Y) ?? 0;
+        _floor = _shownFloor = CastleWalk.Floor(pos.X, pos.Y, underground ? DepotModel.Floor : 0) ?? 0;
         Yaw = yaw;
         Place();
     }
@@ -143,6 +169,7 @@ public partial class OnFootWalker : Node3D
             if (Input.IsKeyPressed(Key.A)) input.X -= 1;
             if (Input.IsKeyPressed(Key.D)) input.X += 1;
         }
+        _crate.Visible = Carrying;
         bool run = Input.IsKeyPressed(Key.Shift);
         if (input.LengthSquared() > 0)
         {
@@ -157,12 +184,14 @@ public partial class OnFootWalker : Node3D
             for (int i = 0; i < n; i++) (_pos, _floor) = CastleWalk.Move(_pos, _floor, step / n);
             _man.Rotation = new Vector3(0, Mathf.Atan2(-dir.X, -dir.Y), 0);
             _phase += dt * (run ? 11f : 6.5f);
-            _man.Snap(Pose.Walk(_phase));
+            _man.Snap(Carrying ? Pose.Walk(_phase).WithArms(AmmoView.HoldCrate) : Pose.Walk(_phase));
         }
         else
         {
-            _man.Target = Pose.Stand;
+            _man.Target = Carrying ? AmmoView.HoldCrate : Pose.Stand;
         }
+        // The wall underfoot may just have been shot away
+        if (CastleWalk.Floor(_pos.X, _pos.Y, _floor) is { } ground && ground < _floor) _floor = ground;
         // Climb smoothly, fall quickly.
         _shownFloor = _floor > _shownFloor
             ? Mathf.MoveToward(_shownFloor, _floor, dt * 6f)
@@ -182,6 +211,13 @@ public partial class OnFootWalker : Node3D
         var head = _man.GlobalPosition + Vector3.Up * 1.6f;
         var look = new Vector3(Mathf.Sin(Yaw) * Mathf.Cos(Pitch), Mathf.Sin(Pitch), -Mathf.Cos(Yaw) * Mathf.Cos(Pitch));
         var from = head - look * Distance + Vector3.Up * 0.5f;
+        if (_floor < -0.5f)
+        {
+            // Under the yard the camera must not leave through a wall
+            var origin = BaseOrigin();
+            for (float k = 0.05f; k <= 1; k += 0.05f)
+                if (!DepotModel.Open(head.Lerp(from, k) - origin)) { from = head.Lerp(from, k - 0.05f); break; }
+        }
         return (from, head + look * 6);
     }
 }

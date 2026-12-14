@@ -34,7 +34,18 @@ public sealed record PlayerRespawned(int PlayerId, int SpotIndex) : GameEvent;
 
 public sealed record MatchEnded(int WinnerId) : GameEvent;
 
-public enum FireResult { Ok, Dead, Reloading, OutOfRange, TooClose, MatchOver }
+/// <summary>The gun drill went on (Stage 1..3) or was fumbled (−1).</summary>
+public sealed record LoadStepped(int PlayerId, int Stage) : GameEvent;
+public sealed record FireStarted(int PlayerId) : GameEvent;
+/// <summary>The base packed up and now stands on another spot; nobody knows where.</summary>
+public sealed record BaseMoved(int PlayerId, int SpotIndex) : GameEvent;
+/// <summary>For the spotter: how far the enemy base is from the splash, seen along the line of fire (+ = add range / go right).</summary>
+public sealed record SpotReport(int PlayerId, int TargetId, double Add, double Right) : GameEvent;
+public sealed record WaveStarted(int Wave, int Attackers) : GameEvent;
+/// <param name="Reward">Coins for every defender; 0 when the attackers just withdrew.</param>
+public sealed record WaveEnded(int Wave, double Reward) : GameEvent;
+
+public enum FireResult { Ok, Dead, Reloading, OutOfRange, TooClose, MatchOver, Busy, NoAmmo }
 
 public enum ShopResult { Ok, NotEnoughCoins, AlreadyOwned, NotOwned, MaxLevel, UnknownItem, NoBuilders, Busy }
 

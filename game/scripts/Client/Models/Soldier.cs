@@ -35,6 +35,31 @@ public struct Pose
         LElbow = arms.LElbow, RElbow = arms.RElbow,
     };
 
+    /// <summary>
+    /// This pose with the hands put on the given points (figure space, feet at the origin); a point out of reach
+    /// is reached for. Two-bone arms: shoulder, elbow, middle of the palm.
+    /// </summary>
+    public readonly Pose Reach(Vector3 left, Vector3 right)
+    {
+        var l = Arm(left, -1);
+        var r = Arm(right, 1);
+        return this with { LShoulder = l.X, LShoulderOut = -l.Y, LElbow = l.Z, RShoulder = r.X, RShoulderOut = r.Y, RElbow = r.Z };
+    }
+
+    /// <summary>Shoulder swing, shoulder spread and elbow bend in degrees.</summary>
+    private readonly Vector3 Arm(Vector3 hand, int side)
+    {
+        const float upper = 0.29f, fore = 0.32f;
+        var t = new Basis(Vector3.Right, -Mathf.DegToRad(Torso)) * (hand - new Vector3(0, HipsY, 0)) - new Vector3(side * 0.235f, 0.49f, 0);
+        float d = Mathf.Clamp(t.Length(), 0.15f, upper + fore - 0.01f);
+        t = t.Normalized() * d;
+        float bend = Mathf.Acos(Mathf.Clamp((d * d - upper * upper - fore * fore) / (2 * upper * fore), -1, 1));
+        float down = upper + fore * Mathf.Cos(bend);
+        float spread = Mathf.Asin(Mathf.Clamp(t.X / Mathf.Max(down, 0.01f), -0.9f, 0.9f));
+        float swing = Mathf.Atan2(t.Z, t.Y) - Mathf.Atan2(-fore * Mathf.Sin(bend), -down * Mathf.Cos(spread));
+        return new Vector3(Mathf.RadToDeg(Mathf.Wrap(swing, -Mathf.Pi / 2, Mathf.Pi * 1.5f)), Mathf.RadToDeg(spread), Mathf.RadToDeg(bend));
+    }
+
     public static readonly Pose Stand = new()
     {
         HipsY = 0.96f, LShoulderOut = 6, RShoulderOut = 6, LElbow = 10, RElbow = 10,

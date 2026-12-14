@@ -13,23 +13,36 @@ public static class YardLayout
     /// <summary>Hall door: builders hide here under fire.</summary>
     public static readonly Vector3 Shelter = new(9.6f, 0, -7.0f);
 
-    /// <summary>Wall sections that crumble as the base is damaged, in the order they break.
-    /// Position at the foot of the inner wall face, and the direction into the yard.</summary>
-    public static readonly (Vector3 at, Vector3 inward)[] DamageSpots =
+    /// <summary>Where men work on a breach: at the inner face of the wall, as near as the buildings let them.</summary>
+    public static (Vector3 at, Vector3 inward) WorkSpot(CastleRuins.Breach b)
     {
-        (new(0.8f, 0, -16.6f), Vector3.Back),
-        (new(-16.6f, 0, -2.8f), Vector3.Right),
-        (new(16.6f, 0, -3.5f), Vector3.Left),
-        (new(8.5f, 0, 16.6f), Vector3.Forward),
-        (new(-8.6f, 0, 16.6f), Vector3.Forward),
-    };
+        if (b.Part == CastlePart.Keep) return (new(-8, 0, -4.9f), Vector3.Back);
+        if (b.Part == CastlePart.Hall) return (new(11, 0, -8.2f), Vector3.Back);
+        var wall = b.Part switch
+        {
+            CastlePart.TowerNW or CastlePart.TowerSW => CastlePart.West,
+            CastlePart.TowerNE or CastlePart.TowerSE => CastlePart.East,
+            CastlePart.Gate => CastlePart.South,
+            _ => b.Part,
+        };
+        var (x, z) = ((float)b.X, (float)b.Z);
+        float t = wall switch
+        {
+            CastlePart.North => Mathf.Clamp(x, -3, 5.5f),
+            CastlePart.West => Mathf.Clamp(z, -3.8f, 2.5f),
+            CastlePart.East => Mathf.Clamp(z, -6, 6.5f),
+            _ => (x < 0 ? -1 : 1) * Mathf.Clamp(Mathf.Abs(x), 7.5f, 9.2f),
+        };
+        var inward = -WallView.Outward(wall);
+        return (WallView.Along(wall) * t - inward * (float)Balance.BuilderLine, inward);
+    }
 
     /// <summary>Scaffolding site for each fortification level under construction.</summary>
     public static (Vector3 at, Vector3 inward) ScaffoldSite(int level) => level switch
     {
-        1 => (new(3.5f, 0, -16.9f), Vector3.Back),
-        2 => (new(16.9f, 0, -2.5f), Vector3.Left),
-        _ => (new(-16.9f, 0, -7.0f), Vector3.Right),
+        1 => (new(3.5f, 0, -21.9f), Vector3.Back),
+        2 => (new(21.9f, 0, -2.5f), Vector3.Left),
+        _ => (new(-21.9f, 0, -7.0f), Vector3.Right),
     };
 
     /// <summary>Straight path with a detour around the weapon pit.</summary>
@@ -53,41 +66,12 @@ public static class YardLayout
 /// <summary>Fortification levels: buttresses and armoured gate, gabion ring, concrete bastions.</summary>
 public static class FortificationModel
 {
-    public static Node3D Build(int level, Color team, Artillery.Core.PlayerLook look = default)
+    public static RuinModel Build(int level, Color team, Artillery.Core.PlayerLook look = default)
     {
-        var root = new Node3D { Name = $"Fortification_{level}" };
-        if (level <= 0) return root;
         var b = new MeshBuilder();
-        float h = CastleModel.Half, face = h + CastleModel.WallT / 2;
+        float h = CastleModel.Half;
 
-        // Level 1: battered stone footing on every wall, armoured gate, timber hoardings on the walls
-        foreach (var (dir, along) in new[] { (Vector3.Forward, Vector3.Right), (Vector3.Right, Vector3.Back), (Vector3.Left, Vector3.Forward), (Vector3.Back, Vector3.Right) })
-        {
-            bool south = dir == Vector3.Back;
-            for (float k = -12; k <= 12; k += 4)
-            {
-                if (south && Mathf.Abs(k) < 7) continue;
-                var c = dir * (face + 0.7f) + along * k;
-                float yaw = Mathf.Atan2(dir.X, dir.Z);
-                b.BoxRotated("stone_dark", c + Vector3.Up * 1.1f, new Vector3(3.9f, 2.6f, 1.4f), yaw);
-                b.BoxRotated("stone_dark", c + dir * 0.5f + Vector3.Up * 0.4f, new Vector3(3.9f, 0.8f, 1.2f), yaw);
-            }
-            if (!south)
-            {
-                // Hoarding: covered timber gallery on brackets along the top of the wall
-                float yaw = Mathf.Atan2(dir.X, dir.Z);
-                var mid = dir * (face + 0.9f) + Vector3.Up * (CastleModel.WallH + 0.2f);
-                b.BoxRotated("wood", mid, new Vector3(22f, 0.15f, 1.9f), yaw);
-                b.BoxRotated("wood_dark", mid + dir * 0.9f + Vector3.Up * 0.8f, new Vector3(22f, 1.6f, 0.12f), yaw);
-                for (float k = -10.5f; k <= 10.5f; k += 1.5f)
-                {
-                    var p = mid + along * k;
-                    b.BoxRotated("wood_dark", p - Vector3.Up * 0.6f, new Vector3(0.18f, 1.0f, 0.18f), yaw);
-                    b.BoxRotated("wood_dark", p + dir * 0.9f + Vector3.Up * 0.8f, new Vector3(0.14f, 1.6f, 0.14f), yaw);
-                }
-                b.BoxRotated("roof", mid + Vector3.Up * 1.75f + dir * 0.3f, new Vector3(22.4f, 0.1f, 2.4f), yaw);
-            }
-        }
+        // Level 1: armoured gate; the footing and the galleries on the walls belong to WallView
         var gate = new Vector3(0, 0, h + 3.3f);
         b.Box("metal", gate + new Vector3(0, 2.6f, 0), new Vector3(4.6f, 5.2f, 0.16f));
         for (int k = -2; k <= 2; k++)
@@ -98,7 +82,7 @@ public static class FortificationModel
         if (level >= 2)
         {
             // Level 2: double row of gabions (wire baskets filled with stone) around the castle, gap at the gate
-            const float ring = 28f, unit = 1.6f;
+            const float ring = CastleModel.Half + 9, unit = 1.6f;
             foreach (var (dir, along) in new[] { (Vector3.Forward, Vector3.Right), (Vector3.Right, Vector3.Back), (Vector3.Left, Vector3.Forward), (Vector3.Back, Vector3.Right) })
             {
                 bool south = dir == Vector3.Back;
@@ -132,8 +116,7 @@ public static class FortificationModel
             }
         }
 
-        root.AddChild(new MeshInstance3D { Mesh = b.Build(Materials.ForCastle(team, look)), Name = "Fortification" });
-        return root;
+        return RuinModel.Create($"Fortification_{level}", b, Materials.ForCastle(team, look), rubble: false);
     }
 
     private static void Gabion(MeshBuilder b, Vector3 c, float yaw, float unit)
@@ -217,42 +200,6 @@ public static class ScaffoldModel
     }
 }
 
-/// <summary>Collapsed masonry at one damage spot: rubble heap, fallen blocks, a breach in the wall face.</summary>
-public static class RubbleModel
-{
-    public static Node3D Build((Vector3 at, Vector3 inward) spot, int seed)
-    {
-        var rng = new Random(seed);
-        var b = new MeshBuilder();
-        var along = new Vector3(-spot.inward.Z, 0, spot.inward.X);
-        var o = spot.at;
-        for (int k = 0; k < 26; k++)
-        {
-            float a = (float)(rng.NextDouble() * 2 - 1);
-            float d = (float)rng.NextDouble();
-            float s = 0.25f + (float)rng.NextDouble() * 0.45f * (1 - d * 0.6f);
-            var p = o + along * a * 2.2f + spot.inward * (0.2f + d * 2.2f) + Vector3.Up * s * 0.35f;
-            float g = 0.75f + (float)rng.NextDouble() * 0.35f;
-            b.VertexColor = new Color(g, g * 0.97f, g * 0.93f);
-            b.Sphere("rubble", p, new Vector3(s, s * 0.7f, s * 0.9f), 3, 5);
-        }
-        b.VertexColor = Colors.White;
-        float yaw = Mathf.Atan2(spot.inward.X, spot.inward.Z);
-        for (int k = 0; k < 5; k++)
-        {
-            var p = o + along * (float)(rng.NextDouble() * 3 - 1.5) + spot.inward * (1.2f + (float)rng.NextDouble() * 1.8f);
-            b.BoxRotated("stone", p + Vector3.Up * 0.25f, new Vector3(1.1f, 0.5f, 0.6f), yaw + (float)rng.NextDouble());
-        }
-        // Breach: dark ragged hole in the wall face above the heap
-        for (int k = 0; k < 7; k++)
-        {
-            var p = o + along * (float)(rng.NextDouble() * 2.4 - 1.2) + spot.inward * -0.02f + Vector3.Up * (1.6f + (float)rng.NextDouble() * 3.2f);
-            b.BoxRotated("dark", p, new Vector3(0.7f + (float)rng.NextDouble(), 0.5f + (float)rng.NextDouble() * 0.8f, 0.3f), yaw);
-        }
-        return new MeshInstance3D { Mesh = b.Build(Materials.All), Name = "Rubble" };
-    }
-}
-
 /// <summary>The builders of one base: shelter under fire, repair breaches, build fortifications, idle.</summary>
 public partial class BuilderView : Node3D
 {
@@ -276,13 +223,16 @@ public partial class BuilderView : Node3D
     private Node3D? _lamp;
     private Color _team;
     private BuilderActivity _activity = BuilderActivity.None;
-    private int _repairSpots = 1;
+    private IReadOnlyList<(Vector3 at, Vector3 inward)> _spots = KeepOnly;
     private (Vector3 at, Vector3 inward) _site;
+
+    /// <summary>The last scratches: too small to be a breach.</summary>
+    private static readonly (Vector3 at, Vector3 inward)[] KeepOnly = { YardLayout.WorkSpot(new(CastlePart.Keep, 0, 0, 0)) };
 
     public static BuilderView Create(Color team) => new() { Name = "Builders", _team = team };
 
-    /// <param name="activeSpots">How many damage spots are currently broken (repair targets).</param>
-    public void Tick(int count, BuilderActivity activity, int activeSpots, (Vector3 at, Vector3 inward) site, float dt)
+    /// <param name="spots">Where the castle is broken.</param>
+    public void Tick(int count, BuilderActivity activity, IReadOnlyList<(Vector3 at, Vector3 inward)> spots, (Vector3 at, Vector3 inward) site, float dt)
     {
         while (_workers.Count < count)
         {
@@ -297,7 +247,7 @@ public partial class BuilderView : Node3D
             _workers[^1].Man.QueueFree();
             _workers.RemoveAt(_workers.Count - 1);
         }
-        _repairSpots = Math.Max(1, activeSpots);
+        _spots = spots.Count > 0 ? spots : KeepOnly;
         _site = site;
         if (activity != _activity)
         {
@@ -336,7 +286,7 @@ public partial class BuilderView : Node3D
             });
             AddChild(_lamp);
         }
-        var job = _activity == BuilderActivity.Building ? _site : YardLayout.DamageSpots[0];
+        var job = _activity == BuilderActivity.Building ? _site : _spots[0];
         var along = new Vector3(-job.inward.Z, 0, job.inward.X);
         var at = job.at + job.inward * 5.5f + along * 2.5f;
         _lamp.Position = at;
@@ -483,7 +433,7 @@ public partial class BuilderView : Node3D
         }
         else
         {
-            var spot = YardLayout.DamageSpots[(w.Index + (int)(w.Phase * 7) % 2) % _repairSpots];
+            var spot = _spots[(w.Index + (int)(w.Phase * 7) % 2) % _spots.Count];
             var along = new Vector3(-spot.inward.Z, 0, spot.inward.X);
             var at = spot.at + spot.inward * 2.6f + along * ((w.Index % 3) - 1) * 1.1f;
             w.WorkAt = at;

@@ -124,8 +124,9 @@ public partial class AimController : Node3D
         {
             var p = _path[k];
             var dir = (k < _path.Count - 1 ? _path[k + 1] - p : p - _path[k - 1]).Normalized();
-            var side = dir.Cross(eye - p).Normalized() * 0.35f;
-            float a = 0.25f + 0.55f * Mathf.Clamp(k * 3 / 120f, 0, 1);
+            // A thin line of even width on the screen, faded out near the muzzle where it would cover the gun.
+            var side = dir.Cross(eye - p).Normalized() * Mathf.Clamp(eye.DistanceTo(p) * 0.0016f, 0.02f, 0.6f);
+            float a = 0.6f * Mathf.Clamp((k * 3 - 12) / 90f, 0, 1);
             _arcMesh.SurfaceSetColor(new Color(1, 1, 1, a));
             _arcMesh.SurfaceSetUV(new Vector2(0, 0));
             _arcMesh.SurfaceAddVertex(p - side);

@@ -85,7 +85,7 @@ public class NetTests
     }
 
     /// <summary>Server plus clients in memory; every message goes through the codec.</summary>
-    private sealed class Net
+    internal sealed class Net
     {
         public readonly ServerSession Server;
         public readonly Dictionary<int, ClientSession> Clients = new();

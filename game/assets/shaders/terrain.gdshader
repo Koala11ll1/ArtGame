@@ -33,6 +33,11 @@ uniform float rock_tile = 7.0;
 uniform float forest_tile = 3.0;
 uniform float detail_strength = 1.0;
 
+// Stairs down to the ammunition depots: openings (x0, z0, x1, z1 from the base centre) in the ground.
+uniform vec2 holes[10];
+uniform int hole_count = 0;
+uniform vec4 hole_rect = vec4(0.0);
+
 varying vec3 wpos;
 varying vec3 wnrm;
 
@@ -66,6 +71,10 @@ vec2 dnormal(sampler2D t, vec2 p, float tile) {
 
 void fragment() {
 	vec2 p = wpos.xz;
+	for (int i = 0; i < hole_count; i++) {
+		vec2 o = p - holes[i];
+		if (all(greaterThan(o, hole_rect.xy)) && all(lessThan(o, hole_rect.zw))) discard;
+	}
 	float n_large = fbm2(p * 0.006);
 	float n_mid = fbm2(p * 0.045);
 	float n_fine = vnoise(p * 0.9);

@@ -6,8 +6,11 @@ using static NightArtillery.Client.Localization;
 
 namespace NightArtillery.Client;
 
-/// <summary>Lobby: own name, team, and the look of own soldiers (shown here) and castle (shown by the backdrop).</summary>
-public partial class ProfilePanel : VBoxContainer
+/// <summary>
+/// Full-screen customization in the lobby: own name, team and look on the left, own soldiers on the right,
+/// and between them the castle, shown by the backdrop.
+/// </summary>
+public partial class ProfilePanel : HBoxContainer
 {
     private LineEdit _name = null!;
     private SubViewport _stage = null!;
@@ -19,6 +22,7 @@ public partial class ProfilePanel : VBoxContainer
     public string PlayerName => _sentName;
     /// <summary>Something changed and the server has to know.</summary>
     public event Action? Changed;
+    public event Action? Closed;
 
     public static ProfilePanel Create(string name, Team team, PlayerLook look)
     {
@@ -29,15 +33,22 @@ public partial class ProfilePanel : VBoxContainer
 
     private void Build()
     {
-        AddThemeConstantOverride("separation", 10);
-        AddChild(UiStyle.Label(T("lobby.profile"), 24, UiStyle.Accent));
+        MouseFilter = MouseFilterEnum.Ignore;
+        static StyleBoxFlat Back() => UiStyle.Box(new Color(0.03f, 0.04f, 0.06f, 0.88f), 1, 6, 30);
+        var panel = new PanelContainer { CustomMinimumSize = new Vector2(660, 0) };
+        panel.AddThemeStyleboxOverride("panel", Back());
+        AddChild(panel);
+        var col = new VBoxContainer();
+        col.AddThemeConstantOverride("separation", 22);
+        panel.AddChild(col);
+        col.AddChild(UiStyle.Label(T("lobby.profile"), 40, UiStyle.Accent));
         _name = new LineEdit { Text = _sentName, MaxLength = NetCodec.MaxNameLength, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _name.TextSubmitted += _ => Rename();
         _name.FocusExited += Rename;
         var top = new GridContainer { Columns = 2 };
         top.AddThemeConstantOverride("h_separation", 20);
         top.AddThemeConstantOverride("v_separation", 10);
-        AddChild(top);
+        col.AddChild(top);
         SettingsPanel.AddRow(top, "menu.name", _name);
 
         var teams = new HFlowContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -45,7 +56,7 @@ public partial class ProfilePanel : VBoxContainer
         foreach (var t in Enum.GetValues<Team>())
         {
             var b = new Button { Text = T($"team.{t}"), ToggleMode = true, ButtonGroup = group, ButtonPressed = t == Team };
-            b.AddThemeFontSizeOverride("font_size", 16);
+            b.AddThemeFontSizeOverride("font_size", 18);
             if (t != Team.None)
             {
                 var c = Battlefield.ColorOf(t);
@@ -66,13 +77,11 @@ public partial class ProfilePanel : VBoxContainer
         }
         SettingsPanel.AddRow(top, "lobby.team", teams);
 
-        var row = new HBoxContainer();
-        row.AddThemeConstantOverride("separation", 18);
-        AddChild(row);
+        col.AddChild(new HSeparator());
         var grid = new GridContainer { Columns = 2, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        grid.AddThemeConstantOverride("h_separation", 14);
-        grid.AddThemeConstantOverride("v_separation", 6);
-        row.AddChild(grid);
+        grid.AddThemeConstantOverride("h_separation", 24);
+        grid.AddThemeConstantOverride("v_separation", 14);
+        col.AddChild(grid);
         Pick(grid, "look.camo", Look.Camo, v => Look with { Camo = v });
         Pick(grid, "look.hat", Look.Hat, v => Look with { Hat = v });
         Pick(grid, "look.kit", Look.Kit, v => Look with { Kit = v });
@@ -81,11 +90,20 @@ public partial class ProfilePanel : VBoxContainer
         Pick(grid, "look.towers", Look.Towers, v => Look with { Towers = v });
         Pick(grid, "look.banner", Look.Banner, v => Look with { Banner = v });
 
+        col.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
+        var done = UiStyle.Button(T("lobby.customize_done"), () => Closed?.Invoke());
+        done.AddThemeFontSizeOverride("font_size", 28);
+        col.AddChild(done);
+        AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore }); // the castle shows here
+
         // Own small world, so the night outside does not light the figures
-        var view = new SubViewportContainer { Stretch = true, CustomMinimumSize = new Vector2(230, 300), MouseFilter = MouseFilterEnum.Ignore };
+        var view = new SubViewportContainer { Stretch = true, CustomMinimumSize = new Vector2(560, 0), MouseFilter = MouseFilterEnum.Ignore };
         _stage = new SubViewport { OwnWorld3D = true, Msaa3D = Viewport.Msaa.Msaa4X };
         view.AddChild(_stage);
-        row.AddChild(view);
+        var stage = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
+        stage.AddThemeStyleboxOverride("panel", Back());
+        stage.AddChild(view);
+        AddChild(stage);
         _stage.AddChild(new WorldEnvironment
         {
             Environment = new Godot.Environment
@@ -98,7 +116,7 @@ public partial class ProfilePanel : VBoxContainer
         _stage.AddChild(new DirectionalLight3D { RotationDegrees = new Vector3(-35, 155, 0), LightEnergy = 1.6f });
         var cam = new Camera3D { Fov = 30 };
         _stage.AddChild(cam);
-        cam.Position = new Vector3(0, 1.15f, -4.2f);
+        cam.Position = new Vector3(0, 1.2f, -6.4f);
         cam.RotationDegrees = new Vector3(-3, 180, 0);
         ShowFigures();
     }
@@ -107,8 +125,8 @@ public partial class ProfilePanel : VBoxContainer
     private void Pick<TEnum>(GridContainer grid, string key, TEnum value, Func<TEnum, PlayerLook> with) where TEnum : struct, Enum
     {
         var values = Enum.GetValues<TEnum>();
-        var o = new OptionButton { CustomMinimumSize = new Vector2(190, 0) };
-        o.AddThemeFontSizeOverride("font_size", 16);
+        var o = new OptionButton { CustomMinimumSize = new Vector2(190, 0), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        o.AddThemeFontSizeOverride("font_size", 20);
         foreach (var v in values) o.AddItem(T($"look.{typeof(TEnum).Name}.{v}"));
         o.Selected = Array.IndexOf(values, value);
         o.ItemSelected += i =>
@@ -116,7 +134,7 @@ public partial class ProfilePanel : VBoxContainer
             Look = with(values[i]);
             Update();
         };
-        grid.AddChild(UiStyle.Label(T(key), 16, UiStyle.Dim));
+        grid.AddChild(UiStyle.Label(T(key), 20, UiStyle.Dim));
         grid.AddChild(o);
     }
 

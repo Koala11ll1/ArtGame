@@ -28,7 +28,7 @@ public sealed class MatchState
     private readonly List<Intent> _outbox = new();
     private readonly Dictionary<int, BotBrain> _bots = new();
     private readonly HashSet<(int observer, int target)> _revealed = new();
-    private readonly Rng _rng;
+    private readonly Rng _rng, _fireRng;
     private int _nextShotId = 1;
     private double _accumulator;
 
@@ -51,19 +51,28 @@ public sealed class MatchState
     public IReadOnlyList<Intent> Outbox => _outbox;
     public Vec2 CurrentWind => Wind.At(Seed, Time);
 
-    public MatchState(ulong seed, IReadOnlyList<PlayerSlot> slots, MapStyle style = default, BotSkill botSkill = BotSkill.Normal)
-        : this(GameMap.Generate(seed, style), slots, botSkill) { }
+    public MatchState(ulong seed, IReadOnlyList<PlayerSlot> slots, MapStyle style = default, BotSkill botSkill = BotSkill.Normal, GameMode mode = GameMode.Battle)
+        : this(GameMap.Generate(seed, style), slots, botSkill, mode) { }
+
+    public GameMode Mode { get; }
+    /// <summary>Only in <see cref="GameMode.Waves"/>.</summary>
+    public WaveInfo Wave { get; private set; }
+    /// <summary>A bot of the attacking side in <see cref="GameMode.Waves"/>.</summary>
+    public bool IsAttacker(PlayerState p) => Mode == GameMode.Waves && p.Team == Waves.Attackers;
 
     /// <summary>Difficulty of every bot in this match (also of bots that stand in for players who left).</summary>
     public BotSkill BotSkill { get; }
 
-    public MatchState(GameMap map, IReadOnlyList<PlayerSlot> slots, BotSkill botSkill = BotSkill.Normal)
+    public MatchState(GameMap map, IReadOnlyList<PlayerSlot> slots, BotSkill botSkill = BotSkill.Normal, GameMode mode = GameMode.Battle)
     {
         BotSkill = botSkill;
+        Mode = mode;
+        if (mode == GameMode.Waves) Wave = new WaveInfo(0, Balance.WaveLives(slots.Count(s => s.Team != Waves.Attackers)), Balance.WaveBreakTime, 0);
         if (slots.Count > Balance.MaxPlayers)
             throw new ArgumentException($"At most {Balance.MaxPlayers} players");
         Map = map;
         _rng = new Rng(Rng.Hash(map.Seed, 0x5E4E4));
+        _fireRng = new Rng(Rng.Hash(map.Seed, 0xF14E));
 
         // Random distinct spots
         var free = Enumerable.Range(0, map.Spots.Count).ToList();
@@ -73,15 +82,16 @@ public sealed class MatchState
             var p = new PlayerState(i, slots[i].Name, slots[i].IsBot, slots[i].Team, slots[i].Look) { SpotIndex = free[k] };
             free.RemoveAt(k);
             _players.Add(p);
+            if (IsAttacker(p)) { p.Alive = false; continue; } // until their wave comes
             if (p.IsBot) _bots[p.Id] = new BotBrain(p.Id, Rng.Hash(map.Seed, (ulong)(1000 + i)), botSkill);
         }
     }
 
     /// <summary>Client copy of a networked match, see <see cref="IsReplica"/>.</summary>
-    public static MatchState Replica(ulong seed, IReadOnlyList<PlayerSlot> slots, MapStyle style = default) =>
-        new(GameMap.Generate(seed, style), slots, replica: true);
+    public static MatchState Replica(ulong seed, IReadOnlyList<PlayerSlot> slots, MapStyle style = default, GameMode mode = GameMode.Battle) =>
+        new(GameMap.Generate(seed, style), slots, mode, replica: true);
 
-    private MatchState(GameMap map, IReadOnlyList<PlayerSlot> slots, bool replica) : this(map, slots)
+    private MatchState(GameMap map, IReadOnlyList<PlayerSlot> slots, GameMode mode, bool replica) : this(map, slots, BotSkill.Normal, mode)
     {
         IsReplica = replica;
         if (replica) _bots.Clear();
@@ -150,6 +160,8 @@ public sealed class MatchState
     {
         if (IsOver) return FireResult.MatchOver;
         if (!p.Alive) return FireResult.Dead;
+        if (p.InCover || p.MoveTimer > 0 || p.GunLeft) return FireResult.Busy;
+        if (p.Rounds <= 0) return FireResult.NoAmmo;
         if (p.ReloadTimer > 0) return FireResult.Reloading;
         if (distance > p.Stats.Range + 1e-6) return FireResult.OutOfRange;
         if (distance < Balance.MinFireDistance) return FireResult.TooClose;
@@ -163,7 +175,10 @@ public sealed class MatchState
         var shot = new ShotFired(
             _nextShotId++, p.Id, p.SpotIndex, p.Weapon,
             Normalize(azimuth), Ballistics.PitchFor(distance, v), v, CurrentWind,
-            _rng.NextULong(), stats.ShellCount, stats.SpreadDeg, stats.SalvoInterval, byCrew);
+            _rng.NextULong(), stats.ShellCount,
+            stats.SpreadDeg * (p.LoadStage == Balance.LoadSteps ? Balance.PerfectLoadSpread : 1), stats.SalvoInterval, byCrew);
+        p.LoadStage = 0;
+        p.Ammo[(int)p.Weapon]--;
 
         var origin = MuzzleOf(p);
         for (int i = 0; i < shot.ShellCount; i++)
@@ -218,6 +233,7 @@ public sealed class MatchState
         if (p.Weapon != id)
         {
             p.Weapon = id;
+            p.LoadStage = -1; // the drill belongs to the gun that was being loaded
             p.ReloadTimer = Math.Max(p.ReloadTimer, 1.0);
         }
         return ShopResult.Ok;
@@ -278,11 +294,125 @@ public sealed class MatchState
         return ShopResult.Ok;
     }
 
+    /// <summary>One action of the gun drill. Good timing shortens the reload, bad timing lengthens it and ends the drill.</summary>
+    public void LoadStep(int playerId, double progress)
+    {
+        var p = _players[playerId];
+        if (IsOver || !p.Alive || p.InCover || p.MoveTimer > 0 || p.Rounds <= 0 || p.GunLeft || p.ReloadTimer <= 0 || p.LoadStage is < 0 or >= Balance.LoadSteps) return;
+        if (Queue(new LoadStepIntent(progress))) return;
+        double reload = p.Stats.Reload, now = p.ReloadProgress;
+        double at = Math.Clamp(progress, now - Balance.LoadLagTolerance / reload, now);
+        bool good = Math.Abs(at - Balance.LoadMarks[p.LoadStage]) <= Balance.LoadWindow;
+        p.LoadStage = good ? p.LoadStage + 1 : -1;
+        p.ReloadTimer = Math.Clamp(p.ReloadTimer + reload * (good ? -Balance.LoadBonus : Balance.LoadPenalty), 0, reload);
+        _events.Add(new LoadStepped(p.Id, p.LoadStage));
+    }
+
+    public void SetCover(int playerId, bool cover)
+    {
+        var p = _players[playerId];
+        if (IsOver || !p.Alive || p.InCover == cover || p.MoveTimer > 0) return;
+        if (IsReplica) _outbox.Add(new SetCoverIntent(cover));
+        p.InCover = cover;
+        p.ReadyTime = 0;
+        if (!cover) p.ReloadTimer = Math.Max(p.ReloadTimer, Balance.CoverLeaveTime);
+    }
+
+    /// <summary>One bucket of water on the fire.</summary>
+    public void Douse(int playerId)
+    {
+        var p = _players[playerId];
+        if (IsOver || !p.Alive || p.Fire <= 0 || Time - p.LastDouse < Balance.DouseInterval) return;
+        p.LastDouse = Time;
+        if (Queue(new DouseIntent())) return;
+        p.Fire = Math.Max(0, p.Fire - Balance.DouseStep);
+    }
+
+    /// <summary>Packs up and moves to a random free spot, as it is. The base can't shoot meanwhile.</summary>
+    public ShopResult MoveBase(int playerId)
+    {
+        var p = _players[playerId];
+        if (IsOver || !p.Alive || p.MoveTimer > 0) return ShopResult.Busy;
+        if (p.Coins < Balance.MovePrice) return ShopResult.NotEnoughCoins;
+        if (Queue(new MoveBaseIntent())) return ShopResult.Ok;
+        AddCoins(p, -Balance.MovePrice);
+        p.InCover = false;
+        p.MoveTimer = Balance.MoveTime;
+        return ShopResult.Ok;
+    }
+
+    /// <summary>Sends a man to the depot for a full crate.</summary>
+    public ShopResult Restock(int playerId)
+    {
+        var p = _players[playerId];
+        if (IsOver || !p.Alive || p.InCover || p.MoveTimer > 0 || p.RestockTimer > 0) return ShopResult.Busy;
+        if (p.Rounds >= p.MaxRounds) return ShopResult.MaxLevel;
+        if (Queue(new RestockIntent())) return ShopResult.Ok;
+        p.RestockTimer = Balance.RestockTime;
+        return ShopResult.Ok;
+    }
+
+    /// <summary>The player goes on foot: takes a crate in the depot. Walking itself is the client's business.</summary>
+    public ShopResult TakeCrate(int playerId)
+    {
+        var p = _players[playerId];
+        if (IsOver || !p.Alive || p.MoveTimer > 0 || p.Carrying) return ShopResult.Busy;
+        if (IsReplica) _outbox.Add(new TakeCrateIntent());
+        p.Carrying = true;
+        p.CrateTakenAt = Time;
+        return ShopResult.Ok;
+    }
+
+    public ShopResult PlaceCrate(int playerId)
+    {
+        var p = _players[playerId];
+        if (IsOver || !p.Alive || !p.Carrying || Time - p.CrateTakenAt < Balance.CarryMinTime) return ShopResult.Busy;
+        if (Queue(new PlaceCrateIntent())) return ShopResult.Ok;
+        p.Carrying = false;
+        p.RestockTimer = 0; // whoever went as well can turn back
+        p.Ammo[(int)p.Weapon] = p.MaxRounds;
+        return ShopResult.Ok;
+    }
+
+    private void RestockTick(PlayerState p, double dt)
+    {
+        if (p.RestockTimer > 0)
+        {
+            if (p.InCover || p.MoveTimer > 0) return;
+            p.RestockTimer = Math.Max(0, p.RestockTimer - dt);
+            if (p.RestockTimer <= 0 && !IsReplica) p.Ammo[(int)p.Weapon] = p.MaxRounds;
+        }
+        else if (!IsReplica && (p.Crew > 0 ? p.Rounds <= p.MaxRounds * Balance.RestockAt : p.IsBot && p.Rounds <= 0)) Restock(p.Id);
+    }
+
+    private void FinishMove(PlayerState p)
+    {
+        p.MoveTimer = 0;
+        p.SpotIndex = FreeSpot(p);
+        p.Order = null;
+        _revealed.RemoveWhere(r => r.target == p.Id);
+        _events.Add(new BaseMoved(p.Id, p.SpotIndex));
+    }
+
+    private static void ReloadTick(PlayerState p, double dt)
+    {
+        if (p.InCover || p.MoveTimer > 0 || p.Rounds <= 0 || p.GunLeft) return;
+        if (p.ReloadTimer > 0) p.ReloadTimer = Math.Max(0, p.ReloadTimer - dt);
+        else p.ReadyTime += dt;
+    }
+
+    private static void FireTick(PlayerState p, double dt)
+    {
+        if (p.Fire <= 0) return;
+        p.Hp = Math.Max(Math.Min(p.Hp, 1), p.Hp - Balance.FireDamage * p.Fire * dt);
+        p.Fire = Math.Max(0, p.Fire - dt * (Balance.FireFade + Balance.FireFadePerBuilder * p.Builders + (p.IsBot ? Balance.FireFadeBot : 0)));
+    }
+
     public BuilderActivity ActivityOf(int playerId)
     {
         var p = _players[playerId];
         if (p.Builders <= 0 || !p.Alive) return BuilderActivity.None;
-        if (Time - p.LastDamagedAt < Balance.BuilderShelterTime) return BuilderActivity.Sheltering;
+        if (p.InCover || p.MoveTimer > 0 || Time - p.LastDamagedAt < Balance.BuilderShelterTime) return BuilderActivity.Sheltering;
         if (p.IsBuilding) return BuilderActivity.Building;
         if (p.NeedsRepair) return BuilderActivity.Repairing;
         return BuilderActivity.Idle;
@@ -355,13 +485,20 @@ public sealed class MatchState
         BuyCrewIntent => BuyCrew(playerId),
         BuyBuilderIntent => BuyBuilder(playerId),
         StartFortificationIntent => StartFortification(playerId),
-        SetCrewHoldIntent h => Hold(playerId, h.Hold),
+        SetCrewHoldIntent h => Do(() => SetCrewHold(playerId, h.Hold)),
+        LoadStepIntent l => Do(() => LoadStep(playerId, l.Progress)),
+        SetCoverIntent c => Do(() => SetCover(playerId, c.Cover)),
+        DouseIntent => Do(() => Douse(playerId)),
+        MoveBaseIntent => MoveBase(playerId),
+        RestockIntent => Restock(playerId),
+        TakeCrateIntent => TakeCrate(playerId),
+        PlaceCrateIntent => PlaceCrate(playerId),
         _ => ShopResult.UnknownItem,
     };
 
-    private ShopResult Hold(int playerId, bool hold)
+    private static ShopResult Do(Action action)
     {
-        SetCrewHold(playerId, hold);
+        action();
         return ShopResult.Ok;
     }
 
@@ -388,13 +525,14 @@ public sealed class MatchState
 
     /// <summary>Server: everything this player's client needs to show the match, without the other players' secrets.</summary>
     public MatchSnapshot TakeSnapshot(int viewerId) => new(Time, _players
-        .Select(p => p.Id == viewerId ? PlayerSnapshot.Of(p) : PlayerSnapshot.Of(p).ForOthers()).ToArray());
+        .Select(p => p.Id == viewerId ? PlayerSnapshot.Of(p) : PlayerSnapshot.Of(p).ForOthers()).ToArray(), Wave);
 
     /// <summary>Replica: takes the server's view of every player.</summary>
     public void ApplySnapshot(MatchSnapshot s)
     {
         // Small clock differences are latency; only jump on a real gap.
         if (Math.Abs(s.Time - Time) > 0.5) Time = s.Time;
+        Wave = s.Wave;
         for (int i = 0; i < s.Players.Length && i < _players.Count; i++)
         {
             var p = _players[i];
@@ -422,6 +560,8 @@ public sealed class MatchState
                 var p = _players[shot.ShooterId];
                 p.SpotIndex = shot.SpotIndex;
                 p.Weapon = shot.Weapon;
+                p.LoadStage = 0;
+                p.Ammo[(int)shot.Weapon] = Math.Max(0, p.Ammo[(int)shot.Weapon] - 1);
                 var stats = WeaponStats.Compute(shot.Weapon, p.Upgrades);
                 p.ReloadTimer = stats.Reload;
                 p.ReadyTime = 0;
@@ -464,6 +604,7 @@ public sealed class MatchState
                 t.FortLevel = Math.Max(0, t.FortLevel - Balance.FortLevelsLostOnDestroy);
                 t.BuildingLevel = 0;
                 t.BuildProgress = 0;
+                ClearTroubles(t);
                 _players[d.AttackerId].Kills++;
                 _revealed.RemoveWhere(r => r.target == d.TargetId);
                 break;
@@ -505,6 +646,26 @@ public sealed class MatchState
                 p.RespawnTimer = 0;
                 break;
             }
+            case LoadStepped l:
+                // The reload itself follows with the next snapshot, at most 0.1 s later.
+                _players[l.PlayerId].LoadStage = Math.Clamp(l.Stage, -1, Balance.LoadSteps);
+                break;
+            case FireStarted f:
+                _players[f.PlayerId].Fire = 1;
+                break;
+            case BaseMoved b:
+                _players[b.PlayerId].MoveTimer = 0;
+                _players[b.PlayerId].SpotIndex = b.SpotIndex;
+                _players[b.PlayerId].Order = null;
+                _revealed.RemoveWhere(r => r.target == b.PlayerId);
+                break;
+            case WaveStarted w:
+                Wave = Wave with { Number = w.Wave, Break = 0, Left = Balance.WaveTime };
+                break;
+            case WaveEnded w:
+                Wave = Wave with { Number = w.Wave, Break = Balance.WaveBreakTime, Left = 0 };
+                foreach (var a in _players.Where(IsAttacker)) Withdraw(a);
+                break;
             case MatchEnded m:
                 IsOver = true;
                 WinnerId = m.WinnerId;
@@ -520,13 +681,16 @@ public sealed class MatchState
             if (p.Alive)
             {
                 p.Coins += Balance.PassiveIncomePerSec * dt;
-                if (p.ReloadTimer > 0) p.ReloadTimer = Math.Max(0, p.ReloadTimer - dt);
-                else p.ReadyTime += dt;
+                ReloadTick(p, dt);
+                FireTick(p, dt);
+                RestockTick(p, dt);
+                p.MoveTimer = Math.Max(0, p.MoveTimer - dt);
                 if (p.IsBuilding && ActivityOf(p.Id) == BuilderActivity.Building)
                     p.BuildProgress = Math.Min(1, p.BuildProgress + p.Builders * dt / Balance.FortWork[p.BuildingLevel - 1]);
             }
             else p.RespawnTimer = Math.Max(0, p.RespawnTimer - dt);
         }
+        Wave = Wave with { Break = Math.Max(0, Wave.Break - dt), Left = Math.Max(0, Wave.Left - dt) };
         for (int i = _shells.Count - 1; i >= 0; i--)
         {
             var s = _shells[i];
@@ -566,12 +730,14 @@ public sealed class MatchState
             if (p.Alive)
             {
                 p.Coins += Balance.PassiveIncomePerSec * dt;
-                if (p.ReloadTimer > 0) p.ReloadTimer = Math.Max(0, p.ReloadTimer - dt);
-                else p.ReadyTime += dt;
+                ReloadTick(p, dt);
+                FireTick(p, dt);
+                RestockTick(p, dt);
+                if (p.MoveTimer > 0 && (p.MoveTimer -= dt) <= 0) FinishMove(p);
                 CrewTick(p);
                 BuilderTick(p, dt);
             }
-            else
+            else if (!IsAttacker(p))
             {
                 p.RespawnTimer -= dt;
                 if (p.RespawnTimer <= 0) Respawn(p);
@@ -595,7 +761,83 @@ public sealed class MatchState
             }
         }
 
-        if (Time >= Balance.MatchDuration) EndMatch();
+        if (Mode == GameMode.Waves) WaveTick(dt);
+        else if (Time >= Balance.MatchDuration) EndMatch();
+    }
+
+    // ───────────── Waves ─────────────
+
+    private void WaveTick(double dt)
+    {
+        if (IsOver) return;
+        if (Wave.Break > 0)
+        {
+            Wave = Wave with { Break = Math.Max(0, Wave.Break - dt) };
+            if (Wave.Break <= 0) StartWave();
+            return;
+        }
+        Wave = Wave with { Left = Wave.Left - dt };
+        bool beaten = !_players.Any(p => IsAttacker(p) && p.Alive);
+        if (beaten || Wave.Left <= 0) EndWave(beaten);
+    }
+
+    private void StartWave()
+    {
+        int wave = Wave.Number + 1;
+        var defenders = _players.Where(p => !IsAttacker(p)).ToList();
+        var attackers = _players.Where(IsAttacker).Take(Balance.WaveSize(wave, defenders.Count)).ToList();
+        var skill = Waves.Skill(BotSkill, wave);
+        for (int i = 0; i < attackers.Count; i++)
+        {
+            var a = attackers[i];
+            // As close as possible, or neither side could reach the other with the first guns.
+            var taken = _players.Where(p => p.Id != a.Id && (p.Alive || !IsAttacker(p))).Select(p => p.SpotIndex).ToHashSet();
+            a.SpotIndex = Enumerable.Range(0, Map.Spots.Count).Where(s => !taken.Contains(s))
+                .MinBy(s => defenders.Min(d => Vec3.HorizontalDistance(Map.Spots[s].Position, SpotOf(d).Position)));
+            PlaceBase(a);
+            a.Hp *= Balance.AttackerHp;
+            a.WallHp *= Balance.AttackerHp;
+            a.Weapon = Waves.Weapon(wave, i);
+            a.Owned.Add(a.Weapon);
+            _bots[a.Id] = new BotBrain(a.Id, Rng.Hash(Seed, (ulong)(3000 + wave * 100 + i)), skill);
+            _events.Add(new PlayerRespawned(a.Id, a.SpotIndex));
+        }
+        Wave = Wave with { Number = wave, Left = Balance.WaveTime };
+        _events.Add(new WaveStarted(wave, attackers.Count));
+    }
+
+    private void EndWave(bool beaten)
+    {
+        double reward = beaten ? Balance.WaveReward(Wave.Number) : 0;
+        _events.Add(new WaveEnded(Wave.Number, reward));
+        foreach (var p in _players)
+        {
+            if (IsAttacker(p)) { Withdraw(p); continue; }
+            if (reward > 0) AddCoins(p, reward);
+            if (p.Alive)
+            {
+                p.Hp = Math.Min(p.MaxHp, p.Hp + p.MaxHp * Balance.WaveHeal);
+                p.WallHp = Math.Min(p.MaxWallHp, p.WallHp + p.MaxWallHp * Balance.WaveHeal);
+            }
+            else p.RespawnTimer = Math.Min(p.RespawnTimer, Balance.RespawnDelay); // the fallen come back for the next wave
+        }
+        Wave = Wave with { Break = Balance.WaveBreakTime, Left = 0 };
+        if (Wave.Number >= Balance.WaveCount) EndMatch();
+    }
+
+    private void Withdraw(PlayerState attacker)
+    {
+        attacker.Alive = false;
+        _bots.Remove(attacker.Id);
+        _revealed.RemoveWhere(r => r.target == attacker.Id);
+    }
+
+    /// <summary>A defender fell: spend a spare castle, or stay out until the wave is over.</summary>
+    private void LoseLife(PlayerState p)
+    {
+        if (Wave.Lives > 0) Wave = Wave with { Lives = Wave.Lives - 1 };
+        else p.RespawnTimer = double.PositiveInfinity;
+        if (_players.All(x => IsAttacker(x) || (!x.Alive && double.IsPositiveInfinity(x.RespawnTimer)))) EndMatch();
     }
 
     private void Detonate(ActiveShell s)
@@ -610,9 +852,10 @@ public sealed class MatchState
             var basePos = SpotOf(target).Position;
             double raw = DamageModel.At(Vec3.HorizontalDistance(at, basePos), s.Stats.Damage, s.Stats.BlastRadius);
             if (raw <= 0) continue;
+            if (target.InCover) raw *= Balance.CoverDamage;
             bool working = ActivityOf(target.Id) is BuilderActivity.Repairing or BuilderActivity.Building;
             var hit = CastleDamage.Resolve(at.X - basePos.X, at.Z - basePos.Z, raw, s.Stats.BlastRadius,
-                target.WallHp, target.Hp, target.Crew > 0, target.Builders > 0, working);
+                target.WallHp, target.Hp, target.Crew > 0 && !target.InCover, target.Builders > 0, working);
             double dmg = hit.Total;
             target.Hp -= hit.KeepDamage;
             target.WallHp -= hit.WallDamage;
@@ -634,7 +877,36 @@ public sealed class MatchState
                 _events.Add(new BaseRevealed(attacker.Id, target.Id, target.SpotIndex, basePos));
 
             if (target.Hp <= 1e-9) Destroy(target, attacker);
+            else if (hit.KeepDamage >= Balance.FireMinHit && target.Fire <= 0 && _fireRng.NextDouble() < Balance.FireChance)
+            {
+                target.Fire = 1;
+                _events.Add(new FireStarted(target.Id));
+            }
         }
+        if (s.ShellIndex == 0) Spot(attacker, s.Shot, at);
+    }
+
+    /// <summary>Correction for the spotter: the nearest enemy base seen from the splash, along the line of fire.</summary>
+    private void Spot(PlayerState attacker, ShotFired shot, Vec3 at)
+    {
+        var near = _players.Where(p => p.Alive && !AreAllies(p.Id, attacker.Id))
+            .MinBy(p => Vec3.HorizontalDistance(SpotOf(p).Position, at));
+        if (near == null || Vec3.HorizontalDistance(SpotOf(near).Position, at) > Balance.SpotRadius) return;
+        var to = SpotOf(near).Position;
+        double dx = to.X - at.X, dz = to.Z - at.Z, sin = Math.Sin(shot.Azimuth), cos = Math.Cos(shot.Azimuth);
+        _events.Add(new SpotReport(attacker.Id, near.Id, Round(dx * sin - dz * cos), Round(dx * cos + dz * sin)));
+        static double Round(double d) => Math.Round(d / Balance.SpotStep) * Balance.SpotStep;
+    }
+
+    private static void ClearTroubles(PlayerState p)
+    {
+        p.InCover = false;
+        p.Fire = 0;
+        p.MoveTimer = 0;
+        p.LoadStage = 0;
+        p.RestockTimer = 0;
+        p.Carrying = false;
+        for (int i = 0; i < p.Ammo.Length; i++) p.Ammo[i] = Balance.Weapons[i].Rounds; // the next base is fully stocked
     }
 
     private void Destroy(PlayerState target, PlayerState attacker)
@@ -648,36 +920,50 @@ public sealed class MatchState
         target.FortLevel = Math.Max(0, target.FortLevel - Balance.FortLevelsLostOnDestroy);
         target.BuildingLevel = 0; // unfinished work is lost with the base
         target.BuildProgress = 0;
+        ClearTroubles(target);
         AddCoins(target, -target.Coins * Balance.DeathCoinPenalty);
         attacker.Kills++;
         AddCoins(attacker, Balance.KillBonus);
         _revealed.RemoveWhere(r => r.target == target.Id);
         _events.Add(new BaseDestroyed(target.Id, attacker.Id));
-        if (SideKills(attacker.Id) >= Balance.KillsToWin) EndMatch();
+        if (Mode == GameMode.Waves) { if (!IsAttacker(target)) LoseLife(target); }
+        else if (SideKills(attacker.Id) >= Balance.KillsToWin) EndMatch();
     }
 
     private void Respawn(PlayerState p)
+    {
+        p.SpotIndex = FreeSpot(p);
+        PlaceBase(p);
+        _events.Add(new PlayerRespawned(p.Id, p.SpotIndex));
+    }
+
+    private int FreeSpot(PlayerState p)
     {
         var occupied = _players.Where(o => o.Id != p.Id).Select(o => o.SpotIndex).ToHashSet();
         // Prefer a spot different from the one just lost when possible.
         var free = Enumerable.Range(0, Map.Spots.Count)
             .Where(i => !occupied.Contains(i) && i != p.SpotIndex).ToList();
         if (free.Count == 0) free.Add(p.SpotIndex);
-        p.SpotIndex = free[_rng.NextInt(free.Count)];
+        return free[_rng.NextInt(free.Count)];
+    }
+
+    private static void PlaceBase(PlayerState p)
+    {
         p.Hp = p.MaxHp;
         p.WallHp = p.MaxWallHp;
         p.LastDamagedAt = double.NegativeInfinity;
         p.Alive = true;
         p.ReloadTimer = 0;
         p.RespawnTimer = 0;
-        _events.Add(new PlayerRespawned(p.Id, p.SpotIndex));
+        ClearTroubles(p);
     }
 
     private void EndMatch()
     {
         if (IsOver) return;
         IsOver = true;
-        WinnerId = _players.OrderByDescending(p => SideKills(p.Id)).ThenByDescending(p => SideDamage(p.Id))
+        bool held = _players.Any(p => !IsAttacker(p) && (p.Alive || double.IsFinite(p.RespawnTimer)));
+        WinnerId = _players.Where(p => Mode == GameMode.Battle || IsAttacker(p) != held).OrderByDescending(p => SideKills(p.Id)).ThenByDescending(p => SideDamage(p.Id))
             .ThenByDescending(p => p.Kills).ThenByDescending(p => p.DamageDealt).First().Id;
         _events.Add(new MatchEnded(WinnerId));
     }

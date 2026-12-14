@@ -11,29 +11,39 @@ public partial class BaseView : Node3D
 {
     public int PlayerId;
     public WeaponRig Weapon = null!;
-    public Node3D Castle = null!;
+    public RuinModel Castle = null!;
+    public readonly CastleRuins Ruins = new();
+    private bool _hit;
     public CrewView Crew = null!;
     public BuilderView Builders = null!;
+    public AmmoView Ammo = null!;
     private Color _team;
     private PlayerLook _look;
     private int _fortLevel;
-    private Node3D? _fort, _scaffold;
+    private RuinModel? _fort;
+    private Node3D? _scaffold;
     private int _scaffoldLevel;
-    private readonly Node3D?[] _rubble = new Node3D?[YardLayout.DamageSpots.Length];
+    public WallView Walls = null!;
+    private List<(Vector3 at, Vector3 inward)> _workSpots = new();
+    private int _workVersion = -1;
     private Node3D? _fires;
     private WeaponId _weaponId;
 
-    public static BaseView Create(int playerId, Color team, WeaponId weapon, PlayerLook look = default)
+    public static BaseView Create(int playerId, Color team, WeaponId weapon, PlayerLook look = default, string nick = "")
     {
         var v = new BaseView { PlayerId = playerId, Name = $"Base_{playerId}", _team = team, _look = look };
         v.Castle = CastleModel.Build(team, (ulong)(playerId * 7919 + 13), look);
         v.AddChild(v.Castle);
-        v.AddChild(SentryView.Create(team, (ulong)(playerId * 31 + 5), look));
+        v.AddChild(v.Walls = WallView.Create(v.Ruins, team, look));
+        v.AddChild(SentryView.Create(team, (ulong)(playerId * 31 + 5), v.Ruins, look));
         v.Crew = CrewView.Create(team, look);
         v.AddChild(v.Crew);
+        v.Ammo = AmmoView.Create(team, look);
+        v.AddChild(v.Ammo);
         v.Builders = BuilderView.Create(team);
         v.AddChild(v.Builders);
         v.SetWeapon(weapon);
+        if (nick.Length > 0) v.AddChild(NameTag(nick, team, new Vector3(0, 30, 0)));
         return v;
     }
 
@@ -53,12 +63,48 @@ public partial class BaseView : Node3D
         Weapon.SetAim(az, pitch);
     }
 
+    /// <summary>The men at the gun and the ammunition they take.</summary>
+    /// <param name="trip">How far the man sent to the depot is, 0..1; null when nobody is out.</param>
+    /// <summary>A nick that keeps its size on screen and shows through walls.</summary>
+    public static Label3D NameTag(string nick, Color team, Vector3 at) => new()
+    {
+        Text = nick, Position = at, Modulate = team.Lightened(0.45f), FontSize = 40, OutlineSize = 12, PixelSize = 0.0008f,
+        FixedSize = true, NoDepthTest = true, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, RenderPriority = 2, OutlineRenderPriority = 1,
+    };
+
+    public void UpdateCrew(int men, float reload, int rounds, float? trip, float dt)
+    {
+        Crew.Tick(Weapon, men, reload, dt, rounds > 0 ? Ammo.At : null);
+        Ammo.Tick(Weapon, rounds, Crew.Taken, trip, dt);
+    }
+
     /// <summary>Fortifications, scaffolding, breaches and builders from the player's state.</summary>
     public void UpdateWorks(PlayerState p, BuilderActivity activity, float dt) =>
-        UpdateWorks(p.Builders, p.FortLevel, p.BuildingLevel, p.Alive ? 1 - p.WallHp / p.MaxWallHp : 0, activity, dt);
+        UpdateWorks(p.Builders, p.FortLevel, p.BuildingLevel, p.Alive ? Missing(p, p.Hp, p.WallHp) : 0, activity, dt);
 
-    /// <param name="damage">Wall damage: 0 = intact, 1 = breached everywhere.</param>
-    public void UpdateWorks(int builders, int fortLevel, int buildingLevel, double damage, BuilderActivity activity, float dt)
+    private static double Missing(PlayerState p, double hp, double wallHp) => p.MaxHp - hp + p.MaxWallHp - wallHp;
+
+    /// <summary>A shell landed here (world) and left this base with so much integrity.</summary>
+    public void Hit(Vector3 at, PlayerState p, double hp, double wallHp)
+    {
+        double damage = Missing(p, hp, wallHp) - Ruins.Total;
+        if (damage <= 0.5) return;
+        var d = at - Position;
+        var hit = CastleRuins.Place(d.X, d.Z, damage);
+        Ruins.Add(hit);
+        _hit = true;
+        if (!IsVisibleInTree()) return;
+        // Stones fly and dust hangs where the stones came down
+        float size = Mathf.Clamp((float)damage / 90f, 0.2f, 1.6f);
+        var fx = new Node3D { Position = new Vector3((float)hit.X, CastleRuins.IsWall(hit.Part) ? 4 : 7, (float)hit.Z) };
+        fx.AddChild(Explosion.Smoke(20, 4f * size + 1, 4f, new Color(0.45f, 0.41f, 0.36f), 4f));
+        fx.AddChild(Explosion.Dirt(0.5f * size));
+        AddChild(fx);
+        GetTree().CreateTimer(6).Timeout += () => { if (IsInstanceValid(fx)) fx.QueueFree(); };
+    }
+
+    /// <param name="missing">Integrity lost, keep and walls together.</param>
+    public void UpdateWorks(int builders, int fortLevel, int buildingLevel, double missing, BuilderActivity activity, float dt)
     {
         if (fortLevel != _fortLevel || (_fort == null && fortLevel > 0))
         {
@@ -78,35 +124,31 @@ public partial class BaseView : Node3D
                 AddChild(_scaffold);
             }
         }
-        int active = 0;
-        for (int i = 0; i < _rubble.Length; i++)
+        Ruins.Sync(missing);
+        Castle.Tick(Ruins, _hit, dt);
+        _fort?.Tick(Ruins, _hit, dt);
+        Walls.Tick(fortLevel > 0, _hit, dt);
+        _hit = false;
+        if (_workVersion != Ruins.Version)
         {
-            bool on = damage > 0.12 + i * 0.15;
-            if (on) active++;
-            if (on && _rubble[i] == null)
-            {
-                _rubble[i] = RubbleModel.Build(YardLayout.DamageSpots[i], PlayerId * 101 + i);
-                AddChild(_rubble[i]);
-            }
-            else if (!on && _rubble[i] != null)
-            {
-                _rubble[i]!.QueueFree();
-                _rubble[i] = null;
-            }
+            _workVersion = Ruins.Version;
+            _workSpots = Ruins.All.Select(YardLayout.WorkSpot).ToList();
         }
         var site = YardLayout.ScaffoldSite(Mathf.Max(1, buildingLevel));
-        Builders.Tick(builders, activity, active, site, dt);
+        Builders.Tick(builders, activity, _workSpots, site, dt);
     }
 
-    /// <summary>Burning damage when HP is low.</summary>
-    public void SetDamage(double hpFraction)
+    /// <summary>Smoke and flames: a fire in the keep, or low HP.</summary>
+    public void SetDamage(double hpFraction, bool onFire)
     {
-        bool burning = hpFraction < 0.5;
+        bool burning = onFire || hpFraction < 0.5;
         if (burning && _fires == null)
         {
             _fires = new Node3D { Name = "Fires" };
-            foreach (var p in new[] { new Vector3(-8, 19, -9), new Vector3(10, 8, -9), new Vector3(-19, 12, 19) })
+            foreach (var top in new[] { new Vector3(-8, 19, -9), new Vector3(10, 8, -9), new Vector3(-CastleModel.Half, 12, CastleModel.Half) })
             {
+                // No higher than what still stands there
+                var p = top with { Y = Mathf.Min(top.Y, (float)Ruins.TopAt(top.X, top.Z)) };
                 var smoke = Explosion.Smoke(18, 5f, 6f, new Color(0.18f, 0.17f, 0.16f), 7f);
                 smoke.OneShot = false;
                 smoke.Explosiveness = 0;
@@ -147,14 +189,17 @@ public partial class Battlefield : Node3D
 
     private MatchState _match = null!;
     private int _localId;
-    /// <summary>The local player left the gun (one man fewer at it).</summary>
-    public bool LocalOnFoot;
+    /// <summary>People at the local gun besides the hired crew: the player unless on foot, and their crewmates.</summary>
+    public int LocalMen = 1;
     private readonly Dictionary<int, BaseView> _bases = new();
     private readonly Dictionary<(int shot, int shell), ShellView> _shells = new();
     private readonly Queue<Node3D> _craters = new();
+    private Vector3 _lastImpact;
     public CameraRig? Camera;
     /// <summary>Show every base regardless of fog (debug, screenshots).</summary>
     public bool RevealAll;
+    /// <summary>Opened over the depots of the bases that can be seen; a hole elsewhere would give a base away.</summary>
+    public TerrainRenderer? Ground;
 
     public System.Action<ShellImpact>? Impact;
 
@@ -163,10 +208,15 @@ public partial class Battlefield : Node3D
         var b = new Battlefield { Name = "Battlefield", _match = match, _localId = localId };
         foreach (var p in match.Players)
         {
-            var v = BaseView.Create(p.Id, ColorOf(match, p), p.Weapon, p.Look);
+            var v = BaseView.Create(p.Id, ColorOf(match, p), p.Weapon, p.Look, p.Name);
             b._bases[p.Id] = v;
             b.AddChild(v);
         }
+        // A work lamp at the own gun, or it drowns in the dark yard.
+        b._bases[localId].AddChild(new OmniLight3D
+        {
+            Position = new Vector3(0, 5.5f, 0), LightColor = new Color(1f, 0.82f, 0.6f), LightEnergy = 3f, OmniRange = 28,
+        });
         b.SyncBases();
         return b;
     }
@@ -184,8 +234,8 @@ public partial class Battlefield : Node3D
             v.Position = spot.Position.ToGd();
             v.Visible = p.Alive && IsVisibleToLocal(p.Id);
             v.SetWeapon(p.Weapon);
-            v.SetDamage(p.Hp / p.MaxHp);
         }
+        Ground?.SetHoles(_bases.Values.Where(b => b.Visible).Select(b => b.Position));
     }
 
     public void OnEvent(GameEvent e)
@@ -207,7 +257,19 @@ public partial class Battlefield : Node3D
                     });
                     AddChild(flash);
                     flash.GlobalPosition = v.Weapon.MuzzleGlobal;
-                    Camera?.Shake(shot.ShooterId == _localId ? 0.35f : 0.05f);
+                    if (shot.ShooterId != _localId) Camera?.Shake(0.05f);
+                    else
+                    {
+                        Camera?.Kick(shot.Weapon switch
+                        {
+                            WeaponId.Howitzer152 => 1.7f, WeaponId.Mortar120 => 1f, WeaponId.RocketLauncher => 0.8f, _ => 0.6f,
+                        });
+                        // Dust the blast throws up around the gun
+                        var dust = Explosion.Smoke(26, 1.8f, 7f, new Color(0.42f, 0.38f, 0.32f), 2.6f);
+                        AddChild(dust);
+                        dust.GlobalPosition = v.GlobalPosition + Vector3.Up * 0.3f;
+                        GetTree().CreateTimer(5).Timeout += dust.QueueFree;
+                    }
                 }
                 break;
             }
@@ -225,8 +287,12 @@ public partial class Battlefield : Node3D
                     Camera.Shake(Mathf.Clamp(60f / Mathf.Max(d, 1f), 0, 0.8f) * (float)hit.BlastRadius / 30f);
                 }
                 Impact?.Invoke(hit);
+                _lastImpact = ex.GlobalPosition;
                 break;
             }
+            case BaseDamaged d: // always after the impact that did it
+                _bases[d.TargetId].Hit(_lastImpact, _match.Player(d.TargetId), d.HpLeft, d.WallHpLeft);
+                break;
             case BaseDestroyed d:
             {
                 var v = _bases[d.TargetId];
@@ -249,9 +315,10 @@ public partial class Battlefield : Node3D
         foreach (var p in _match.Players)
         {
             var b = _bases[p.Id];
-            // The player is one of the men at the gun unless they walked off.
-            int men = (p.Id == _localId && LocalOnFoot ? 0 : 1) + p.Crew;
-            b.Crew.Tick(p.Weapon, men, (float)p.ReloadProgress, b.Weapon.Yaw.Rotation.Y, (float)delta);
+            int men = p.InCover ? 0 : (p.Id == _localId ? LocalMen : 1) + p.Crew;
+            b.SetDamage(p.Hp / p.MaxHp, p.Fire > 0);
+            float? trip = p.RestockTimer > 0 && !p.InCover ? 1 - (float)(p.RestockTimer / Balance.RestockTime) : null;
+            if (b.Visible) b.UpdateCrew(trip == null ? men : Mathf.Max(0, men - 1), (float)p.ReloadProgress, p.Rounds, trip, (float)delta);
             b.UpdateWorks(p, _match.ActivityOf(p.Id), (float)delta);
         }
 

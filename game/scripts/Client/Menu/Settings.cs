@@ -29,6 +29,9 @@ public sealed class Settings
     /// <summary>Map type and day or night, for offline matches and hosted ones.</summary>
     public Artillery.Core.MapStyle Style;
     public Artillery.Core.BotSkill BotSkill = Artillery.Core.BotSkill.Normal;
+    public Artillery.Core.GameMode Mode;
+    /// <summary>The first-match hints have been finished or skipped.</summary>
+    public bool TutorialDone;
     // Multiplayer
     public int Port = Artillery.Core.LanDiscovery.DefaultGamePort;
     /// <summary>Bots fill a hosted match up to this many players.</summary>
@@ -64,6 +67,8 @@ public sealed class Settings
         s.Style = new Artillery.Core.MapStyle(biome, time);
         if (Enum.TryParse<Artillery.Core.BotSkill>((string)cfg.GetValue("game", "bot_skill", s.BotSkill.ToString()), out var skill)
             && Enum.IsDefined(skill)) s.BotSkill = skill;
+        if (Enum.TryParse<Artillery.Core.GameMode>((string)cfg.GetValue("game", "mode", s.Mode.ToString()), out var mode) && Enum.IsDefined(mode)) s.Mode = mode;
+        s.TutorialDone = (bool)cfg.GetValue("game", "tutorial_done", false);
         s.Port = Math.Clamp((int)cfg.GetValue("net", "port", s.Port), 1024, 65535);
         s.FillTo = Math.Clamp((int)cfg.GetValue("net", "fill_to", s.FillTo), 2, 10);
         s.LastAddress = (string)cfg.GetValue("net", "last_address", s.LastAddress);
@@ -94,6 +99,8 @@ public sealed class Settings
         cfg.SetValue("game", "map", Style.Biome.ToString());
         cfg.SetValue("game", "time", Style.Time.ToString());
         cfg.SetValue("game", "bot_skill", BotSkill.ToString());
+        cfg.SetValue("game", "mode", Mode.ToString());
+        cfg.SetValue("game", "tutorial_done", TutorialDone);
         cfg.SetValue("net", "port", Port);
         cfg.SetValue("net", "fill_to", FillTo);
         cfg.SetValue("net", "last_address", LastAddress);

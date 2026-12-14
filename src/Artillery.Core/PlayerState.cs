@@ -33,6 +33,27 @@ public sealed class PlayerState
     /// <summary>Seconds since the weapon finished reloading.</summary>
     public double ReadyTime { get; internal set; }
 
+    /// <summary>Good drill actions since the last shot, 0..<see cref="Balance.LoadSteps"/>; −1 after a mistake.</summary>
+    public int LoadStage { get; internal set; }
+    /// <summary>Everyone hides: no shooting, no works, less damage.</summary>
+    public bool InCover { get; internal set; }
+    /// <summary>0 = no fire, 1 = just broke out.</summary>
+    public double Fire { get; internal set; }
+    /// <summary>Seconds until the base has moved to another spot; 0 = not moving.</summary>
+    public double MoveTimer { get; internal set; }
+    /// <summary>Seconds until the man sent to the depot is back with a crate; 0 = nobody went.</summary>
+    public double RestockTimer { get; internal set; }
+    /// <summary>The player took a crate in the depot and walks to the gun with it.</summary>
+    public bool Carrying { get; internal set; }
+    internal double CrateTakenAt;
+    internal readonly int[] Ammo = Balance.Weapons.Select(w => w.Rounds).ToArray();
+    /// <summary>Shots left for the weapon in use, the loaded one included.</summary>
+    public int Rounds => Ammo[(int)Weapon];
+    public int MaxRounds => Balance.Weapon(Weapon).Rounds;
+    /// <summary>The only gunner is on the way to the depot.</summary>
+    public bool GunLeft => RestockTimer > 0 && Crew == 0;
+    internal double LastDouse = double.NegativeInfinity;
+
     public int Builders { get; internal set; }
     public int FortLevel { get; internal set; }
     /// <summary>Fortification level under construction, 0 if none.</summary>
@@ -61,6 +82,6 @@ public sealed class PlayerState
     }
 
     public WeaponStats Stats => WeaponStats.Compute(Weapon, Upgrades);
-    public bool CanFire => Alive && ReloadTimer <= 0;
+    public bool CanFire => Alive && ReloadTimer <= 0 && !InCover && MoveTimer <= 0 && Rounds > 0 && !GunLeft;
     public double ReloadProgress => Stats.Reload <= 0 ? 1 : Math.Clamp(1 - ReloadTimer / Stats.Reload, 0, 1);
 }

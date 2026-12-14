@@ -37,6 +37,7 @@ public partial class MenuBackdrop : Node3D
 
         var spot = map.Spots[0];
         _center = spot.Position.ToGd();
+        terrain.SetHoles(new[] { _center });
         Show(Battlefield.TeamColors[0], s.Look);
 
         _cam = new Camera3D { Fov = 55, Far = 4000 };
@@ -73,8 +74,8 @@ public partial class MenuBackdrop : Node3D
         _t += dt;
         _reload = (_reload + dt / 7f) % 1f;
         // Builders keep raising the next fortification level, the crew keeps serving the gun.
-        _base.UpdateWorks(3, 2, 3, 0.35, BuilderActivity.Building, dt);
-        _base.Crew.Tick(WeaponId.Howitzer152, 3, _reload, _base.Weapon.Yaw.Rotation.Y, dt);
+        _base.UpdateWorks(3, 2, 3, 140, BuilderActivity.Building, dt);
+        _base.UpdateCrew(3, _reload, 4, null, dt);
         Place(_t);
 
         // The war goes on somewhere beyond the hills

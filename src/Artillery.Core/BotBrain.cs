@@ -44,7 +44,7 @@ public sealed class BotBrain
         if (_think > 0 || !me.CanFire) return;
         _think = _rng.Range(Balance.BotThinkMin, Balance.BotThinkMax) + _rng.Range(0, _skill.Slack);
 
-        Shop(match, me);
+        if (!match.IsAttacker(me)) Shop(match, me);
 
         var stats = me.Stats;
         var mySpot = match.SpotOf(me);

@@ -355,7 +355,7 @@ public partial class Explosion : Node3D
         };
     }
 
-    private static GpuParticles3D Dirt(float s)
+    public static GpuParticles3D Dirt(float s)
     {
         var pm = new ParticleProcessMaterial
         {

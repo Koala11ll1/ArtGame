@@ -79,6 +79,11 @@ public partial class ScreenshotDirector : Node
         _main.Cam.Mode = CameraMode.Weapon;
         await Frames(20);
         await Shot("01_weapon_view");
+        _main.Cam.High = true;
+        await Frames(20);
+        await Shot("01b_over_the_walls");
+        _main.Cam.High = false;
+        await Frames(20);
 
         // 2. Castle close-up
         FreeCam(myPos + new Vector3(-38, 16, 46), myPos + new Vector3(0, 7, 0), 55);
@@ -96,11 +101,102 @@ public partial class ScreenshotDirector : Node
         _main.Walker.Pitch = -0.2f;
         await Frames(6);
         await Shot("36_on_foot_yard");
-        _main.Walker.Teleport(new Vector2(-18.9f, 2), Mathf.DegToRad(10));
+        _main.Walker.Teleport(new Vector2(-23.9f, 2), Mathf.DegToRad(10));
         _main.Walker.Pitch = -0.32f;
         await Frames(6);
         await Shot("37_on_foot_wall");
+        // The way from the gun to the depot and back must stay walkable
+        var (at, floor) = (CastleWalk.Start, 0f);
+        var up = new Vector2(DepotModel.StairX0 - 1, DepotModel.MidZ);
+        var down = new Vector2(DepotModel.Pick.X, DepotModel.Pick.Z);
+        foreach (var to in new[] { up, down, up, CastleWalk.Start })
+        {
+            for (int i = 0; i < 200 && at.DistanceTo(to) > 0.06f; i++) (at, floor) = CastleWalk.Move(at, floor, (to - at).Normalized() * 0.1f);
+            if (at.DistanceTo(to) > 0.06f) throw new System.InvalidOperationException($"Stuck on the way to the depot at {at}, floor {floor}");
+            GD.Print($"walked to {to}, floor {floor}");
+        }
+
+        // The depot: from the yard, on the stairs, inside, and back at the gun with a crate
+        _main.Walker.Teleport(new Vector2(-1.5f, DepotModel.MidZ), Mathf.DegToRad(90));
+        _main.Walker.Pitch = -0.3f;
+        await Frames(6);
+        await Shot("38_depot_entrance");
+        _main.Walker.Teleport(new Vector2(4f, DepotModel.MidZ), Mathf.DegToRad(90), underground: true);
+        await Frames(6);
+        await Shot("38b_depot_stairs");
+        _main.Walker.Teleport(new Vector2(8.6f, DepotModel.MidZ), Mathf.DegToRad(90), underground: true);
+        _main.Walker.Pitch = -0.1f;
+        await Frames(6);
+        await Shot("38c_depot_room");
+        m.TakeCrate(me.Id);
+        _main.Walker.Teleport(new Vector2(8.6f, DepotModel.MidZ), Mathf.DegToRad(-60), underground: true);
+        await Frames(6);
+        await Shot("38d_depot_crate");
+        _main.Walker.Teleport(new Vector2(0, 7.4f), 0);
+        await Frames(6);
+        await Shot("38e_crate_at_gun");
+        _main.Host.Run(2);
+        m.PlaceCrate(me.Id);
         _main.SetOnFoot(false);
+
+        // Walls: a howitzer shell on the east one, a mortar bomb on the north one, a chip from a far splash
+        double wallHp = me.WallHp;
+        var spot = m.SpotOf(me).Position;
+        foreach (var (dx, dz, damage) in new[] { (26.0, 2.0, 210.0), (3.0, -25.0, 77.0), (-29.0, 8.0, 12.0) })
+        {
+            m.Apply(new ShellImpact(0, 0, target.Id, WeaponId.Howitzer152, new Vec3(spot.X + dx, spot.Y, spot.Z + dz), 55));
+            m.Apply(new BaseDamaged(me.Id, target.Id, damage, me.Hp, me.WallHp - damage));
+        }
+        _main.Host.Flush();
+        FreeCam(myPos + new Vector3(-5, 9, 10), myPos + new Vector3(15, 3, -5), 70);
+        await Frames(12);
+        await Shot("39_wall_hit");
+        await Frames(170);
+        await Shot("39b_wall_breach");
+        FreeCam(myPos + new Vector3(44, 14, -38), myPos + new Vector3(12, 3, -8), 60);
+        await Frames(4);
+        await Shot("39c_breach_outside");
+        FreeCam(myPos + new Vector3(13, 5, 2), myPos + new Vector3(24, 2, 2), 60);
+        await Frames(4);
+        await Shot("39d_breach_close");
+        // Every other part: towers, gatehouse, keep, hall. The base is whole again before each pair of shots.
+        double hp = me.Hp;
+        foreach (var (name, a, b) in new[]
+        {
+            ("tower_keep", (26.0, 26.0, 77.0), (-7.0, -7.0, 110.0)),
+            ("gate_hall", (1.0, 28.0, 110.0), (9.0, -9.0, 77.0)),
+            ("heavy", (-26.0, 25.0, 300.0), (-9.0, -6.0, 210.0)),
+        })
+        {
+            m.Apply(new BaseRepaired(me.Id, hp, wallHp));
+            _main.Host.Flush();
+            await Frames(4);
+            foreach (var (dx, dz, damage) in new[] { a, b })
+            {
+                m.Apply(new ShellImpact(0, 0, target.Id, WeaponId.Howitzer152, new Vec3(spot.X + dx, spot.Y, spot.Z + dz), 55));
+                m.Apply(new BaseDamaged(me.Id, target.Id, damage, me.Hp - damage, me.WallHp));
+                _main.Host.Flush();
+            }
+            FreeCam(myPos + new Vector3(name == "heavy" ? -34 : 34, 26, 44), myPos + new Vector3(name == "heavy" ? -8 : 4, 5, 6), 60);
+            await Frames(200);
+            await Shot($"39e_{name}");
+            FreeCam(myPos + new Vector3(4, 12, 12), myPos + new Vector3(name == "gate_hall" ? 8 : -9, 7, -9), 65);
+            await Frames(4);
+            await Shot($"39f_{name}_inside");
+        }
+        m.Apply(new BaseRepaired(me.Id, hp, wallHp));
+        _main.Host.Flush();
+
+        // The yard between the buildings and the walls
+        FreeCam(myPos + new Vector3(6, 30, 40), myPos + new Vector3(-2, 0, 0), 65);
+        await Frames(120);
+        await Shot("39g_yard");
+        FreeCam(myPos + new Vector3(-6, 14, -6), myPos + new Vector3(16, 1, 14), 70);
+        await Frames(4);
+        await Shot("39h_yard_east");
+        FreeCam(myPos + new Vector3(20, 12, 62), myPos + new Vector3(0, 7, 20), 60);
+        await Frames(4);
+        await Shot("39i_front");
 
         // 4. Aerial view of the valley
         FreeCam(myPos + new Vector3(-260, 190, 330), myPos + new Vector3(250, 0, -300), 65);
@@ -122,10 +218,37 @@ public partial class ScreenshotDirector : Node
         _main.Host.Step();
         await Frames(3);
         await Shot("05_fire");
+        await Frames(10);
+        StepUntil(() => me.ReloadProgress >= Balance.LoadMarks[0], 5);
+        m.LoadStep(me.Id, me.ReloadProgress);
+        StepUntil(() => me.ReloadProgress >= Balance.LoadMarks[1], 5);
+        await Frames(20);
+        await Shot("05b_gun_drill");
+        m.SetCover(me.Id, true);
+        m.Apply(new FireStarted(me.Id));
+        _main.Host.Flush();
+        await Frames(60);
+        await Shot("05c_cover_and_fire");
+        m.SetCover(me.Id, false);
+        while (me.Fire > 0) { m.Douse(me.Id); _main.Host.Step(); }
+
+        m.Restock(me.Id);
+        foreach (var (name, wait) in new[] { ("05d_man_goes", 2.5), ("05e_man_on_stairs", 1.7), ("05f_man_returns", 6.5) })
+        {
+            StepUntil(() => false, wait);
+            FreeCam(myPos + new Vector3(-5.5f, 5.5f, 13.5f), myPos + new Vector3(1.5f, 0, 6f), 65);
+            await Frames(4);
+            await Shot(name);
+        }
+        StepUntil(() => me.CanFire, 20);
+        _main.Cam.Mode = CameraMode.Weapon;
+        m.Fire(me.Id, az, dist);
+        _main.Host.Flush();
+        _main.Host.Step();
 
         var shell = m.Shells.First(s => s.Shot.ShooterId == me.Id);
         double flight = Ballistics.FlightTime(dist, stats.LaunchSpeed);
-        _main.Host.Run(flight * 0.7);
+        _main.Host.Run(System.Math.Max(0, flight * 0.7 - shell.Sim.Time));
         _main.Cam.Mode = CameraMode.Shell;
         await Frames(3);
         await Shot("06_shell_camera");
@@ -153,7 +276,7 @@ public partial class ScreenshotDirector : Node
         _main.Field.SyncBases();
         _main.Aim.AimAt(m.Map.Spots[target.SpotIndex].CircleCenter);
         _main.Map.Visible = true;
-        _main.Map.CenterOnMe();
+        _main.Map.ShowAll();
         await Frames(3);
         await Shot("09_tactical_map");
         _main.Map.Visible = false;

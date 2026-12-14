@@ -83,6 +83,29 @@ public sealed class MeshBuilder
             Quad(mat, P(-1, -1, -1), P(1, -1, -1), P(1, -1, 1), P(-1, -1, 1), new(0, 0), new(sx, 0), new(sx, sz), new(0, sz));
     }
 
+    /// <summary>Box between two corners whose texture runs on from one box to the next; y = −2 is the foot of a wall.</summary>
+    public void Masonry(string mat, Vector3 min, Vector3 max)
+    {
+        Vector3 P(int x, int y, int z) => new(x == 0 ? min.X : max.X, y == 0 ? min.Y : max.Y, z == 0 ? min.Z : max.Z);
+        void Side(Vector3 a, Vector3 b, Vector3 c, Vector3 d, bool x, float sign)
+        {
+            Vector2 Uv(Vector3 p) => new((x ? p.X : p.Z) * sign, p.Y + 2);
+            Quad(mat, a, b, c, d, Uv(a), Uv(b), Uv(c), Uv(d));
+        }
+        Side(P(0, 0, 1), P(1, 0, 1), P(1, 1, 1), P(0, 1, 1), true, 1);
+        Side(P(1, 0, 0), P(0, 0, 0), P(0, 1, 0), P(1, 1, 0), true, -1);
+        Side(P(1, 0, 1), P(1, 0, 0), P(1, 1, 0), P(1, 1, 1), false, -1);
+        Side(P(0, 0, 0), P(0, 0, 1), P(0, 1, 1), P(0, 1, 0), false, 1);
+        // Top and bottom: well above the mossy foot of the texture
+        void Flat(Vector3 a, Vector3 b, Vector3 c, Vector3 d)
+        {
+            Vector2 Uv(Vector3 p) => new(p.X, 60 - p.Z);
+            Quad(mat, a, b, c, d, Uv(a), Uv(b), Uv(c), Uv(d));
+        }
+        Flat(P(0, 1, 1), P(1, 1, 1), P(1, 1, 0), P(0, 1, 0));
+        Flat(P(0, 0, 0), P(1, 0, 0), P(1, 0, 1), P(0, 0, 1));
+    }
+
     /// <summary>Box rotated about Y by <paramref name="yaw"/> radians.</summary>
     public void BoxRotated(string mat, Vector3 c, Vector3 size, float yaw, bool bottom = false)
     {
@@ -301,6 +324,92 @@ public sealed class MeshBuilder
         {
             var p = from + d * (start + i * (merlonW + gapW));
             BoxRotated(mat, new Vector3(p.X, y + h / 2, p.Z), new Vector3(merlonW, h, thickness), yaw);
+        }
+    }
+
+    private readonly record struct Corner(Vector3 P, Vector3 N, Vector2 UV, Color C);
+
+    /// <summary>
+    /// A copy without the pieces that are gone. Big stone and roof faces get an inner side, so a broken building
+    /// shows thick walls and a hollow inside.
+    /// </summary>
+    /// <param name="clear">Nothing is gone inside this box (with a metre to spare).</param>
+    public MeshBuilder Cut(System.Func<Vector3, Vector3, bool> clear, System.Func<Vector3, bool> gone)
+    {
+        // Every edge longer than this is halved, so neighbours always meet at the same points
+        const float piece = 0.7f, thick = 0.45f, bigFace = 1.5f;
+        var r = new MeshBuilder();
+        foreach (var key in _order)
+        {
+            var s = _surfaces[key];
+            string? inner = key switch { "stone" or "concrete" => "stone_dark", "roof" or "roof_slate" => "wood_dark", _ => null };
+            var kept = new List<(Corner a, Corner b, Corner c)>();
+            var lost = new HashSet<(Vector3, Vector3)>();
+            Corner At(int i) => new(s.V[s.I[i]], s.N[s.I[i]], s.UV[s.I[i]], s.C[s.I[i]]);
+            void Split(Corner a, Corner b, Corner c, bool big)
+            {
+                if (clear(a.P.Min(b.P).Min(c.P), a.P.Max(b.P).Max(c.P)))
+                {
+                    r.Face(key, a, b, c);
+                    if (big) Back(a, b, c);
+                    return;
+                }
+                float ab = a.P.DistanceSquaredTo(b.P), bc = b.P.DistanceSquaredTo(c.P), ca = c.P.DistanceSquaredTo(a.P);
+                float longest = Mathf.Max(ab, Mathf.Max(bc, ca));
+                if (longest > piece * piece)
+                {
+                    if (ab < longest)
+                    {
+                        if (bc == longest) (a, b, c) = (b, c, a);
+                        else (a, b, c) = (c, a, b);
+                    }
+                    var m = new Corner((a.P + b.P) / 2, ((a.N + b.N) / 2).Normalized(), (a.UV + b.UV) / 2, a.C);
+                    Split(a, m, c, big);
+                    Split(m, b, c, big);
+                }
+                else if (gone((a.P + b.P + c.P) / 3))
+                {
+                    if (big) foreach (var (p, q) in new[] { (a.P, b.P), (b.P, c.P), (c.P, a.P) }) { lost.Add((p, q)); lost.Add((q, p)); }
+                }
+                else
+                {
+                    r.Face(key, a, b, c);
+                    if (!big) return;
+                    Back(a, b, c);
+                    kept.Add((a, b, c));
+                }
+            }
+            void Back(Corner a, Corner b, Corner c) => r.Face(inner!, Inside(c), Inside(b), Inside(a));
+            Corner Inside(Corner a) => a with { P = a.P - a.N * thick, N = -a.N };
+
+            for (int i = 0; i < s.I.Count; i += 3)
+            {
+                var (a, b, c) = (At(i), At(i + 1), At(i + 2));
+                Split(a, b, c, inner != null && (b.P - a.P).Cross(c.P - a.P).Length() / 2 > bigFace);
+            }
+            foreach (var (a, b, c) in kept)
+                foreach (var (p, q) in new[] { (a, b), (b, c), (c, a) })
+                    if (lost.Contains((p.P, q.P)))
+                    {
+                        // The broken edge, as thick as the wall. Faces are stored clockwise, so this one looks at the gap.
+                        float w = p.P.DistanceTo(q.P);
+                        r.Quad(inner!, p.P, q.P, Inside(q).P, Inside(p).P, new(0, 4), new(w, 4), new(w, 4 + thick), new(0, 4 + thick));
+                    }
+        }
+        return r;
+    }
+
+    private void Face(string mat, Corner a, Corner b, Corner c)
+    {
+        var s = S(mat);
+        for (int i = 0; i < 3; i++)
+        {
+            var v = i == 0 ? a : i == 1 ? b : c;
+            s.I.Add(s.V.Count);
+            s.V.Add(v.P);
+            s.N.Add(v.N);
+            s.UV.Add(v.UV);
+            s.C.Add(v.C);
         }
     }
 

@@ -35,7 +35,7 @@ public partial class EndScreen : Control
         var title = UiStyle.Label(T(won ? "end.victory" : "end.defeat"), 64, won ? UiStyle.Accent : UiStyle.Danger);
         title.HorizontalAlignment = HorizontalAlignment.Center;
         col.AddChild(title);
-        var sub = UiStyle.Label(T(winner.Team == Team.None ? "end.winner" : "end.winner_team", Hud.SideName(winner), m.SideKills(winner.Id), m.SideDamage(winner.Id).ToString("0")), 22);
+        var sub = UiStyle.Label(m.Mode == GameMode.Waves ? T(won ? "end.waves_won" : "end.waves_lost", m.Wave.Number, Balance.WaveCount) : T(winner.Team == Team.None ? "end.winner" : "end.winner_team", Hud.SideName(winner), m.SideKills(winner.Id), m.SideDamage(winner.Id).ToString("0")), 22);
         sub.HorizontalAlignment = HorizontalAlignment.Center;
         col.AddChild(sub);
         if (Hud.TeamScores(m) is { Length: > 0 } scores)

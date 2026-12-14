@@ -16,6 +16,13 @@ public partial class WeaponRig : Node3D
     public Node3D Recoil { get; private set; } = null!;
     /// <summary>Muzzle position in <see cref="Recoil"/> space.</summary>
     public Vector3 MuzzleLocal { get; private set; }
+    /// <summary>Hand wheels the gunner lays the gun with.</summary>
+    public Node3D TraverseWheel { get; private set; } = null!;
+    public Node3D ElevationWheel { get; private set; } = null!;
+    /// <summary>Boxes the loader climbs to reach the muzzle of a mortar; one on each side in front of the bipod.</summary>
+    private Node3D? _steps;
+    public const float StepHeight = 0.55f;
+    private float _traverseLeft, _elevationLeft, _idle;
     private MeshInstance3D? _bipod;
     private float _lastBipodPitch = -1;
     private float _recoil;
@@ -40,21 +47,129 @@ public partial class WeaponRig : Node3D
             WeaponId.Mortar120 => 1.6f,
             _ => 1.25f,
         };
+        rig.AddWheels();
         rig.SetAim(0, rig._pitch);
+        (rig._traverseLeft, rig._elevationLeft) = (0, 0);
         return rig;
     }
 
     /// <summary>Azimuth in radians (0 = north, clockwise), pitch in radians above the horizon.</summary>
     public void SetAim(float azimuth, float pitch)
     {
+        // The wheels owe some turns for this; a big jump is shown as a couple of turns, not dozens
+        const float gear = 14;
+        _traverseLeft = Mathf.Clamp(_traverseLeft + Mathf.AngleDifference(-Yaw.Rotation.Y, azimuth) * gear, -8, 8);
+        _elevationLeft = Mathf.Clamp(_elevationLeft + (pitch - _pitch) * gear, -8, 8);
         Yaw.Rotation = new Vector3(0, -azimuth, 0);
         _pitch = pitch;
         Pivot.Rotation = new Vector3(pitch, 0, 0);
         if (_bipod != null && Mathf.Abs(pitch - _lastBipodPitch) > 0.005f)
         {
             _lastBipodPitch = pitch;
-            _bipod.Mesh = BuildBipod(Weapon == WeaponId.Mortar120 ? 1.45f : 1.0f, pitch);
+            float s = Weapon == WeaponId.Mortar120 ? 1.45f : 1.0f;
+            _bipod.Mesh = BuildBipod(s, pitch);
+            var collar = new Vector3(0, 0.1f + Mathf.Sin(pitch) * 0.89f, -Mathf.Cos(pitch) * 0.89f) * s;
+            TraverseWheel.Position = collar + new Vector3(-0.32f, -0.15f, 0) * s;
+            ElevationWheel.Position = collar + new Vector3(-0.26f, -0.36f, 0.06f) * s;
+            _steps!.Position = new Vector3(0, 0, MuzzleStepZ(Mathf.Cos(pitch) * MuzzleLocal.Z * Scale.X) / Scale.X);
         }
+    }
+
+    /// <summary>The gun follows the aim the way the man at the wheels turns it. Only looks: shots use the real aim.</summary>
+    public void Follow(float azimuth, float pitch, float speed, float dt)
+    {
+        float k = 1 - Mathf.Exp(-speed * dt);
+        SetAim(Mathf.LerpAngle(-Yaw.Rotation.Y, azimuth, k), Mathf.Lerp(_pitch, pitch, k));
+    }
+
+    /// <summary>Spins the wheels by what the gun has turned, with small corrections when it stands still.</summary>
+    public void TurnWheels(float dt)
+    {
+        const float fastest = 11;
+        _idle += dt;
+        float Step(ref float left, float phase)
+        {
+            float step = Mathf.Clamp(left * 8 * dt, -fastest * dt, fastest * dt);
+            left -= step;
+            return step + Mathf.Cos(_idle * 1.5f + phase) * Mathf.Max(0, Mathf.Sin(_idle * 0.6f + phase)) * 1.6f * dt;
+        }
+        TraverseWheel.RotateObjectLocal(Vector3.Up, Step(ref _traverseLeft, 0));
+        ElevationWheel.RotateObjectLocal(Vector3.Up, Step(ref _elevationLeft, 2.5f));
+    }
+
+    /// <summary>The wheel's handle in world space: where the gunner's hand goes.</summary>
+    public static Vector3 HandleOf(Node3D wheel) => wheel.ToGlobal(new Vector3(WheelRadius, 0.06f, 0));
+
+    /// <summary>Where a round goes in (world): the muzzle of a mortar, the breech of the others.</summary>
+    public (Vector3 At, Vector3 Into) LoadPoint
+    {
+        get
+        {
+            bool mortar = Weapon is WeaponId.Mortar82 or WeaponId.Mortar120;
+            var at = mortar ? MuzzleLocal : Weapon == WeaponId.Howitzer152 ? new Vector3(0, 0, 1.35f) : new Vector3(0, 0.27f, 1.1f);
+            return (Recoil.ToGlobal(at), BarrelDirection * (mortar ? -1 : 1));
+        }
+    }
+
+    /// <summary>Where the step stands for a muzzle at this z (metres from the pivot).</summary>
+    public static float MuzzleStepZ(float muzzleZ) => muzzleZ - 0.6f;
+    public const float StepX = 0.5f;
+
+    private const float WheelRadius = 0.17f;
+    private static ArrayMesh? _wheelMesh;
+
+    /// <summary>Both wheels on the left side of the gun, plus what they are mounted on.</summary>
+    private void AddWheels()
+    {
+        if (_wheelMesh == null)
+        {
+            var w = new MeshBuilder();
+            w.Torus("steel", Vector3.Zero, WheelRadius, 0.014f, 20, 6);
+            for (int k = 0; k < 3; k++)
+            {
+                float a = Mathf.Tau * k / 3;
+                w.Tube("steel", Vector3.Zero, new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * WheelRadius, 0.01f, 0.01f, 6);
+            }
+            w.Tube("metal_dark", new Vector3(0, -0.03f, 0), new Vector3(0, 0.03f, 0), 0.03f, 0.03f, 8);
+            w.Tube("wood_dark", new Vector3(WheelRadius, 0, 0), new Vector3(WheelRadius, 0.11f, 0), 0.016f, 0.02f, 8);
+            _wheelMesh = w.Build(Materials.All);
+        }
+        var parent = Weapon == WeaponId.RocketLauncher ? (Node3D)this : Yaw; // the launcher is laid from its trailer
+        MeshInstance3D Wheel(Vector3 at) => new()
+        {
+            // Axis to the left; the mesh is in metres, the rig is oversized
+            Mesh = _wheelMesh, Position = at, RotationDegrees = new Vector3(0, 0, 90), Scale = Vector3.One / Scale.X,
+        };
+        (TraverseWheel, ElevationWheel) = Weapon switch
+        {
+            WeaponId.Howitzer152 => (Wheel(new Vector3(-0.84f, 0.92f, 1.42f)), Wheel(new Vector3(-0.84f, 1.08f, 1.05f))),
+            WeaponId.RocketLauncher => (Wheel(new Vector3(-1.2f, 0.95f, 0.35f)), Wheel(new Vector3(-1.2f, 1.1f, -0.05f))),
+            _ => (Wheel(Vector3.Zero), Wheel(Vector3.Zero)), // placed with the bipod
+        };
+        parent.AddChild(TraverseWheel);
+        parent.AddChild(ElevationWheel);
+        if (_bipod != null)
+        {
+            var b = new MeshBuilder();
+            foreach (int side in new[] { -1, 1 })
+            {
+                b.Box("wood", new Vector3(side * StepX, StepHeight / 2, 0), new Vector3(0.6f, StepHeight, 0.5f));
+                foreach (float y in new[] { 0.1f, StepHeight - 0.1f })
+                    b.Box("wood_dark", new Vector3(side * StepX, y, 0), new Vector3(0.63f, 0.07f, 0.53f), bottom: true);
+            }
+            _steps = new MeshInstance3D { Mesh = b.Build(Materials.All), Scale = Vector3.One / Scale.X, Name = "Steps" };
+            Yaw.AddChild(_steps);
+            return;
+        }
+        var mount = new MeshBuilder();
+        var (t, e) = (TraverseWheel.Position, ElevationWheel.Position);
+        var box = (t + e) / 2 + Vector3.Right * 0.17f;
+        mount.Box("metal", box, new Vector3(0.12f, 0.36f, 0.6f), bottom: true);
+        foreach (var at in new[] { t, e }) mount.Tube("metal_dark", at, at + Vector3.Right * 0.15f, 0.022f, 0.022f, 8);
+        // Howitzer: a post on the trail leg and a shaft to the saddle; launcher: a shaft into the chassis
+        if (Weapon == WeaponId.Howitzer152) mount.Tube("metal", new Vector3(box.X, 0.55f, box.Z), box, 0.05f, 0.05f, 8);
+        mount.Tube("metal_dark", box, Weapon == WeaponId.Howitzer152 ? new Vector3(-0.36f, 1.1f, 0.3f) : box + Vector3.Right * 0.3f, 0.03f, 0.03f, 8);
+        parent.AddChild(new MeshInstance3D { Mesh = mount.Build(Materials.All), Name = "WheelMount" });
     }
 
     public Vector3 MuzzleGlobal => Recoil.GlobalTransform * MuzzleLocal;
@@ -65,18 +180,18 @@ public partial class WeaponRig : Node3D
     public override void _Process(double delta)
     {
         if (_recoil <= 0) return;
-        _recoil = Mathf.Max(0, _recoil - (float)delta * 2.2f);
+        _recoil = Mathf.Max(0, _recoil - (float)delta * 1.7f);
         float k = _recoil * _recoil;
-        float dist = Weapon switch { WeaponId.Howitzer152 => 0.9f, WeaponId.RocketLauncher => 0.05f, _ => 0.12f };
+        float dist = Weapon switch { WeaponId.Howitzer152 => 1.2f, WeaponId.RocketLauncher => 0.15f, _ => 0.35f };
         Recoil.Position = new Vector3(0, 0, dist * k);
+        Position = new Vector3(0, 0.1f * Mathf.Sin(Mathf.Pi * k), 0); // the whole gun hops
     }
 
     // ─────────────────────────── Mortars ───────────────────────────
 
     private static void BuildMortar(WeaponRig rig, float s)
     {
-        if (Model("mortar", "Baseplate", s) is { } plate && Model("mortar", "Tube", s) is { } tubeModel
-            && Model("mortar", "Ammo", s) is { } ammoModel)
+        if (Model("mortar", "Baseplate", s) is { } plate && Model("mortar", "Tube", s) is { } tubeModel)
         {
             rig.Yaw.AddChild(plate);
             rig.Pivot = new Node3D { Name = "Pivot", Position = new Vector3(0, 0.1f * s, 0) };
@@ -87,7 +202,6 @@ public partial class WeaponRig : Node3D
             rig.MuzzleLocal = new Vector3(0, 0, -1.35f * s);
             rig._bipod = new MeshInstance3D { Name = "Bipod" };
             rig.Yaw.AddChild(rig._bipod);
-            rig.AddChild(ammoModel);
             return;
         }
 
@@ -124,16 +238,6 @@ public partial class WeaponRig : Node3D
 
         rig._bipod = new MeshInstance3D { Name = "Bipod" };
         rig.Yaw.AddChild(rig._bipod);
-
-        // Spare rounds lying next to the plate
-        var ammo = new MeshBuilder();
-        for (int k = 0; k < 4; k++)
-        {
-            var p = new Vector3(0.75f * s + k * 0.12f * s, 0.05f * s, 0.5f * s);
-            ammo.Tube("metal_tan", p, p + new Vector3(0, 0, -0.3f * s), 0.04f * s, 0.04f * s, 8);
-            ammo.Tube("brass", p + new Vector3(0, 0, -0.3f * s), p + new Vector3(0, 0, -0.38f * s), 0.04f * s, 0.01f * s, 8);
-        }
-        rig.AddChild(new MeshInstance3D { Mesh = ammo.Build(Materials.All), Name = "Ammo" });
     }
 
     private static ArrayMesh BuildBipod(float s, float pitch)
@@ -152,7 +256,11 @@ public partial class WeaponRig : Node3D
             b.Tube("metal", mid, collar, 0.022f * s, 0.022f * s, 6);
             b.Cylinder("metal_dark", f + Vector3.Down * 0.01f, 0.06f * s, 0.04f * s, 0.03f * s, 8);
         }
-        // Elevation screw and traverse bar
+        // Elevation screw with its wheel shaft, and traverse bar
+        var gear = collar + new Vector3(0, -0.36f, 0.06f) * s;
+        b.Tube("metal_dark", gear + new Vector3(-0.26f * s, 0, 0), gear, 0.014f * s, 0.014f * s, 6);
+        b.Tube("metal_dark", gear + Vector3.Down * 0.05f * s, collar + Vector3.Down * 0.2f * s, 0.032f * s, 0.032f * s, 8);
+        b.Tube("steel", collar + new Vector3(-0.32f, -0.15f, 0) * s, collar + new Vector3(-0.2f, -0.15f, 0) * s, 0.012f * s, 0.012f * s, 6);
         b.Tube("steel", collar + Vector3.Down * 0.25f * s, collar, 0.018f * s, 0.018f * s, 6);
         b.Tube("metal", collar + new Vector3(-0.2f * s, -0.15f * s, 0), collar + new Vector3(0.2f * s, -0.15f * s, 0), 0.02f * s, 0.02f * s, 6);
         b.Tube("steel", collar + new Vector3(0.2f * s, -0.15f * s, 0), collar + new Vector3(0.3f * s, -0.15f * s, 0.02f), 0.012f * s, 0.012f * s, 6);
@@ -164,8 +272,7 @@ public partial class WeaponRig : Node3D
     private static void BuildHowitzer(WeaponRig rig)
     {
         const float axleY = 0.75f;
-        if (Model("howitzer", "Carriage") is { } carriage && Model("howitzer", "Barrel") is { } barrel
-            && Model("howitzer", "Ammo") is { } shells)
+        if (Model("howitzer", "Carriage") is { } carriage && Model("howitzer", "Barrel") is { } barrel)
         {
             rig.Yaw.AddChild(carriage);
             rig.Pivot = new Node3D { Name = "Pivot", Position = new Vector3(0, axleY + 0.75f, 0) };
@@ -174,7 +281,6 @@ public partial class WeaponRig : Node3D
             rig.Pivot.AddChild(rig.Recoil);
             rig.Recoil.AddChild(barrel);
             rig.MuzzleLocal = new Vector3(0, 0, -5.6f);
-            rig.AddChild(shells);
             return;
         }
 
@@ -239,18 +345,6 @@ public partial class WeaponRig : Node3D
         g.Box("metal_dark", new Vector3(0.3f, -0.25f, 0.0f), new Vector3(0.05f, 0.45f, 0.9f));
         rig.Recoil.AddChild(new MeshInstance3D { Mesh = g.Build(Materials.All), Name = "Barrel" });
         rig.MuzzleLocal = new Vector3(0, 0, -len);
-
-        // Shell crates behind the gun
-        var crates = new MeshBuilder();
-        crates.Box("wood", new Vector3(-2.4f, 0.25f, 2.3f), new Vector3(1.4f, 0.5f, 0.6f));
-        crates.Box("wood", new Vector3(-2.4f, 0.75f, 2.3f), new Vector3(1.4f, 0.5f, 0.6f));
-        for (int k = 0; k < 3; k++)
-        {
-            var p = new Vector3(2.3f, 0.12f, 1.8f + k * 0.3f);
-            crates.Tube("metal_tan", p, p + new Vector3(0.6f, 0, 0), 0.12f, 0.12f, 10);
-            crates.Tube("metal_dark", p + new Vector3(0.6f, 0, 0), p + new Vector3(0.85f, 0, 0), 0.12f, 0.03f, 10);
-        }
-        rig.AddChild(new MeshInstance3D { Mesh = crates.Build(Materials.All), Name = "Ammo" });
     }
 
     // ─────────────────────────── Rocket launcher ───────────────────────────

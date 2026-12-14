@@ -92,7 +92,7 @@ public partial class ModelPreview : Node3D
             AddChild(cam);
             cam.MakeCurrent();
 
-            async System.Threading.Tasks.Task Shot(string name, Vector3 from, Vector3 at, float reload, float sinceShot, int crew = 4, int frames = 20, float fov = 40)
+            async System.Threading.Tasks.Task Shot(string name, Vector3 from, Vector3 at, float reload, float sinceShot, int crew = 4, int frames = 20, float fov = 40, float dt = 0.001f)
             {
                 cam.LookAtFromPosition(from, at);
                 cam.Fov = fov;
@@ -102,9 +102,9 @@ public partial class ModelPreview : Node3D
                     {
                         var b = bases[i];
                         if (f == 0) b.Crew.OnShot();
-                        b.Crew.Tick(b.Weapon.Weapon, crew, reload, b.Weapon.Yaw.Rotation.Y, f == 0 ? sinceShot : 0.001f);
+                        b.UpdateCrew(crew, reload, 3, null, f == 0 ? sinceShot : dt);
                         var (bl, fl, bu, dmg, act) = works[i];
-                        b.UpdateWorks(bl, fl, bu, dmg, act, (float)GetProcessDeltaTime());
+                        b.UpdateWorks(bl, fl, bu, dmg * Balance.BaseWallHp, act, (float)GetProcessDeltaTime());
                     }
                     await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
                 }
@@ -113,6 +113,10 @@ public partial class ModelPreview : Node3D
                 GD.Print($"preview {name}");
             }
 
+            // The lone gunner's drill at every gun: fetch, carry, load, lay
+            for (int i = 0; i < 4; i++)
+                foreach (float r in i == 3 ? new[] { 0.07f, 0.12f, 0.16f, 0.18f, 1f } : new[] { 0.21f, 0.35f, 0.5f, 0.54f, 1f })
+                    await Shot($"drill_{i}_{r * 100:00}", new Vector3(i * 60 - 4.5f, 3.4f, 5.2f), new Vector3(i * 60 - 0.8f, 1.1f, 0), r, 9, crew: 1, frames: 25, fov: 50, dt: 0.03f);
             await Shot("weapon_mortar82", new Vector3(2.6f, 3.0f, 3.4f), new Vector3(0, 0.9f, -0.8f), 1, 99, crew: 1, frames: 30, fov: 45);
             await Shot("weapon_mortar120", new Vector3(60 + 3.6f, 3.8f, 4.4f), new Vector3(60, 1.1f, -0.9f), 1, 99, crew: 1, frames: 30, fov: 45);
             await Shot("weapon_howitzer", new Vector3(120 + 5.5f, 6.5f, 5.5f), new Vector3(120, 1.2f, -0.5f), 1, 99, crew: 1, frames: 30, fov: 50);

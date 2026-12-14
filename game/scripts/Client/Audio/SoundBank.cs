@@ -12,7 +12,7 @@ public static class SoundBank
     public const string BoomNear = "boom_near", BoomFar = "boom_far", BoomBig = "boom_base";
     public const string Whistle = "whistle_loop", RocketBurn = "rocket_burn_loop";
     public const string Wind = "ambient_wind_loop", Crickets = "ambient_crickets_loop";
-    public const string Hammer = "hammer", Ready = "reload_ready", DryClick = "dry_click", Alarm = "incoming_alarm", HitConfirm = "hit_confirm";
+    public const string Hammer = "hammer", Ready = "reload_ready", DryClick = "dry_click", Alarm = "incoming_alarm", HitConfirm = "hit_confirm", Splash = "water_splash", Load = "load_round";
     public const string UiClick = "ui_click", UiHover = "ui_hover", UiBuy = "ui_buy", UiDeny = "ui_deny";
 
     private static readonly Dictionary<string, Func<(Synth s, int loop)>> Recipes = new()
@@ -30,6 +30,8 @@ public static class SoundBank
         [Crickets] = CricketLoop,
         [Hammer] = () => (HammerTap(), -1),
         [Ready] = () => (ReadyClack(), -1),
+        [Splash] = () => (WaterSplash(), -1),
+        [Load] = () => (LoadClank(), -1),
         [DryClick] = () => (Click(0.12, 3200, 0.018, 41), -1),
         [Alarm] = () => (AlarmBeep(), -1),
         [HitConfirm] = () => (Ding(), -1),
@@ -140,6 +142,26 @@ public static class SoundBank
         s.Noise(0.6, Decay(2.0, 0.2), highCut: Const(160), poles: 2, start: 0.1);
         s.Crackle(0.45, 0.4, 3.5, 60, Decay(1.4), brightness: 1600);
         return s.Saturate(2.0).Normalize().Fades(0.001, 0.4);
+    }
+
+    /// <summary>A bucket of water thrown on a fire: a slap, then steam.</summary>
+    private static Synth WaterSplash()
+    {
+        var s = new Synth(0.9, 33);
+        s.Noise(1.0, Decay(0.08, 0.004), highCut: Sweep(2600, 500, 0.1), poles: 2);
+        s.Noise(0.4, Decay(0.3, 0.06), lowCut: Const(2500), highCut: Const(8000));
+        return s.Normalize(0.8).Fades();
+    }
+
+    /// <summary>A shell sliding home: steel on steel with a short ring.</summary>
+    private static Synth LoadClank()
+    {
+        var s = new Synth(0.5, 34);
+        s.Noise(0.8, Decay(0.02, 0.001), lowCut: Const(600), highCut: Const(5000));
+        s.Tone(0.5, Const(410), Decay(0.1, 0.001));
+        s.Tone(0.35, Const(1130), Decay(0.07, 0.001));
+        s.Tone(0.9, Sweep(160, 70, 0.04), Decay(0.06, 0.002));
+        return s.Saturate(1.4).Normalize(0.9).Fades();
     }
 
     // ---------------------------------------------------------------- loops

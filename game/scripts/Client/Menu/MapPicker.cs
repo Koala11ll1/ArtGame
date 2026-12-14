@@ -44,6 +44,8 @@ public sealed class MapPicker
 
     public static string SkillName(BotSkill s) => T($"skill.{s}");
 
+    public static string ModeName(GameMode m) => T($"mode.{m}");
+
     public static string BiomeName(Biome b) => T($"biome.{b}");
     public static string TimeName(DayTime t) => T($"daytime.{t}");
     public static string Describe(MapStyle s) => $"{BiomeName(s.Biome)}, {TimeName(s.Time).ToLowerInvariant()}";

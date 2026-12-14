@@ -21,6 +21,16 @@ public sealed class ClientSession
     /// <summary>Secret that takes this player's base back after a lost connection; changes with every match.</summary>
     public ulong RejoinKey { get; private set; }
 
+    /// <summary>The people at this gun in the running match, and which of them is this client.</summary>
+    public CrewMsg Crew { get; private set; } = Alone;
+    private static readonly CrewMsg Alone = new(new[] { new CrewMate("", Station.Gunner) }, 0);
+    public Station Station => Crew.Mates[Crew.You].Station;
+    /// <summary>May this person do the post's work? True as well while nobody holds the post.</summary>
+    public bool Serves(Station s) => Station == s || Crew.Mates.All(c => c.Station != s);
+    /// <summary>Where the gunner points the shared gun; null until the first word from them.</summary>
+    public AimMsg? CrewAim { get; private set; }
+    public event Action<MarkMsg>? Marked;
+
     /// <summary>The last messages, kept from the lobby into the match and back.</summary>
     public IReadOnlyList<ChatMsg> Chat => _chat;
     public event Action<ChatMsg>? ChatReceived;
@@ -64,15 +74,26 @@ public sealed class ClientSession
                 if (_chat.Count > ChatKept) _chat.RemoveAt(0);
                 ChatReceived?.Invoke(c);
                 break;
+            case CrewMsg c when c.You >= 0 && c.You < c.Mates.Length:
+                Crew = c;
+                break;
+            case AimMsg a:
+                CrewAim = a;
+                break;
+            case MarkMsg k:
+                Marked?.Invoke(k);
+                break;
             case LobbyInfo l:
                 Lobby = l;
                 Match = null;
                 LocalId = -1;
+                Crew = Alone;
+                CrewAim = null;
                 Current = State.Lobby;
                 LobbyChanged?.Invoke();
                 break;
             case MatchStart s:
-                var match = MatchState.Replica(s.Seed, s.Slots, s.Style);
+                var match = MatchState.Replica(s.Seed, s.Slots, s.Style, s.Mode);
                 match.ApplySnapshot(s.State);
                 foreach (var r in s.Revealed) match.Apply(r);
                 match.ClearEvents();

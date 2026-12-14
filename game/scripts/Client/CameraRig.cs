@@ -9,9 +9,11 @@ public enum CameraMode { Weapon, Shell, Free }
 public partial class CameraRig : Camera3D
 {
     public CameraMode Mode = CameraMode.Weapon;
-    public float LookPitch = Mathf.DegToRad(-17);
-    public float Distance = 8.5f;
-    public float Height = 10.5f;
+    public float LookPitch = Mathf.DegToRad(-9);
+    /// <summary>Look over the walls instead of standing right behind the gun.</summary>
+    public bool High;
+    private const float GunFov = 62;
+    private float _kick;
     private float _shake;
     private Vector3 _smoothPos;
     private bool _init;
@@ -33,9 +35,16 @@ public partial class CameraRig : Camera3D
 
     public void Shake(float amount) => _shake = Mathf.Max(_shake, amount);
 
+    /// <summary>The own gun goes off: the view is thrown back and up. 1 = 120 mm mortar.</summary>
+    public void Kick(float strength)
+    {
+        _kick = strength;
+        Shake(0.6f * strength);
+    }
+
     public override void _Ready()
     {
-        Fov = 62;
+        Fov = GunFov;
         Near = 0.2f;
         Far = 9000;
     }
@@ -77,8 +86,11 @@ public partial class CameraRig : Camera3D
             {
                 var (basePos, az) = WeaponPose();
                 var fwd = new Vector3(Mathf.Sin(az), 0, -Mathf.Cos(az));
-                targetPos = basePos - fwd * Distance + Vector3.Up * Height;
-                var lookDir = (fwd * Mathf.Cos(LookPitch) + Vector3.Up * Mathf.Sin(LookPitch)).Normalized();
+                var right = new Vector3(-fwd.Z, 0, fwd.X);
+                // Close up: over the gunner's shoulder, inside the sandbag ring so no building gets in the way.
+                targetPos = High ? basePos - fwd * 8.5f + Vector3.Up * 10.5f : basePos - fwd * 5.4f + right * 1.7f + Vector3.Up * 3.6f;
+                float pitch = LookPitch - (High ? 0.14f : 0);
+                var lookDir = fwd * Mathf.Cos(pitch) + Vector3.Up * Mathf.Sin(pitch);
                 lookAt = targetPos + lookDir * 50;
                 if (!_init) { _smoothPos = targetPos; _init = true; }
                 _smoothPos = _smoothPos.Lerp(targetPos, 1 - Mathf.Exp(-dt * 12));
@@ -88,6 +100,14 @@ public partial class CameraRig : Camera3D
 
         GlobalPosition = Mode == CameraMode.Shell ? targetPos : _smoothPos;
         LookAt(lookAt, Vector3.Up);
+        if (Mode == CameraMode.Weapon)
+        {
+            GlobalPosition += GlobalTransform.Basis.Z * _kick * 0.7f;
+            RotateObjectLocal(Vector3.Right, _kick * 0.07f);
+            Fov = GunFov + _kick * 7;
+        }
+        else Fov = GunFov;
+        _kick *= Mathf.Exp(-dt * 6f);
         ApplyShake(dt);
     }
 

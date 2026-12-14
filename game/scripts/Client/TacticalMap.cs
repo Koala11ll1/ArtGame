@@ -7,7 +7,7 @@ using static NightArtillery.Client.Localization;
 namespace NightArtillery.Client;
 
 /// <summary>
-/// Black tactical map: enemy circles, own base and range, own impacts, revealed bases.
+/// Tactical map over the shaded relief: enemy circles, own base and range, own impacts, revealed bases.
 /// Wheel zooms around the cursor, RMB drags, LMB aims.
 /// </summary>
 public partial class TacticalMap : Control
@@ -20,6 +20,11 @@ public partial class TacticalMap : Control
     private Vector2 _pan;     // map-space center (x, z)
     private bool _dragging;
     public bool RevealAll;
+    /// <summary>Shift+LMB: show the point to the crew and the team (online only).</summary>
+    public System.Action<Vec2>? MarkPlaced;
+    private const double MarkShownFor = 45;
+    private readonly List<(MarkMsg mark, double time)> _marks = new();
+    private ImageTexture? _relief;
 
     public static TacticalMap Create(MatchHost host, int me, AimController aim)
     {
@@ -29,11 +34,41 @@ public partial class TacticalMap : Control
         return m;
     }
 
-    public void CenterOnMe()
+    /// <summary>The whole map in the middle of the screen.</summary>
+    public void ShowAll()
     {
-        var p = _host.Match.SpotOf(_host.Match.Player(_me)).Position;
-        _pan = new Vector2((float)p.X, (float)p.Z);
-        _zoom = 1.25f;
+        _pan = Vector2.Zero;
+        _zoom = 1f;
+    }
+
+    public void AddMark(MarkMsg k)
+    {
+        _marks.RemoveAll(x => x.mark.From == k.From); // one per person
+        _marks.Add((k, _host.Match.Time));
+    }
+
+    /// <summary>Heights lit from the north-west, with contour lines every 20 m. Built from the natural land:
+    /// the plateau levelled for each castle would give every hidden base away.</summary>
+    private static ImageTexture Relief(Terrain t)
+    {
+        const int n = 360;
+        double step = Balance.MapSize / n;
+        var h = new double[n + 1, n + 1];
+        for (int z = 0; z <= n; z++)
+            for (int x = 0; x <= n; x++)
+                h[x, z] = t.RawHeight(-Balance.MapHalf + x * step, -Balance.MapHalf + z * step);
+        var img = Image.CreateEmpty(n, n, false, Image.Format.Rgb8);
+        for (int z = 0; z < n; z++)
+            for (int x = 0; x < n; x++)
+            {
+                double slope = (h[x + 1, z] - h[x, z] + h[x, z + 1] - h[x, z]) / step;
+                float v = Mathf.Clamp((float)(0.13 + h[x, z] * 0.0006 + slope * 0.16), 0.03f, 0.42f);
+                bool contour = System.Math.Floor(h[x, z] / 20) != System.Math.Floor(h[x + 1, z] / 20)
+                    || System.Math.Floor(h[x, z] / 20) != System.Math.Floor(h[x, z + 1] / 20);
+                if (contour) v += 0.06f;
+                img.SetPixel(x, z, new Color(v * 0.85f, v, v * 0.88f));
+            }
+        return ImageTexture.CreateFromImage(img);
     }
 
     public void OnEvent(GameEvent e)
@@ -44,6 +79,8 @@ public partial class TacticalMap : Control
             if (_hits.Count > 80) _hits.RemoveAt(0);
         }
     }
+
+    public System.Func<bool> CanAim = () => true;
 
     private float PixelsPerMeter => Mathf.Min(Size.X, Size.Y) * 0.92f / (float)Balance.MapSize * _zoom;
 
@@ -69,7 +106,8 @@ public partial class TacticalMap : Control
             else if (mb.ButtonIndex == MouseButton.Left && mb.Pressed)
             {
                 var p = ToMap(mb.Position);
-                _aim.AimAt(new Vec2(p.X, p.Y));
+                if (mb.ShiftPressed && MarkPlaced != null) MarkPlaced(new Vec2(p.X, p.Y));
+                else if (CanAim()) _aim.AimAt(new Vec2(p.X, p.Y));
             }
             AcceptEvent();
         }
@@ -91,6 +129,13 @@ public partial class TacticalMap : Control
         var me = m.Player(_me);
         var font = GetThemeDefaultFont();
         DrawRect(new Rect2(Vector2.Zero, Size), new Color(0, 0, 0, 1f));
+
+        // In the mountains every castle has its own summit, so there the relief itself is the secret.
+        if (m.Map.Style.Biome != Biome.Mountains)
+        {
+            _relief ??= Relief(m.Map.Terrain);
+            DrawTextureRect(_relief, new Rect2(ToScreen(-Balance.MapHalf, -Balance.MapHalf), Vector2.One * (float)Balance.MapSize * PixelsPerMeter), false);
+        }
 
         // Grid every 300 m and map border
         var gridColor = new Color(0.25f, 0.3f, 0.35f, 0.25f);
@@ -140,6 +185,18 @@ public partial class TacticalMap : Control
             DrawArc(hp, (float)radius * ppm, 0, Mathf.Tau, 24, new Color(1f, 0.6f, 0.2f, alpha * 0.3f), 1);
         }
 
+        foreach (var (mark, time) in _marks)
+        {
+            if (m.Time - time > MarkShownFor) continue;
+            var sp = ToScreen(mark.X, mark.Z);
+            DrawArc(sp, 12, 0, Mathf.Tau, 24, UiStyle.Good, 3, true);
+            DrawLine(sp - new Vector2(18, 0), sp + new Vector2(18, 0), UiStyle.Good, 2);
+            DrawLine(sp - new Vector2(0, 18), sp + new Vector2(0, 18), UiStyle.Good, 2);
+            var my = m.SpotOf(me).Position;
+            double range = (new Vec2(mark.X, mark.Z) - new Vec2(my.X, my.Z)).Length;
+            DrawString(font, sp + new Vector2(20, -6), $"{mark.From}  {T("unit.m_value", range.ToString("0"))}", HorizontalAlignment.Left, -1, 17, UiStyle.Good);
+        }
+
         // Own base
         DrawRect(new Rect2(myScreen - new Vector2(9, 9), new Vector2(18, 18)), new Color(0.3f, 0.9f, 0.4f));
         DrawString(font, myScreen + new Vector2(14, 6), T("map.you"), HorizontalAlignment.Left, -1, 18, new Color(0.4f, 1f, 0.5f));
@@ -164,7 +221,7 @@ public partial class TacticalMap : Control
 
         // Title, legend, scale bar
         DrawString(font, new Vector2(30, 46), T("map.title"), HorizontalAlignment.Left, -1, 26, UiStyle.Accent);
-        DrawString(font, new Vector2(30, 72), T("map.hint"), HorizontalAlignment.Left, -1, 15, UiStyle.Dim);
+        DrawString(font, new Vector2(30, 72), T("map.hint") + (MarkPlaced != null ? " · " + T("map.hint_mark") : ""), HorizontalAlignment.Left, -1, 15, UiStyle.Dim);
         float bar = 500 * ppm;
         var bl = new Vector2(30, Size.Y - 40);
         DrawLine(bl, bl + new Vector2(bar, 0), UiStyle.Text, 2);

@@ -31,7 +31,7 @@ git checkout claude/optimistic-faraday-j213kq
 ## 3. Перевірка, що все працює (5 хвилин)
 
 ```bash
-dotnet test src/Artillery.Core.Tests                  # має бути 101/101 зелених
+dotnet test src/Artillery.Core.Tests                  # має бути 115/115 зелених
 godot --headless --path game --build-solutions --quit # збірка C# у Godot, без помилок
 dotnet run --project src/Artillery.Sim -c Release -- 1 8 forest normal   # консольний матч ботів, ~6-7 хв ігрового часу
 godot --path game                                     # головне меню, звідти «Нова гра»
@@ -60,10 +60,12 @@ godot --path game                                     # головне меню,
 - **Мультиплеєр:** сервер прямо з гри або headless, підключення за IP, пошук у LAN, UPnP, боти добивають кімнату,
   лобі (нік, команда, вигляд бійців і замку, готовність, лідер, чат), командний бій і чат у бою,
   перепідключення. Інструкція для друзів: `docs/PLAY_ONLINE.md`.
+- **Кооператив і захист:** спільний розрахунок (до 4 людей на гармату, пости), ручне заряджання, укриття, пожежа,
+  переїзд, режим «Оборона» (хвилі), навчання в першому бою. Правила й числа: `CLAUDE.md`, тести: `CoopTests.cs`.
 - **Білд:** Windows-експорт локально або через GitHub Actions (`.github/workflows/windows-build.yml`).
   CI (`ci.yml`) ганяє тести й headless-збірку.
 
-Поточна версія мережевого протоколу: **6** (`NetCodec.Protocol`). Клієнти іншої версії не підключаться.
+Поточна версія мережевого протоколу: **8** (`NetCodec.Protocol`). Клієнти іншої версії не підключаться.
 
 ## 5. Що ще не перевірено руками (Claude не бачить гру)
 
@@ -87,13 +89,20 @@ godot --path game                                     # головне меню,
 7. **Лобі й команди:** чи подобаються кольори камуфляжів, каменю й дахів; чи не заважає чат у бою (лівий край, зникає через 12 с);
    чи нормальний баланс командного бою (ліміт 10 знищень тепер на всю команду, тож матчі можуть бути коротші).
 
+8. **Кооператив і захист:**
+   - боєприпаси: чи не замалий ящик (`Rounds` у `Balance.Weapons`) і чи не задовго боєць ходить у склад (`Balance.RestockTime`);
+   - чи встигаєш тиснути E на мінометі 82 мм (перезарядка 3 с) і чи вікно не завелике на гаубиці (`Balance.LoadWindow`);
+   - чи віддача не дратує (`CameraRig.Kick`, сила по зброї в `Battlefield.OnEvent`);
+   - складність хвиль: у симуляції 1 «середній» бот доходить до 6–8 хвилі з 8, 1 «легкий» зазвичай до 8-ї
+     (`dotnet run --project src/Artillery.Sim -c Release -- SEED ЗАХИСНИКІВ forest normal waves`);
+   - боти не ховаються в укриття й не переїжджають, лише швидше гасять пожежу.
+
 ## 6. Що робити далі (пропонований порядок)
 
 1. Пограти й дати фідбек по пунктах розділу 5. Підкрутити числа в `Balance.cs`.
 2. **Колізія камери пішки:** промінь від голови до камери, наближати камеру, якщо щось заважає.
    Можна по `CastleWalk.Floor` або фізикою Godot.
-3. **Візуал руйнування:** окремо показувати пролами стін (зараз завали в дворі залежать від шкоди стін)
-   і пошкодження донжона (зараз дим і вогонь, коли донжон < 50%). Тіла чи носилки для загиблих бійців.
+3. **Візуал руйнування:** зроблено: замок ламається в місці влучання. Лишилось: загиблі бійці; донжон і зала для пішого гравця досі закриті, навіть зруйновані.
 4. **ROADMAP, етап 3:** баланс-проходка, тобто таблиця часу до першої покупки й до знищення бази (`Artillery.Sim` вже друкує статистику).
 5. **ROADMAP, етап 4:** живий тест 4 клієнти + сервер 15 хв без розсинхрону.
 6. **ROADMAP, етап 6:** Docker-образ сервера й деплой на VPS, інструкція.
@@ -106,6 +115,8 @@ godot --path game                                     # головне меню,
 | Усі числа балансу | `src/Artillery.Core/Balance.cs` |
 | Правила матчу, постріли, шкода, респавн, будівельники | `src/Artillery.Core/MatchState.cs` |
 | Розподіл шкоди стіни/донжон, загиблі | `src/Artillery.Core/CastleDamage.cs` |
+| Де зламаний замок (тільки вигляд) | `src/Artillery.Core/CastleRuins.cs`, `game/scripts/Client/Models/RuinModel.cs` (будівлі), `WallView.cs` (стіни) |
+| Режим хвиль: склад, зброя, міткість | `src/Artillery.Core/Waves.cs` |
 | Боти | `src/Artillery.Core/BotBrain.cs` |
 | Рельєф і біоми | `src/Artillery.Core/Terrain.cs`, `MapStyle.cs`, `GameMap.cs` |
 | Події (те, що сервер шле клієнтам) | `src/Artillery.Core/Events.cs` |
@@ -132,7 +143,8 @@ godot --path game                                     # головне меню,
 - Швидкий димовий тест матчу без вікна:
   `godot --headless --path game --fixed-fps 30 --quit-after 600 -- --play --bots 9`.
 - **Не** передавай `--fixed-fps` headless-серверу: це ламає час.
-- Порівняти баланс до й після змін: `dotnet run --project src/Artillery.Sim -c Release -- SEED БОТІВ [forest|desert|mountains] [recruit|easy|normal|hard|veteran]`.
+- Порівняти баланс до й після змін: `dotnet run --project src/Artillery.Sim -c Release -- SEED БОТІВ [forest|desert|mountains] [recruit|easy|normal|hard|veteran] [waves]`.
+- Спільний розрахунок на одному ПК: один `-- --host --ready --name Vlad`, другий `-- --connect 127.0.0.1:7777 --ready --name Olena --crew Vlad`. Режим: `--mode battle|waves`.
   Наприкінці друкує «Shots, damage/shot, median miss, time».
 - Windows-zip: `godot --headless --path game --export-release "Windows Desktop" ../build/windows/NightArtillery.exe`,
   потім запакувати теку `build/windows` разом із `docs/PLAY_ONLINE.md` як `README.txt`. `build/` у `.gitignore`.

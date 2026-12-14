@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using Artillery.Core;
 using Godot;
+using NightArtillery.Client.Models;
 
 namespace NightArtillery.Client;
 
@@ -20,6 +21,7 @@ public partial class TerrainRenderer : Node3D
 
     private GameMap _map = null!;
     private PerlinNoise _forest = null!;
+    private ShaderMaterial _material = null!;
 
     public static TerrainRenderer Create(GameMap map)
     {
@@ -27,6 +29,16 @@ public partial class TerrainRenderer : Node3D
         r._forest = new PerlinNoise(Rng.Hash(map.Seed, 77));
         r.Build();
         return r;
+    }
+
+    /// <summary>Bases whose depot stairs are open: the ground over them is not drawn.</summary>
+    public void SetHoles(IEnumerable<Vector3> bases)
+    {
+        var at = new Vector2[Balance.MaxPlayers];
+        int n = 0;
+        foreach (var b in bases) at[n++] = new Vector2(b.X, b.Z);
+        _material.SetShaderParameter("holes", at);
+        _material.SetShaderParameter("hole_count", n);
     }
 
     /// <summary>Mountain map: snow above this height, no trees above <see cref="TreeLine"/>.</summary>
@@ -64,6 +76,9 @@ public partial class TerrainRenderer : Node3D
     private void Build()
     {
         var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shaders/terrain.gdshader") };
+        _material = material;
+        const float edge = 0.1f;
+        material.SetShaderParameter("hole_rect", new Vector4(DepotModel.StairX0 - edge, DepotModel.StairZ0 - edge, DepotModel.StairX1 + edge, DepotModel.StairZ1 + edge));
         // Ground textures made by tools/textures/terrain_textures.py; without them the shader keeps its procedural look.
         foreach (var layer in new[] { "grass", "dirt", "rock", "forest", "sand" })
             foreach (var kind in new[] { "albedo", "normal" })

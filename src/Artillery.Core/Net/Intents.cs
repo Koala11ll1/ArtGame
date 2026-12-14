@@ -11,3 +11,13 @@ public sealed record BuyCrewIntent : Intent;
 public sealed record SetCrewHoldIntent(bool Hold) : Intent;
 public sealed record BuyBuilderIntent : Intent;
 public sealed record StartFortificationIntent : Intent;
+/// <param name="Progress">Reload progress on the client's screen when the key went down.</param>
+public sealed record LoadStepIntent(double Progress) : Intent;
+public sealed record SetCoverIntent(bool Cover) : Intent;
+public sealed record DouseIntent : Intent;
+public sealed record MoveBaseIntent : Intent;
+/// <summary>Send a man to the depot for a crate.</summary>
+public sealed record RestockIntent : Intent;
+/// <summary>The player, on foot, took a crate in the depot / put it down at the gun.</summary>
+public sealed record TakeCrateIntent : Intent;
+public sealed record PlaceCrateIntent : Intent;

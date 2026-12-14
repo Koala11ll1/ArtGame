@@ -1,14 +1,17 @@
 using Artillery.Core;
 
 // Console match: N bots play until someone reaches the kill limit or time runs out.
-// Usage: dotnet run --project src/Artillery.Sim -- [seed] [bots] [forest|desert|mountains] [recruit|easy|normal|hard|veteran]
+// Usage: dotnet run --project src/Artillery.Sim -- [seed] [bots] [forest|desert|mountains] [recruit|easy|normal|hard|veteran] [waves]
+//        (with "waves" the bots defend together against the attacking waves)
 ulong seed = args.Length > 0 ? ulong.Parse(args[0]) : 2024;
 int bots = args.Length > 1 ? int.Parse(args[1]) : 6;
 var biome = args.Length > 2 && MapStyle.TryParseBiome(args[2], out var b) ? b : Biome.ForestHills;
 var skill = args.Length > 3 && Enum.TryParse<BotSkill>(args[3], true, out var k) ? k : BotSkill.Normal;
 
 var slots = Enumerable.Range(0, bots).Select(i => new PlayerSlot($"Bot{i + 1}", true)).ToList();
-var m = new MatchState(seed, slots, new MapStyle(biome, DayTime.Night), skill);
+var mode = args.Contains("waves") ? GameMode.Waves : GameMode.Battle;
+if (mode == GameMode.Waves) slots = Waves.Slots(slots, ServerSession.BotNames);
+var m = new MatchState(seed, slots, new MapStyle(biome, DayTime.Night), skill, mode);
 Console.WriteLine($"Seed {seed}, {bots} bots, {biome}, {skill}");
 int shots = 0, hits = 0; double dmg = 0; var miss = new List<double>();
 foreach (var p in m.Players)
@@ -33,6 +36,8 @@ while (!m.IsOver)
             case CoinsChanged c when c.Delta < 0 && !firstBuy.ContainsKey(c.PlayerId) && m.Player(c.PlayerId).Alive:
                 firstBuy[c.PlayerId] = m.Time;
                 break;
+            case WaveStarted w: Console.WriteLine($"[{Fmt(m.Time)}] Wave {w.Wave}: {w.Attackers} attackers"); break;
+            case WaveEnded w: Console.WriteLine($"[{Fmt(m.Time)}] Wave {w.Wave} over, reward {w.Reward}, spare castles {m.Wave.Lives}"); break;
             case MatchEnded end:
                 Console.WriteLine($"[{Fmt(m.Time)}] Match over, winner: {m.Player(end.WinnerId).Name}");
                 break;

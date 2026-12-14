@@ -9,29 +9,49 @@ public sealed record Hello(string Name, int Protocol, ulong RejoinKey = 0) : Net
 public sealed record SetReady(bool Ready) : NetMessage;
 /// <summary>Lobby: the player's own name, team and look.</summary>
 public sealed record SetProfile(string Name, Team Team, PlayerLook Look) : NetMessage;
-/// <summary>Lobby, leader only: map and bots of the next match.</summary>
-public sealed record SetUpMatch(MapStyle Style, BotSkill BotSkill) : NetMessage;
+/// <summary>Lobby: serve at another player's gun instead of having an own castle. Empty = own castle.</summary>
+public sealed record JoinCrew(string Commander) : NetMessage;
+/// <summary>Match: take a post at the shared gun.</summary>
+public sealed record SetStation(Station Station) : NetMessage;
+/// <summary>Where the gun points: from the gunner to the server, and on to the rest of the crew.</summary>
+public sealed record AimMsg(double Azimuth, double Distance) : NetMessage;
+/// <summary>A point on the map for the whole side. The server fills in who set it.</summary>
+public sealed record MarkMsg(string From, double X, double Z) : NetMessage;
+/// <summary>Lobby, leader only: map, bots and rules of the next match.</summary>
+public sealed record SetUpMatch(MapStyle Style, BotSkill BotSkill, GameMode Mode = GameMode.Battle) : NetMessage;
 /// <summary>Lobby, leader only: start the match if <see cref="LobbyInfo.Problem"/> allows it.</summary>
 public sealed record StartRequest : NetMessage;
 /// <param name="TeamOnly">In a match, only for the sender's team. Everyone in the lobby sees every message.</param>
 public sealed record Say(string Text, bool TeamOnly) : NetMessage;
 public sealed record IntentMsg(Intent Intent) : NetMessage;
 
+/// <summary>Posts of people who share one gun. Only the gunner aims and fires and only the loader loads; a post nobody
+/// holds is open to everyone in the crew. Buying, cover, water and marks are open to all.</summary>
+public enum Station : byte { Gunner, Loader, Spotter }
+
 // Server → client
+public sealed record CrewMate(string Name, Station Station);
+/// <summary>The people at this client's gun, sent whenever it changes. One person alone gets it too.</summary>
+public sealed record CrewMsg(CrewMate[] Mates, int You) : NetMessage;
 public enum RejectReason { WrongVersion = 0, Full = 1, InProgress = 2, NameTaken = 3, Kicked = 4 }
 public sealed record Rejected(RejectReason Reason) : NetMessage;
 
-public sealed record LobbyPlayer(string Name, bool Ready, bool IsLeader, Team Team = Team.None, PlayerLook Look = default);
+public sealed record LobbyPlayer(string Name, bool Ready, bool IsLeader, Team Team = Team.None, PlayerLook Look = default, string CrewOf = "");
 public enum StartProblem { None, NotReady, NoOpponents }
 /// <param name="FillTo">The match is filled with bots up to this many players.</param>
-public sealed record LobbyInfo(string ServerName, int FillTo, LobbyPlayer[] Players, int You, MapStyle Style = default, BotSkill BotSkill = BotSkill.Normal) : NetMessage
+public sealed record LobbyInfo(string ServerName, int FillTo, LobbyPlayer[] Players, int You, MapStyle Style = default, BotSkill BotSkill = BotSkill.Normal, GameMode Mode = GameMode.Battle) : NetMessage
 {
+    /// <summary>Players with a castle of their own (the others serve in one of these).</summary>
+    public IEnumerable<LobbyPlayer> Castles => Players.Where(p => p.CrewOf.Length == 0);
+
     /// <summary>What keeps the leader from starting. The leader starts the match, so they need not be ready.</summary>
     public StartProblem Problem()
     {
         if (Players.Any(p => !p.Ready && !p.IsLeader)) return StartProblem.NotReady;
-        bool bots = FillTo > Players.Length;
-        bool oneSide = Players.Length < 2 || (Players[0].Team != Team.None && Players.All(p => p.Team == Players[0].Team));
+        if (Mode == GameMode.Waves) return StartProblem.None;
+        var castles = Castles.ToList();
+        bool bots = FillTo > castles.Count;
+        bool oneSide = castles.Count < 2 || (castles[0].Team != Team.None && castles.All(p => p.Team == castles[0].Team));
         return oneSide && !bots ? StartProblem.NoOpponents : StartProblem.None;
     }
 }
@@ -39,6 +59,6 @@ public sealed record LobbyInfo(string ServerName, int FillTo, LobbyPlayer[] Play
 public sealed record ChatMsg(string From, Team Team, bool TeamOnly, string Text) : NetMessage;
 
 /// <summary>Starts (or, after a reconnect, resumes) a match on the client.</summary>
-public sealed record MatchStart(ulong Seed, PlayerSlot[] Slots, int YourId, MatchSnapshot State, BaseRevealed[] Revealed, MapStyle Style = default, ulong RejoinKey = 0) : NetMessage;
+public sealed record MatchStart(ulong Seed, PlayerSlot[] Slots, int YourId, MatchSnapshot State, BaseRevealed[] Revealed, MapStyle Style = default, ulong RejoinKey = 0, GameMode Mode = GameMode.Battle) : NetMessage;
 public sealed record EventMsg(GameEvent Event) : NetMessage;
 public sealed record SnapshotMsg(MatchSnapshot State) : NetMessage;

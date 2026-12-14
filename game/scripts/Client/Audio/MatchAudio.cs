@@ -66,7 +66,7 @@ public partial class MatchAudio : Node3D
                         WeaponId.Mortar120 => (SoundBank.FireHeavy, 70f),
                         _ => (SoundBank.FireMortar, 45f),
                     };
-                    Sfx.At(this, name, pos, unit, db: shot.ShooterId == _me ? 0 : -2, delay: delay);
+                    Sfx.At(this, name, pos, unit, db: shot.ShooterId == _me ? 4 : -2, delay: delay);
                 }
                 break;
             }
@@ -84,6 +84,14 @@ public partial class MatchAudio : Node3D
                 Sfx.At(this, SoundBank.BoomBig, pos, unitSize: 160, db: 2, delay: DelayTo(pos) + 0.1f, pitchJitter: 0.04f);
                 break;
             }
+            case LoadStepped l when l.PlayerId == _me:
+                if (l.Stage > 0) Sfx.Ui(SoundBank.Load, -2, 0.85f + 0.12f * l.Stage);
+                else Sfx.Ui(SoundBank.UiDeny, -4);
+                break;
+            case FireStarted f when f.PlayerId == _me:
+            case WaveStarted:
+                Sfx.Ui(SoundBank.Alarm, -5);
+                break;
             case BaseDamaged dmg when dmg.AttackerId == _me && dmg.TargetId != _me:
                 Sfx.Ui(SoundBank.HitConfirm, -6);
                 break;

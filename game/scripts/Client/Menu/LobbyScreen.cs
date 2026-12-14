@@ -16,12 +16,12 @@ public partial class LobbyScreen : Node
     private App _app = null!;
     private string? _connectingTo;
     private MenuBackdrop _backdrop = null!;
-    private Control _root = null!;
+    private Control _root = null!, _page = null!, _chatHome = null!;
     private Label _title = null!, _status = null!, _count = null!, _fill = null!, _map = null!;
     private VBoxContainer _players = null!, _setup = null!;
     private VBoxContainer? _howTo;
     private CheckButton _ready = null!;
-    private Button _start = null!;
+    private Button _start = null!, _customize = null!;
     private ProfilePanel? _profile;
     private string _shownPlayers = "";
     private string _shownHowTo = "";
@@ -32,7 +32,6 @@ public partial class LobbyScreen : Node
         new() { Name = "Lobby", _app = app, _connectingTo = connectingTo };
 
     private NetNode Net => _app.Net;
-    public ProfilePanel? Profile => _profile;
 
     public override void _Ready()
     {
@@ -45,79 +44,111 @@ public partial class LobbyScreen : Node
         _root.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         layer.AddChild(_root);
 
-        var panel = new PanelContainer { Position = new Vector2(40, 40), CustomMinimumSize = new Vector2(680, 0) };
-        panel.AddThemeStyleboxOverride("panel", UiStyle.Box(new Color(0.03f, 0.04f, 0.06f, 0.92f), 1, 6, 24));
+        var panel = new PanelContainer();
+        panel.AddThemeStyleboxOverride("panel", UiStyle.Box(new Color(0.03f, 0.04f, 0.06f, 0.88f), 1, 6, 32));
+        Fill(panel, 0);
         _root.AddChild(panel);
-        var col = new VBoxContainer();
-        col.AddThemeConstantOverride("separation", 10);
-        panel.AddChild(col);
+        _page = panel;
+        var page = Column(panel, 16);
 
-        _title = UiStyle.Label(T("lobby.title"), 34, UiStyle.Accent);
-        col.AddChild(_title);
-        _count = UiStyle.Label("", 20);
-        col.AddChild(_count);
+        // Header: whose lobby, how many are here, own unit
+        var header = new HBoxContainer();
+        header.AddThemeConstantOverride("separation", 28);
+        page.AddChild(header);
+        _title = UiStyle.Label(T("lobby.title"), 40, UiStyle.Accent);
+        header.AddChild(_title);
+        _count = UiStyle.Label("", 22, UiStyle.Dim);
+        _count.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        _count.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        header.AddChild(_count);
+        _customize = UiStyle.Button(T("lobby.customize"), () => ShowProfile(true), 300);
+        _customize.AddThemeFontSizeOverride("font_size", 24);
+        _customize.Disabled = true;
+        header.AddChild(_customize);
+        page.AddChild(new HSeparator());
+
+        // Players and chat on the left, the match and how to connect on the right
+        var body = new HBoxContainer { SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        body.AddThemeConstantOverride("separation", 36);
+        page.AddChild(body);
+        var left = Column(body, 10);
+        left.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         _players = new VBoxContainer();
         _players.AddThemeConstantOverride("separation", 4);
-        col.AddChild(_players);
-        _fill = UiStyle.Label("", 16, UiStyle.Dim);
-        col.AddChild(_fill);
-        col.AddChild(new HSeparator());
-        _map = UiStyle.Label("", 18, UiStyle.Text);
-        col.AddChild(_map);
-        _setup = new VBoxContainer { Visible = false };
-        col.AddChild(_setup);
+        left.AddChild(_players);
+        _fill = UiStyle.Label("", 18, UiStyle.Dim);
+        left.AddChild(_fill);
+        left.AddChild(new HSeparator());
+        left.AddChild(UiStyle.Label(T("chat.title"), 22, UiStyle.Accent));
+        _chatHome = left;
 
+        body.AddChild(new VSeparator());
+        var right = Column(body, 14);
+        right.CustomMinimumSize = new Vector2(800, 0);
+        _map = UiStyle.Label("", 20, UiStyle.Text);
+        _map.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        right.AddChild(_map);
+        _setup = new VBoxContainer { Visible = false };
+        right.AddChild(_setup);
         if (Net.IsHost)
         {
-            col.AddChild(new HSeparator());
-            col.AddChild(UiStyle.Label(T("lobby.addresses"), 20, UiStyle.Accent));
+            right.AddChild(new HSeparator());
+            right.AddChild(UiStyle.Label(T("lobby.addresses"), 22, UiStyle.Accent));
             _howTo = new VBoxContainer();
             _howTo.AddThemeConstantOverride("separation", 6);
-            col.AddChild(_howTo);
+            right.AddChild(_howTo);
         }
 
-        col.AddChild(new HSeparator());
-        _status = UiStyle.Label("", 18, UiStyle.Dim);
+        // Footer: what we are waiting for, and the buttons
+        page.AddChild(new HSeparator());
+        var footer = new HBoxContainer();
+        footer.AddThemeConstantOverride("separation", 20);
+        page.AddChild(footer);
+        _status = UiStyle.Label("", 20, UiStyle.Dim);
         _status.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        col.AddChild(_status);
-        var buttons = new HBoxContainer();
-        buttons.AddThemeConstantOverride("separation", 20);
-        col.AddChild(buttons);
-        _start = UiStyle.Button(T("lobby.start"), () => Net.Client?.Send(new StartRequest()), 280);
-        _start.AddThemeFontSizeOverride("font_size", 26);
-        _start.Visible = false;
-        buttons.AddChild(_start);
+        _status.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        _status.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        footer.AddChild(_status);
+        footer.AddChild(UiStyle.Button(T("lobby.leave"), () => _app.ShowMenu(), 200));
         _ready = new CheckButton { Text = T("lobby.ready"), Disabled = true };
-        _ready.AddThemeFontSizeOverride("font_size", 24);
+        _ready.AddThemeFontSizeOverride("font_size", 28);
         _ready.Toggled += on => Net.Client?.SetReady(on);
-        buttons.AddChild(_ready);
-        buttons.AddChild(UiStyle.Button(T("lobby.leave"), () => _app.ShowMenu(), 200));
+        footer.AddChild(_ready);
+        _start = UiStyle.Button(T("lobby.start"), () => Net.Client?.Send(new StartRequest()), 320);
+        _start.AddThemeFontSizeOverride("font_size", 28);
+        _start.Visible = false;
+        footer.AddChild(_start);
         Refresh();
     }
 
-    /// <summary>Right column, once the server has let us in: own profile above, chat below.</summary>
+    private static void Fill(Control c, float margin)
+    {
+        c.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        c.OffsetLeft = c.OffsetTop = margin;
+        c.OffsetRight = c.OffsetBottom = -margin;
+    }
+
+    private static VBoxContainer Column(Control parent, int separation)
+    {
+        var col = new VBoxContainer();
+        col.AddThemeConstantOverride("separation", separation);
+        parent.AddChild(col);
+        return col;
+    }
+
+    /// <summary>Once the server has let us in: the chat, and the customization screen behind its button.</summary>
     private void BuildProfile(LobbyPlayer me)
     {
-        var right = new VBoxContainer { CustomMinimumSize = new Vector2(600, 0) };
-        right.AddThemeConstantOverride("separation", 16);
-        right.SetAnchorsPreset(Control.LayoutPreset.RightWide);
-        right.GrowHorizontal = Control.GrowDirection.Begin;
-        right.OffsetTop = 40;
-        right.OffsetBottom = -40;
-        right.OffsetLeft = -640;
-        right.OffsetRight = -40;
-        _root.AddChild(right);
-
-        PanelContainer Panel(Control content)
-        {
-            var p = UiStyle.PanelOf(content);
-            p.AddThemeStyleboxOverride("panel", UiStyle.Box(new Color(0.03f, 0.04f, 0.06f, 0.92f), 1, 6, 22));
-            right.AddChild(p);
-            return p;
-        }
+        var box = ChatBox.Create(Net.Client!, inMatch: false);
+        box.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
+        _chatHome.AddChild(box);
 
         _profile = ProfilePanel.Create(me.Name, me.Team, me.Look);
-        Panel(_profile);
+        _profile.Visible = false;
+        Fill(_profile, 0);
+        _root.AddChild(_profile);
+        _profile.Closed += () => ShowProfile(false);
+        _customize.Disabled = false;
         var shown = (_profile.Team, _profile.Look);
         _backdrop.Show(ProfilePanel.ColorFor(me.Team), me.Look);
         _profile.Changed += () =>
@@ -130,13 +161,14 @@ public partial class LobbyScreen : Node
             _app.Settings.Look = p.Look;
             _app.Settings.Save();
         };
+    }
 
-        var chat = new VBoxContainer();
-        chat.AddChild(UiStyle.Label(T("chat.title"), 22, UiStyle.Accent));
-        var box = ChatBox.Create(Net.Client!, inMatch: false);
-        box.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
-        chat.AddChild(box);
-        Panel(chat).SizeFlagsVertical = Control.SizeFlags.ExpandFill;
+    /// <summary>Switches between the lobby and the customization screen; both take the whole window.</summary>
+    public void ShowProfile(bool on)
+    {
+        if (_profile == null) return;
+        _profile.Visible = on;
+        _page.Visible = !on;
     }
 
     /// <summary>The leader picks the map and the bots here; everyone in the lobby sees it at once.</summary>
@@ -145,17 +177,20 @@ public partial class LobbyScreen : Node
         foreach (var c in _setup.GetChildren()) c.QueueFree();
         var picker = new MapPicker(lobby.Style);
         var skill = lobby.BotSkill;
+        var mode = lobby.Mode;
         void Send()
         {
-            Net.Client?.Send(new SetUpMatch(picker.Style, skill));
+            Net.Client?.Send(new SetUpMatch(picker.Style, skill, mode));
             _app.Settings.Style = picker.Style;
             _app.Settings.BotSkill = skill;
+            _app.Settings.Mode = mode;
             _app.Settings.Save();
         }
         picker.Changed += _ => Send();
         var grid = new GridContainer { Columns = 2 };
         grid.AddThemeConstantOverride("h_separation", 20);
         grid.AddThemeConstantOverride("v_separation", 6);
+        SettingsPanel.AddRow(grid, "menu.mode", MapPicker.Choice(mode, MapPicker.ModeName, v => { mode = v; Send(); }, 160));
         SettingsPanel.AddRow(grid, "menu.landscape", picker.BiomeRow);
         SettingsPanel.AddRow(grid, "menu.daytime", picker.TimeRow);
         SettingsPanel.AddRow(grid, "menu.difficulty", MapPicker.Choice(skill, MapPicker.SkillName, v => { skill = v; Send(); }, 84));
@@ -202,35 +237,45 @@ public partial class LobbyScreen : Node
         _title.Text = $"{T("lobby.title")}  ·  {lobby.ServerName}";
         _count.Text = T("lobby.players", lobby.Players.Length, Balance.MaxPlayers);
         _fill.Text = T("lobby.fill", lobby.FillTo);
-        _fill.Visible = lobby.FillTo > lobby.Players.Length;
-        _map.Text = T("lobby.map", MapPicker.Describe(lobby.Style)) + "  ·  " + T("lobby.bot_skill", MapPicker.SkillName(lobby.BotSkill));
+        _fill.Visible = lobby.Mode == GameMode.Battle && lobby.FillTo > lobby.Castles.Count();
+        _map.Text = MapPicker.ModeName(lobby.Mode) + "  ·  " + T("lobby.map", MapPicker.Describe(lobby.Style)) + "  ·  " + T("lobby.bot_skill", MapPicker.SkillName(lobby.BotSkill));
 
-        string key = string.Join("|", lobby.Players.Select(p => $"{p.Name}{p.Ready}{p.IsLeader}{p.Team}")) + lobby.You;
+        string key = string.Join("|", lobby.Players.Select(p => $"{p.Name}{p.Ready}{p.IsLeader}{p.Team}{p.CrewOf}")) + lobby.You;
         if (key != _shownPlayers)
         {
             _shownPlayers = key;
             foreach (var c in _players.GetChildren()) c.QueueFree();
-            for (int i = 0; i < lobby.Players.Length; i++) _players.AddChild(PlayerRow(lobby.Players[i], i == lobby.You));
+            for (int i = 0; i < lobby.Players.Length; i++) _players.AddChild(PlayerRow(lobby, lobby.Players[i], me, i == lobby.You));
         }
         if (_howTo != null) RefreshHowTo();
     }
 
-    /// <summary>Ready lamp, team color, name, team, status.</summary>
-    private static Control PlayerRow(LobbyPlayer p, bool you)
+    /// <summary>Ready lamp, team color, name, team or whose gun they serve, status, crew button.</summary>
+    private Control PlayerRow(LobbyInfo lobby, LobbyPlayer p, LobbyPlayer me, bool you)
     {
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", 12);
         bool ok = p.Ready || p.IsLeader;
         row.AddChild(UiStyle.Label("●", 22, p.IsLeader ? UiStyle.Accent : ok ? UiStyle.Good : UiStyle.Danger));
         var name = UiStyle.Label(p.Name, 21, you ? UiStyle.Accent : UiStyle.Text);
-        name.CustomMinimumSize = new Vector2(230, 0);
+        name.CustomMinimumSize = new Vector2(220, 0);
         row.AddChild(name);
-        var team = UiStyle.Label(T($"team.{p.Team}"), 18, p.Team == Team.None ? UiStyle.Dim : Battlefield.ColorOf(p.Team).Lightened(0.3f));
+        var team = UiStyle.Label(p.CrewOf.Length > 0 ? T("lobby.crew_of", p.CrewOf) : T($"team.{p.Team}"), 18, p.Team == Team.None ? UiStyle.Dim : Battlefield.ColorOf(p.Team).Lightened(0.3f));
         team.CustomMinimumSize = new Vector2(130, 0);
         row.AddChild(team);
         string tag = p.IsLeader ? T("lobby.leader") : T(p.Ready ? "lobby.is_ready" : "lobby.not_ready");
         if (you) tag += $" · {T("lobby.you")}";
         row.AddChild(UiStyle.Label(tag, 18, p.IsLeader ? UiStyle.Accent : ok ? UiStyle.Good : UiStyle.Danger));
+        // Serve at someone's gun, or take an own castle back
+        bool full = lobby.Players.Count(x => x.CrewOf == p.Name) + 1 >= Balance.MaxGunCrew;
+        bool leave = you && p.CrewOf.Length > 0, join = !you && p.CrewOf.Length == 0 && me.CrewOf != p.Name && !full;
+        if (leave || join)
+        {
+            row.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
+            var b = UiStyle.Button(T(leave ? "lobby.own_castle" : "lobby.join_crew"), () => Net.Client?.Send(new JoinCrew(leave ? "" : p.Name)));
+            b.AddThemeFontSizeOverride("font_size", 15);
+            row.AddChild(b);
+        }
         return row;
     }
 
@@ -258,7 +303,7 @@ public partial class LobbyScreen : Node
             row.AddThemeConstantOverride("separation", 14);
             var label = UiStyle.Label(text, 18, warn ? UiStyle.Danger : UiStyle.Text);
             label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            label.CustomMinimumSize = new Vector2(470, 0);
+            label.CustomMinimumSize = new Vector2(600, 0);
             row.AddChild(label);
             if (copy != null)
             {
@@ -279,7 +324,8 @@ public partial class LobbyScreen : Node
         if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape })
         {
             GetViewport().SetInputAsHandled();
-            _app.ShowMenu();
+            if (_profile is { Visible: true }) ShowProfile(false);
+            else _app.ShowMenu();
         }
     }
 }

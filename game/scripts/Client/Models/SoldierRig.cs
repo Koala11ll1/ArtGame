@@ -82,6 +82,20 @@ public partial class Soldier
             }
         }
 
+        // The model leaves a gap between the sleeve and the hand: a short wrist closes it
+        foreach (var j in new[] { Joint.ForearmL, Joint.ForearmR })
+        {
+            var inv = _bones[(int)j].Rest.Inverse();
+            var att = new BoneAttachment3D { BoneIdx = _bones[(int)j].Index };
+            skel.AddChild(att);
+            att.AddChild(new MeshInstance3D
+            {
+                Mesh = new CylinderMesh { TopRadius = 0.03f, BottomRadius = 0.026f, Height = 0.1f, RadialSegments = 10, Rings = 1 },
+                MaterialOverride = mats[Slot("hand", outfit, look)],
+                Transform = new Transform3D(new Basis(inv), inv * new Vector3(0, -0.235f, 0)),
+            });
+        }
+
         switch (outfit)
         {
             case Outfit.Gunner:

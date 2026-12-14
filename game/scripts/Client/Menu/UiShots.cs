@@ -40,9 +40,13 @@ public static class UiShots
             app.HostGame("Vlad", 7795, 6, new MapStyle(Biome.Desert, DayTime.Day));
             for (int i = 0; i < 60 && app.Net.Upnp.State == Net.PortMapper.Status.Working; i++) await Frames(10);
             await Frames(20);
-            app.Net.Client!.Send(new Say("Привіт! Я за синіх [b]не жирний[/b]", false));
+            app.Net.Client!.Send(new Say("Привіт! Я за синіх [b]тест[/b]", false));
             await Frames(60);
             Shot("lobby_host");
+            ((LobbyScreen)app.Current!).ShowProfile(true);
+            await Frames(20);
+            Shot("lobby_customize");
+            ((LobbyScreen)app.Current!).ShowProfile(false);
 
             // The same lobby starts a networked match: chat, map and scoreboard with teams
             app.Net.Client.Send(new StartRequest());
@@ -59,7 +63,18 @@ public static class UiShots
             app.ShowMenu();
             await Frames(10);
 
+            // The defence mode with the first-match hints
+            var waves = app.ArgsFromSettings();
+            (waves.Seed, waves.Mode) = (2024, GameMode.Waves);
+            app.StartMatch(waves);
+            await Frames(30);
+            Shot("waves_break");
+            ((Main)app.Current!).Host.Run(20);
+            await Frames(10);
+            Shot("waves_fight");
+
             var args = app.ArgsFromSettings();
+            args.Mode = GameMode.Battle;
             args.Seed = 2024;
             args.Bots = 5;
             app.StartMatch(args);

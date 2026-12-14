@@ -62,6 +62,7 @@ public partial class MainMenu : Node
         col.AddChild(new Control { CustomMinimumSize = new Vector2(0, 50) });
 
         Button first = MenuButton(col, "menu.new_game", () => Toggle(Side.NewGame));
+        MenuButton(col, "menu.tutorial", StartTutorial);
         MenuButton(col, "menu.multiplayer", () => Toggle(Side.Multiplayer));
         MenuButton(col, "menu.settings", () => Toggle(Side.Settings));
         MenuButton(col, "menu.quit", _app.Quit);
@@ -76,6 +77,15 @@ public partial class MainMenu : Node
         _open = Side.None;
         if (open != Side.None) Toggle(open);
         else first.CallDeferred(Control.MethodName.GrabFocus);
+    }
+
+    /// <summary>One weak opponent and the step-by-step hints.</summary>
+    private void StartTutorial()
+    {
+        _app.Settings.TutorialDone = false;
+        var args = _app.ArgsFromSettings();
+        (args.Bots, args.BotSkill, args.Mode) = (1, BotSkill.Recruit, GameMode.Battle);
+        _app.StartMatch(args);
     }
 
     private static Button MenuButton(VBoxContainer col, string key, Action action)
@@ -173,7 +183,19 @@ public partial class MainMenu : Node
         var skill = s.BotSkill;
         Row(grid, "menu.difficulty", MapPicker.Choice(s.BotSkill, MapPicker.SkillName, v => skill = v, 104));
 
-        col.AddChild(UiStyle.Label(T("menu.rules", Balance.KillsToWin, Balance.MatchDuration / 60), 15, UiStyle.Dim));
+        var rules = UiStyle.Label("", 15, UiStyle.Dim);
+        rules.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        var mode = s.Mode;
+        void ShowMode(GameMode v)
+        {
+            mode = v;
+            botSlider.Editable = v == GameMode.Battle;
+            rules.Text = v == GameMode.Battle ? T("menu.rules", Balance.KillsToWin, Balance.MatchDuration / 60)
+                : T("menu.rules_waves", Balance.WaveCount, Balance.WaveLives(1));
+        }
+        ShowMode(mode);
+        Row(grid, "menu.mode", MapPicker.Choice(mode, MapPicker.ModeName, ShowMode, 160));
+        col.AddChild(rules);
 
         void Start()
         {
@@ -182,6 +204,7 @@ public partial class MainMenu : Node
             s.RandomSeed = random.ButtonPressed;
             s.Style = picker.Style;
             s.BotSkill = skill;
+            s.Mode = mode;
             if (!s.RandomSeed)
                 s.Seed = ulong.TryParse(seed.Text.Trim(), out var v) ? v : StableHash(seed.Text.Trim());
             s.Save();

@@ -26,10 +26,15 @@ public partial class Hud : Control
     private readonly List<(Label label, double until)> _feedItems = new();
     private double _incomingUntil;
     private double _now;
+    private ClientSession? _online;
+    private Label _alert = null!, _wave = null!, _posts = null!;
+    private LoadBar _load = null!;
+    /// <summary>What the player on foot can do here.</summary>
+    public string Prompt = "";
 
-    public static Hud Create(MatchHost host, int me, AimController aim, Camera3D cam)
+    public static Hud Create(MatchHost host, int me, AimController aim, Camera3D cam, ClientSession? online = null)
     {
-        var h = new Hud { _host = host, _me = me, _aim = aim, _cam = cam, Name = "Hud" };
+        var h = new Hud { _online = online, _host = host, _me = me, _aim = aim, _cam = cam, Name = "Hud" };
         h.SetAnchorsPreset(LayoutPreset.FullRect);
         h.MouseFilter = MouseFilterEnum.Ignore;
         h.Build();
@@ -76,7 +81,7 @@ public partial class Hud : Control
         wp.GrowHorizontal = GrowDirection.Begin;
         AddChild(wp);
 
-        // Bottom-center: weapon, reload, aim
+        // Bottom-right: weapon, reload, aim; the gun itself stands in the middle of the screen
         var bc = new VBoxContainer { CustomMinimumSize = new Vector2(460, 0) };
         _weapon = UiStyle.Label("", 22, UiStyle.Accent);
         _weapon.HorizontalAlignment = HorizontalAlignment.Center;
@@ -89,13 +94,37 @@ public partial class Hud : Control
         _crewText = UiStyle.Label("", 14, new Color(0.75f, 0.85f, 0.6f));
         _crewText.HorizontalAlignment = HorizontalAlignment.Center;
         bc.AddChild(_crewText);
+        _posts = UiStyle.Label("", 15);
+        _posts.HorizontalAlignment = HorizontalAlignment.Center;
+        bc.AddChild(_posts);
         _aimText = UiStyle.Label("", 24);
         _aimText.HorizontalAlignment = HorizontalAlignment.Center;
         bc.AddChild(_aimText);
         var bcp = UiStyle.PanelOf(bc);
-        bcp.SetAnchorsPreset(LayoutPreset.CenterBottom);
-        bcp.Position = new Vector2(-250, -170);
+        bcp.SetAnchorsPreset(LayoutPreset.BottomRight);
+        bcp.GrowHorizontal = GrowDirection.Begin;
+        bcp.GrowVertical = GrowDirection.Begin;
+        bcp.OffsetLeft = bcp.OffsetRight = -24;
+        bcp.OffsetTop = bcp.OffsetBottom = -24;
         AddChild(bcp);
+
+        // Bottom-center: the gun drill
+        _load = LoadBar.Create(_host.Match.Player(_me));
+        _load.SetAnchorsPreset(LayoutPreset.CenterBottom);
+        _load.Position = new Vector2(-260, -130);
+        AddChild(_load);
+
+        // Top-center: waves, and what has to be done right now
+        _wave = UiStyle.Label("", 24, UiStyle.Accent);
+        _alert = UiStyle.Label("", 24, UiStyle.Accent);
+        foreach (var (l, y) in new[] { (_wave, 24), (_alert, 165) })
+        {
+            l.SetAnchorsPreset(LayoutPreset.CenterTop);
+            l.HorizontalAlignment = HorizontalAlignment.Center;
+            l.CustomMinimumSize = new Vector2(900, 0);
+            l.Position = new Vector2(-450, y);
+            AddChild(l);
+        }
 
         // Kill feed under the wind gauge
         _feed = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Begin };
@@ -107,7 +136,9 @@ public partial class Hud : Control
         // Incoming warning
         _incoming = UiStyle.Label(T("hud.incoming"), 34, UiStyle.Danger);
         _incoming.SetAnchorsPreset(LayoutPreset.CenterTop);
-        _incoming.Position = new Vector2(-170, 110);
+        _incoming.CustomMinimumSize = new Vector2(900, 0);
+        _incoming.HorizontalAlignment = HorizontalAlignment.Center;
+        _incoming.Position = new Vector2(-450, 110);
         _incoming.Visible = false;
         AddChild(_incoming);
 
@@ -127,7 +158,7 @@ public partial class Hud : Control
         // Crosshair-free hint line
         _hint = UiStyle.Label(T("hud.hint"), 13, new Color(0.75f, 0.75f, 0.72f, 0.75f));
         _hint.SetAnchorsPreset(LayoutPreset.BottomLeft);
-        _hint.Position = new Vector2(24, -34);
+        _hint.Position = new Vector2(24, -52);
         AddChild(_hint);
 
         // Scoreboard
@@ -185,10 +216,56 @@ public partial class Hud : Control
             case MenKilled k when k.TargetId == _me:
                 AddFeed(MenText("hud.men_lost", k), UiStyle.Danger);
                 break;
+            case LoadStepped l when l.PlayerId == _me:
+                _load.Flash(l.Stage > 0);
+                if (l.Stage == Balance.LoadSteps) AddFeed(T("load.perfect"), UiStyle.Good);
+                else if (l.Stage < 0) AddFeed(T("load.fumbled"), UiStyle.Danger);
+                break;
+            case SpotReport s:
+                AddFeed(Correction(s), UiStyle.Good);
+                break;
+            case BaseMoved b when b.PlayerId == _me:
+                AddFeed(T("move.done"), UiStyle.Good);
+                break;
+            case WaveStarted w:
+                AddFeed(T("wave.started", w.Wave, w.Attackers), UiStyle.Danger);
+                break;
+            case WaveEnded w:
+                AddFeed(w.Reward > 0 ? T("wave.beaten", w.Wave, w.Reward) : T("wave.left", w.Wave), UiStyle.Good);
+                break;
             case BaseRevealed r when m.AreAllies(r.ObserverId, _me):
                 AddFeed(T("hud.revealed", m.Player(r.TargetId).Name), new Color(1f, 0.55f, 0.4f));
                 break;
         }
+    }
+
+    private static string Correction(SpotReport s)
+    {
+        if (s.Add == 0 && s.Right == 0) return T("spot.on_target");
+        var parts = new List<string>();
+        if (s.Add != 0) parts.Add(T(s.Add > 0 ? "spot.add" : "spot.drop", System.Math.Abs(s.Add)));
+        if (s.Right != 0) parts.Add(T(s.Right > 0 ? "spot.right" : "spot.left", System.Math.Abs(s.Right)));
+        return T("spot.report", string.Join(", ", parts));
+    }
+
+    private string Alert(PlayerState me)
+    {
+        if (!me.Alive || _host.Match.IsOver) return "";
+        if (me.MoveTimer > 0) return T("move.going", System.Math.Ceiling(me.MoveTimer));
+        string fire = me.Fire > 0 ? T("fire.alert", (me.Fire * 100).ToString("0")) : "";
+        if (Prompt.Length > 0) return fire + (fire.Length > 0 ? "\n" : "") + Prompt;
+        string cover = me.InCover ? T("cover.on") : _now < _incomingUntil ? T("cover.hint")
+            : me.GunLeft ? T("ammo.fetching", System.Math.Ceiling(me.RestockTimer)) : me.Rounds <= 0 && me.RestockTimer <= 0 ? T("ammo.out") : "";
+        return fire + (fire.Length > 0 && cover.Length > 0 ? "\n" : "") + cover;
+    }
+
+    private static string WaveStatus(MatchState m)
+    {
+        if (m.Mode != GameMode.Waves || m.IsOver) return "";
+        var w = m.Wave;
+        string lives = T("wave.lives", w.Lives);
+        return w.Break > 0 ? $"{T("wave.next", w.Number + 1, Balance.WaveCount, System.Math.Ceiling(w.Break))}   ·   {lives}"
+            : $"{T("wave.now", w.Number, Balance.WaveCount, m.Players.Count(p => m.IsAttacker(p) && p.Alive), System.Math.Ceiling(w.Left))}   ·   {lives}";
     }
 
     private static string MenText(string key, MenKilled k)
@@ -226,7 +303,7 @@ public partial class Hud : Control
         return T("crew.firing_in", me.Crew, left.ToString("0.0"));
     }
 
-    private void AddFeed(string text, Color color)
+    public void AddFeed(string text, Color color)
     {
         var l = UiStyle.Label(text, 17, color);
         l.HorizontalAlignment = HorizontalAlignment.Right;
@@ -255,12 +332,23 @@ public partial class Hud : Control
         _coins.Text = $"◉ {me.Coins:0}";
         _weapon.Text = T(Balance.Weapon(me.Weapon).Key);
         _reload.Value = me.ReloadProgress;
-        _reloadText.Text = me.CanFire ? T("hud.ready") : $"{T("hud.reload")} {T("unit.s_value", me.ReloadTimer.ToString("0.0"))}";
+        _reloadText.Text = me.InCover || me.GunLeft ? T("cover.gun") : me.Rounds <= 0 ? T("ammo.none") : me.CanFire ? T("hud.ready") : $"{T("hud.reload")} {T("unit.s_value", me.ReloadTimer.ToString("0.0"))}";
+        _reloadText.Text += $"   ·   {T("ammo.count", me.Rounds, me.MaxRounds)}"
+            + (me.RestockTimer > 0 ? $"   ·   {T("ammo.coming", System.Math.Ceiling(me.RestockTimer))}" : "");
         _workText.Text = WorkStatus(m, me);
         _workText.Visible = _workText.Text.Length > 0;
         _crewText.Visible = me.Crew > 0;
         _crewText.Text = CrewStatus(me);
         _aimText.Text = $"{T("hud.azimuth")} {Mathf.RadToDeg((float)_aim.Azimuth):000.0}°   ·   {T("hud.distance")} {_aim.Distance:0} / {T("unit.m_value", stats.Range.ToString("0"))}";
+
+        _alert.Text = Alert(me);
+        _wave.Text = WaveStatus(m);
+        _load.Mine = _online?.Serves(Station.Loader) ?? true;
+        bool crew = _online != null && _online.Crew.Mates.Length > 1;
+        _posts.Visible = crew;
+        if (crew)
+            _posts.Text = string.Join("  ·  ", _online!.Crew.Mates.Select((x, i) => $"{T($"station.{x.Station}")}: {(i == _online.Crew.You ? T("lobby.you") : x.Name)}"))
+                + "\n" + T("crew.change_post");
 
         var wind = m.CurrentWind;
         _wind.Wind = new Vector2((float)wind.X, (float)wind.Z);
@@ -286,7 +374,7 @@ public partial class Hud : Control
         else if (!me.Alive)
         {
             _center.Text = T("hud.destroyed");
-            _centerSub.Text = T("hud.respawn", System.Math.Ceiling(me.RespawnTimer));
+            _centerSub.Text = double.IsInfinity(me.RespawnTimer) ? T("wave.out") : T("hud.respawn", System.Math.Ceiling(me.RespawnTimer));
         }
         else
         {
