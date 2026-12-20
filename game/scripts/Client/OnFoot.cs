@@ -73,6 +73,7 @@ public static class CastleWalk
         if (InBox(x, z, -12f, 12.5f, 2.6f, 3.2f)) return true; // barrels
         if (InBox(x, z, 13.6f, 11.6f, 3.2f, 4.2f)) return true; // crates
         if (InBox(x, z, (DepotModel.StairX0 + DepotModel.StairX1) / 2 + 0.3f, DepotModel.MidZ, 2.5f, 1.6f)) return true; // depot stairs and their parapet
+        if (CastleModel.GarrisonBlocks(x, z, Ruins)) return true;
         foreach (var (cx, cz, hx, hz) in CastleModel.Props)
             if (InBox(x, z, cx, cz, hx, hz)) return true;
         foreach (var b in Braziers)

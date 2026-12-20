@@ -186,7 +186,8 @@ public partial class WeaponRig : Node3D
 
     private static void BuildMortar(WeaponRig rig, float s)
     {
-        if (Model("mortar", "Baseplate", s) is { } plate && Model("mortar", "Tube", s) is { } tubeModel)
+        string model = rig.Weapon == WeaponId.Mortar120 ? "mortar120" : "mortar";
+        if (Model(model, "Baseplate", s) is { } plate && Model(model, "Tube", s) is { } tubeModel)
         {
             rig.Yaw.AddChild(plate);
             rig.Pivot = new Node3D { Name = "Pivot", Position = new Vector3(0, 0.1f * s, 0) };

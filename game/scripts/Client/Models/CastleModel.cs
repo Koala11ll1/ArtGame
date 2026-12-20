@@ -10,7 +10,7 @@ namespace NightArtillery.Client.Models;
 /// Origin = base center on the ground; the weapon pit sits in the middle of the courtyard.
 /// Footprint ≈ 57 m, inside the 30 m damage radius visually.
 /// </summary>
-public static class CastleModel
+public static partial class CastleModel
 {
     public const float Half = (float)Balance.WallHalf;
     public const float WallH = 8f;
@@ -62,6 +62,7 @@ public static class CastleModel
 
         DepotModel.AddLights(root);
         AddStores(root);
+        AddGarrison(root, mats);
         root.AddChild(new MeshInstance3D { Mesh = Pit(), Name = "Pit" });
         AddBanner(root.Prop(new Vector3(-10.5f, 14, -10.5f)), new Vector3(-10.5f, 19.5f, -10.5f), mats, look.Banner);
         return root;
@@ -210,7 +211,6 @@ public static class CastleModel
     /// <summary>Footprints (x, z, half width, half depth) of the things in the yard a person cannot walk through.</summary>
     public static readonly (float x, float z, float hx, float hz)[] Props =
     {
-        (-19f, -12f, 1.4f, 1.4f),     // well
         (-15f, 20.5f, 4.2f, 2.2f),    // stable
         (16f, 20.2f, 2.6f, 2.3f),     // forge
         (19.6f, -13f, 2.1f, 2.1f),    // tents
@@ -271,18 +271,6 @@ public static class CastleModel
     /// <summary>What fills the yard between the old buildings and the walls, and the cloth that dresses the castle.</summary>
     private static void BuildDecor(MeshBuilder b, Random rng)
     {
-        // Well with a little roof and a bucket
-        var well = new Vector3(-19, 0, -12);
-        b.Cylinder("stone", well, 1.15f, 1.1f, 0.95f, 14, capTop: false);
-        b.Torus("stone_dark", well + Vector3.Up * 0.95f, 1.1f, 0.13f, 16, 6);
-        b.Cylinder("dark", well + Vector3.Up * 0.55f, 0.98f, 0.98f, 0.05f, 14);
-        foreach (int s in new[] { -1, 1 })
-            b.Box("wood_dark", well + new Vector3(s * 1.05f, 1.7f, 0), new Vector3(0.18f, 1.8f, 0.18f));
-        b.Tube("wood_dark", well + new Vector3(-1.05f, 2.25f, 0), well + new Vector3(1.05f, 2.25f, 0), 0.09f, 0.09f, 8);
-        b.Tube("metal_dark", well + new Vector3(0.2f, 2.2f, 0), well + new Vector3(0.2f, 1.45f, 0), 0.015f, 0.015f, 4);
-        b.Cylinder("wood", well + new Vector3(0.2f, 1.1f, 0), 0.18f, 0.23f, 0.34f, 8, capBottom: true);
-        b.PyramidRoof("roof", well + Vector3.Up * 2.55f, 1.5f, 1.2f, 0.9f);
-
         // Open stable along the south wall: posts, roof, hay and a trough
         var stable = new Vector3(-15, 0, 20.5f);
         foreach (float x in new[] { -3.8f, -1.3f, 1.3f, 3.8f })
