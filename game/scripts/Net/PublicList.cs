@@ -13,7 +13,7 @@ public static class PublicList
 {
     private static readonly System.Net.Http.HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = 100_000 };
 
-    /// <summary>A server next to the list (same panel group) reaches it by an inner name.</summary>
+    /// <summary>NA_LIST points the game at another list, for testing.</summary>
     private static string Url => System.Environment.GetEnvironmentVariable("NA_LIST") is { Length: > 0 } url ? url : ServerList.DefaultUrl;
 
     public static async Task Announce(PublicServer server)

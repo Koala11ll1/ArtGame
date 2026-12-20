@@ -4,10 +4,10 @@ namespace Artillery.Core;
 
 public sealed record PublicServer(string Name, string Address, int Players, bool InMatch, int Protocol);
 
-/// <summary>The public server list (tools/registry/list.py): what a server sends there and what games read back.</summary>
+/// <summary>The public server list (supabase/functions/na): what a server sends there and what games read back.</summary>
 public static class ServerList
 {
-    public const string DefaultUrl = "https://vladislave-nightartillery-list.n1eli.fun/servers";
+    public const string DefaultUrl = "https://fqvlnlgpoysgxmljdiqt.supabase.co/functions/v1/na/servers";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public static string Write(PublicServer server) => JsonSerializer.Serialize(server, Json);

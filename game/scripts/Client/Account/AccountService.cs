@@ -7,7 +7,7 @@ using Artillery.Core;
 
 namespace NightArtillery.Client;
 
-/// <summary>Calls the account service, which lives next to the public server list.</summary>
+/// <summary>Calls the account service, which is the same function as the public server list.</summary>
 public static class AccountService
 {
     private static readonly System.Net.Http.HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20), MaxResponseContentBufferSize = 500_000 };

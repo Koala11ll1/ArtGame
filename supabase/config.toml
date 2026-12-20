@@ -1,0 +1,3 @@
+# The game signs its own players in, so Supabase must not ask for its own token.
+[functions.na]
+verify_jwt = false

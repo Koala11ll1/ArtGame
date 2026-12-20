@@ -15,6 +15,7 @@ public partial class LoginScreen : CanvasLayer
     private VBoxContainer _col = null!;
     private string _email = "";
     private bool _offline;
+    private bool _agreed;
 
     public static LoginScreen Create(App app) => new() { Name = "Login", Layer = 50, _app = app };
 
@@ -33,6 +34,63 @@ public partial class LoginScreen : CanvasLayer
         _col.AddThemeConstantOverride("separation", 12);
         panel.AddChild(_col);
         Show(Form.SignIn);
+    }
+
+    private static ImageTexture Tick(bool on)
+    {
+        var image = Image.CreateEmpty(30, 30, false, Image.Format.Rgba8);
+        image.Fill(on ? UiStyle.Accent : UiStyle.Text);
+        image.FillRect(new Rect2I(3, 3, 24, 24), new Color(0.02f, 0.03f, 0.05f));
+        if (on) image.FillRect(new Rect2I(7, 7, 16, 16), UiStyle.Accent);
+        return ImageTexture.CreateFromImage(image);
+    }
+
+    /// <summary>Full screen over the registration form: both boxes ticked, or back to the form.</summary>
+    public void OpenDeclaration(Action agreed)
+    {
+        const int width = 900;
+        var back = new ColorRect { Color = new Color(0.02f, 0.03f, 0.05f) };
+        back.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        AddChild(back);
+        var center = new CenterContainer();
+        center.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        back.AddChild(center);
+        var col = new VBoxContainer { CustomMinimumSize = new Vector2(width, 0) };
+        col.AddThemeConstantOverride("separation", 22);
+        center.AddChild(col);
+
+        void Text(string key, int size, Color color)
+        {
+            var label = UiStyle.Label(T(key), size, color);
+            label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            label.CustomMinimumSize = new Vector2(width, 0);
+            col.AddChild(label);
+        }
+
+        CheckBox Box(string key)
+        {
+            var box = new CheckBox { Text = T(key), AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(width, 0) };
+            box.AddThemeFontSizeOverride("font_size", 22);
+            box.AddThemeConstantOverride("h_separation", 16);
+            // the default box is all but invisible on this background
+            box.AddThemeIconOverride("unchecked", Tick(false));
+            box.AddThemeIconOverride("checked", Tick(true));
+            col.AddChild(box);
+            return box;
+        }
+
+        Text("decl.title", 36, UiStyle.Accent);
+        Text("decl.intro", 22, UiStyle.Text);
+        var terror = Box("decl.terrorist");
+        var borders = Box("decl.borders");
+        var confirm = UiStyle.Button(T("decl.confirm"), () => { _agreed = true; back.QueueFree(); agreed(); }, width);
+        confirm.Disabled = true;
+        terror.Toggled += _ => confirm.Disabled = !(terror.ButtonPressed && borders.ButtonPressed);
+        borders.Toggled += _ => confirm.Disabled = !(terror.ButtonPressed && borders.ButtonPressed);
+        col.AddChild(confirm);
+        col.AddChild(UiStyle.Button(T("acc.go.SignIn"), () => { back.QueueFree(); Show(Form.SignIn); }, width));
+        Text("decl.disclaimer", 16, UiStyle.Dim);
+        terror.CallDeferred(Control.MethodName.GrabFocus);
     }
 
     private void Show(Form form, string? note = null)
@@ -57,6 +115,8 @@ public partial class LoginScreen : CanvasLayer
         Button submit = null!;
         async Task Send()
         {
+            // No account without both declarations. Nothing about the answer is stored or sent: it could be used against the player.
+            if (form == Form.Register && !_agreed) { OpenDeclaration(() => _ = Send()); return; }
             _email = email.Text.Trim();
             submit.Disabled = true;
             status.Text = T("acc.wait");

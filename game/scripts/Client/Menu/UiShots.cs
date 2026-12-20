@@ -45,6 +45,12 @@ public static class UiShots
                 app.AskToSignIn();
                 await Frames(6);
                 Shot("login");
+                var login = app.FindChild("Login", true, false) as LoginScreen;
+                login!.OpenDeclaration(() => { });
+                await Frames(6);
+                foreach (var box in login.FindChildren("*", "CheckBox", true, false)) { ((CheckBox)box).ButtonPressed = true; break; }
+                await Frames(3);
+                Shot("declaration");
                 var mail = $"shot{OS.GetProcessId()}@example.com";
                 var reply = await AccountService.Call("register", new { email = mail, nick = $"Shot{OS.GetProcessId()}", password = "shot-password" });
                 var friend = await AccountService.Call("register", new { email = "f" + mail, nick = $"Pal{OS.GetProcessId()}", password = "shot-password" });
