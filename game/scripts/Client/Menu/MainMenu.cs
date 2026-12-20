@@ -12,7 +12,7 @@ public partial class MainMenu : Node
     private App _app = null!;
     private Control _root = null!;
     private Control? _side;
-    private enum Side { None, NewGame, Multiplayer, Settings }
+    private enum Side { None, NewGame, Multiplayer, Settings, Achievements }
     private string? _notice;
     private Side _open = Side.None;
 
@@ -64,10 +64,11 @@ public partial class MainMenu : Node
         Button first = MenuButton(col, "menu.new_game", () => Toggle(Side.NewGame));
         MenuButton(col, "menu.tutorial", StartTutorial);
         MenuButton(col, "menu.multiplayer", () => Toggle(Side.Multiplayer));
+        MenuButton(col, "menu.achievements", () => Toggle(Side.Achievements));
         MenuButton(col, "menu.settings", () => Toggle(Side.Settings));
         MenuButton(col, "menu.quit", _app.Quit);
 
-        var foot = UiStyle.Label(T("menu.version"), 15, UiStyle.Dim);
+        var foot = UiStyle.Label($"v{Updater.Current} · " + T("menu.version"), 15, UiStyle.Dim);
         foot.SetAnchorsPreset(Control.LayoutPreset.BottomLeft);
         foot.Position = new Vector2(110, -60);
         foot.GrowVertical = Control.GrowDirection.Begin;
@@ -105,6 +106,12 @@ public partial class MainMenu : Node
         if (_open != side) Toggle(side);
     }
 
+    /// <summary>Dev (menu screenshots).</summary>
+    public void OpenAchievements()
+    {
+        if (_open != Side.Achievements) Toggle(Side.Achievements);
+    }
+
     private void Toggle(Side side)
     {
         _side?.QueueFree();
@@ -115,11 +122,48 @@ public partial class MainMenu : Node
         {
             Side.NewGame => NewGamePanel(),
             Side.Multiplayer => MultiplayerPanel(),
+            Side.Achievements => AchievementsPanel(),
             _ => SettingsForm(),
         };
-        panel.Position = side == Side.Multiplayer ? new Vector2(780, 110) : new Vector2(600, 330);
+        panel.Position = side switch { Side.Multiplayer => new Vector2(780, 110), Side.Achievements => new Vector2(780, 90), _ => new Vector2(600, 330) };
         _root.AddChild(panel);
         _side = panel;
+    }
+
+    private Control AchievementsPanel()
+    {
+        var panel = new PanelContainer { CustomMinimumSize = new Vector2(760, 0) };
+        panel.AddThemeStyleboxOverride("panel", UiStyle.Box(new Color(0.03f, 0.04f, 0.06f, 0.92f), 1, 6, 26));
+        var col = new VBoxContainer();
+        col.AddThemeConstantOverride("separation", 12);
+        panel.AddChild(col);
+        var done = new Achievements(_app.Settings.Achievements);
+        col.AddChild(UiStyle.Label(T("menu.achievements").ToUpperInvariant(), 28, UiStyle.Accent));
+        col.AddChild(UiStyle.Label(T("ach.count", Achievements.All.Count(done.Has), Achievements.All.Count), 18, UiStyle.Dim));
+        var scroll = new ScrollContainer { CustomMinimumSize = new Vector2(0, 780), HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+        col.AddChild(scroll);
+        var list = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        list.AddThemeConstantOverride("separation", 10);
+        scroll.AddChild(list);
+        foreach (var a in Achievements.All)
+        {
+            bool has = done.Has(a);
+            var row = new HBoxContainer();
+            list.AddChild(row);
+            row.AddThemeConstantOverride("separation", 16);
+            row.AddChild(UiStyle.AchievementIcon(a.Id, 64, has));
+            var text = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            row.AddChild(text);
+            text.AddChild(UiStyle.Label(T($"ach.{a.Id}.name"), 21, has ? UiStyle.Accent : UiStyle.Text));
+            text.AddChild(UiStyle.Label(T($"ach.{a.Id}.how"), 16, UiStyle.Dim));
+            var mark = UiStyle.Label(has ? T("ach.done") : a.Goal > 1 ? $"{Math.Floor(done.Of(a.Id))} / {a.Goal}" : "—", 18,
+                has ? UiStyle.Good : UiStyle.Dim);
+            mark.CustomMinimumSize = new Vector2(150, 0);
+            mark.HorizontalAlignment = HorizontalAlignment.Right;
+            row.AddChild(mark);
+            row.AddChild(new Control { CustomMinimumSize = new Vector2(16, 0) }); // clear of the scroll bar
+        }
+        return panel;
     }
 
     private Control SettingsForm()
@@ -275,6 +319,8 @@ public partial class MainMenu : Node
         Row(hostGrid, "menu.daytime", hostPicker.TimeRow);
         var hostSkill = s.BotSkill;
         Row(hostGrid, "menu.difficulty", MapPicker.Choice(s.BotSkill, MapPicker.SkillName, v => hostSkill = v, 104));
+        var listed = new CheckBox { Text = T("mp.public_hint") };
+        Row(hostGrid, "mp.public", listed);
         var create = UiStyle.Button(T("mp.create"), () =>
         {
             s.Port = (int)port.Value;
@@ -283,7 +329,9 @@ public partial class MainMenu : Node
             s.BotSkill = hostSkill;
             string n = Name();
             s.Save();
+            bool pub = listed.ButtonPressed;
             if (_app.HostGame(n, s.Port, s.FillTo, s.Style) != Godot.Error.Ok) Error(T("mp.port_busy", s.Port));
+            else _app.Net.Public = pub;
         }, 240);
         create.SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd;
         col.AddChild(create);
@@ -310,6 +358,33 @@ public partial class MainMenu : Node
         address.TextSubmitted += Join;
         joinRow.AddChild(UiStyle.Button(T("mp.connect"), () => Join(address.Text), 220));
         col.AddChild(error);
+
+        col.AddChild(UiStyle.Label(T("mp.public_list"), 17, UiStyle.Dim));
+        var open = new VBoxContainer();
+        open.AddThemeConstantOverride("separation", 6);
+        col.AddChild(open);
+        open.AddChild(UiStyle.Label(T("mp.public_loading"), 17, UiStyle.Dim));
+        async void Refresh()
+        {
+            var found = await Net.PublicList.Fetch();
+            if (!IsInstanceValid(open)) return; // the menu has moved on
+            foreach (var c in open.GetChildren()) c.QueueFree();
+            if (found is not { Count: > 0 })
+                open.AddChild(UiStyle.Label(T(found == null ? "mp.public_off" : "mp.lan_none"), 17, UiStyle.Dim));
+            foreach (var f in found ?? new())
+            {
+                bool old = f.Protocol != NetCodec.Protocol;
+                var b = UiStyle.Button(T("mp.lan_entry", f.Name, f.Players) + (f.InMatch ? $"  ·  {T("mp.lan_busy")}" : "")
+                    + (old ? $"  ·  {T("mp.public_old")}" : ""), () => Join(f.Address));
+                b.Alignment = HorizontalAlignment.Left;
+                b.Disabled = f.InMatch || old;
+                open.AddChild(b);
+            }
+        }
+        var refresh = new Timer { WaitTime = 10, Autostart = true };
+        panel.AddChild(refresh);
+        refresh.Timeout += Refresh;
+        Refresh();
 
         col.AddChild(UiStyle.Label(T("mp.lan"), 17, UiStyle.Dim));
         var lan = new VBoxContainer();

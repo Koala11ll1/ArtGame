@@ -35,8 +35,7 @@ public class MapTests
         {
             Assert.InRange(s.Position.X, -Balance.MapHalf, Balance.MapHalf);
             Assert.InRange(s.Position.Z, -Balance.MapHalf, Balance.MapHalf);
-            var offset = new Vec2(s.Position.X, s.Position.Z) - s.CircleCenter;
-            Assert.True(offset.Length <= Balance.CircleMaxOffset + 1e-9);
+            Assert.Equal(new Vec2(s.Position.X, s.Position.Z), s.CircleCenter); // the circle gives away nothing more
             foreach (var o in map.Spots)
                 if (o.Index != s.Index)
                     Assert.True(Vec3.HorizontalDistance(s.Position, o.Position) >= Balance.MinSpotDistance);
@@ -52,7 +51,7 @@ public class MapTests
             for (int a = 0; a < 8; a++)
             {
                 double ang = a * Math.PI / 4;
-                double h = map.Terrain.HeightAt(s.Position.X + Math.Cos(ang) * 40, s.Position.Z + Math.Sin(ang) * 40);
+                double h = map.Terrain.HeightAt(s.Position.X + Math.Cos(ang) * 88, s.Position.Z + Math.Sin(ang) * 88);
                 Assert.Equal(s.Position.Y, h, 3);
             }
     }

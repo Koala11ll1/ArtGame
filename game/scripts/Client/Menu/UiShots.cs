@@ -29,6 +29,9 @@ public static class UiShots
             menu.OpenForm(settings: false);
             await Frames(6);
             Shot("menu_new_game");
+            menu.OpenAchievements();
+            await Frames(6);
+            Shot("menu_achievements");
             menu.OpenForm(settings: true);
             await Frames(6);
             Shot("menu_settings");
@@ -72,6 +75,9 @@ public static class UiShots
             ((Main)app.Current!).Host.Run(20);
             await Frames(10);
             Shot("waves_fight");
+            ((Main)app.Current!).Hud.ShowAchievement(Achievements.All[0]);
+            await Frames(6);
+            Shot("achievement");
 
             var args = app.ArgsFromSettings();
             args.Mode = GameMode.Battle;

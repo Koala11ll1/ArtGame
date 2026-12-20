@@ -23,6 +23,9 @@ public partial class TerrainRenderer : Node3D
     private PerlinNoise _forest = null!;
     private ShaderMaterial _material = null!;
 
+    /// <summary>The ground's own material, for earth heaped up elsewhere.</summary>
+    public Material Ground => _material;
+
     public static TerrainRenderer Create(GameMap map)
     {
         var r = new TerrainRenderer { Name = "Terrain", _map = map };
@@ -57,7 +60,7 @@ public partial class TerrainRenderer : Node3D
         foreach (var s in _map.Spots)
         {
             double dist = Vec3.HorizontalDistance(new Vec3(x, 0, z), s.Position);
-            d *= Mathf.SmoothStep(70f, 150f, (float)dist);
+            d *= Mathf.SmoothStep(110f, 180f, (float)dist);
         }
         return (float)d;
     }
@@ -68,7 +71,7 @@ public partial class TerrainRenderer : Node3D
         foreach (var s in _map.Spots)
         {
             double dist = Vec3.HorizontalDistance(new Vec3(x, 0, z), s.Position);
-            c = Mathf.Max(c, 1f - Mathf.SmoothStep(30f, 85f, (float)dist));
+            c = Mathf.Max(c, 1f - Mathf.SmoothStep(75f, 125f, (float)dist));
         }
         return c;
     }

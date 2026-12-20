@@ -22,7 +22,7 @@ public partial class AimController : Node3D
     private MeshInstance3D _ring = null!;
     private MeshInstance3D _ringInner = null!;
     private double _lastAz = double.NaN, _lastDist, _lastRange;
-    private int _lastSpot = -1;
+    private Vec3 _lastSpot;
     private readonly System.Collections.Generic.List<Vector3> _path = new();
 
     public static AimController Create(MatchHost host, int playerId)
@@ -85,12 +85,12 @@ public partial class AimController : Node3D
         _arc.Visible = _ring.Visible = _ringInner.Visible = show;
         if (!me.Alive) return;
         var stats = me.Stats;
-        if (Azimuth == _lastAz && Distance == _lastDist && stats.Range == _lastRange && me.SpotIndex == _lastSpot)
+        if (Azimuth == _lastAz && Distance == _lastDist && stats.Range == _lastRange && _host.Match.SpotOf(me).Position == _lastSpot)
         {
             BuildRibbon();
             return;
         }
-        _lastAz = Azimuth; _lastDist = Distance; _lastRange = stats.Range; _lastSpot = me.SpotIndex;
+        _lastAz = Azimuth; _lastDist = Distance; _lastRange = stats.Range; _lastSpot = _host.Match.SpotOf(me).Position;
 
         var match = _host.Match;
         double v = stats.LaunchSpeed;

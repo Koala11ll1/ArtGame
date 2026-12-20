@@ -21,7 +21,7 @@ public partial class CrewView : Node3D
 
     /// <summary>Loading takes this part of the reload; the rest is for laying the gun.</summary>
     private const float LoadPart = 0.8f;
-    private const float StrideRadians = Mathf.Tau / 1.25f;
+    private const float StrideRadians = Mathf.Tau / 1.5f;
 
     private readonly List<Man> _men = new();
     private Color _team;
@@ -180,7 +180,7 @@ public partial class CrewView : Node3D
         {
             // Up to the opening, then in
             float up = Part(u, 0.54f, 0.63f), inside = Part(u, 0.63f, 0.74f);
-            legs = Pose.Lerp(legs, low ? Pose.PickUp with { Torso = -42 } : Laying with { Torso = 4, Head = 16 }, up * (1 - Part(u, 0.74f, 0.8f)));
+            legs = Pose.Lerp(legs, low ? Pose.Stoop : Laying with { Torso = 4, Head = 16 }, up * (1 - Part(u, 0.74f, 0.8f)));
             float length = RoundSize(_weapon).Length;
             held = (m.Body.Transform * chest).Lerp(at - into * length * 0.5f, up) + into * length * 1.1f * inside;
             nose = forward.Slerp(into, up);
@@ -317,7 +317,7 @@ public partial class SentryView : Node3D
     }
 
     private const float WalkSpeed = 1.15f;
-    private const float StrideRadians = Mathf.Tau / 1.25f; // one full cycle per 1.25 m
+    private const float StrideRadians = Mathf.Tau / 1.5f; // one full cycle per 1.5 m
     private readonly List<Patrol> _patrols = new();
     private CastleRuins _ruins = null!;
 

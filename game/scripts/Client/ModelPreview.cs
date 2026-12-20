@@ -35,7 +35,7 @@ public partial class ModelPreview : Node3D
             for (int i = 0; i < 4; i++)
             {
                 var w = (WeaponId)i;
-                bases[i] = BaseView.Create(i, team, w);
+                bases[i] = BaseView.Create(i, team, w, seed: 2);
                 bases[i].Position = new Vector3(i * 60, 0, 0);
                 bases[i].Weapon.SetAim(0.3f, Mathf.DegToRad(65));
                 AddChild(bases[i]);
@@ -113,6 +113,8 @@ public partial class ModelPreview : Node3D
                 GD.Print($"preview {name}");
             }
 
+            for (int i = 0; i < 4; i++)
+                await Shot($"castle_{i}", new Vector3(i * 60 + 38, 30, 52), new Vector3(i * 60, 6, -2), 1, 99, frames: 2, fov: 48);
             // The lone gunner's drill at every gun: fetch, carry, load, lay
             for (int i = 0; i < 4; i++)
                 foreach (float r in i == 3 ? new[] { 0.07f, 0.12f, 0.16f, 0.18f, 1f } : new[] { 0.21f, 0.35f, 0.5f, 0.54f, 1f })

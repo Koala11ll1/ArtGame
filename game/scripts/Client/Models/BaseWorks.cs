@@ -72,7 +72,7 @@ public static class FortificationModel
         float h = CastleModel.Half;
 
         // Level 1: armoured gate; the footing and the galleries on the walls belong to WallView
-        var gate = new Vector3(0, 0, h + 3.3f);
+        var gate = new Vector3(0, 0, h + 5.6f);
         b.Box("metal", gate + new Vector3(0, 2.6f, 0), new Vector3(4.6f, 5.2f, 0.16f));
         for (int k = -2; k <= 2; k++)
             b.Box("metal_dark", gate + new Vector3(0, 0.6f + (k + 2) * 1.05f, 0.1f), new Vector3(4.7f, 0.14f, 0.06f));
@@ -89,7 +89,7 @@ public static class FortificationModel
                 float yaw = Mathf.Atan2(dir.X, dir.Z);
                 for (float k = -ring + unit / 2; k < ring; k += unit)
                 {
-                    if (south && Mathf.Abs(k) < 5.5f) continue;
+                    if (south && Mathf.Abs(k) < 7.5f) continue;
                     for (int row = 0; row < 2; row++)
                         Gabion(b, dir * ring + along * k + Vector3.Up * (0.6f + row * 1.2f), yaw, unit);
                 }
@@ -354,11 +354,10 @@ public partial class BuilderView : Node3D
                 }
                 man.Position = (pos + d / dist * stepLen) with { Y = man.Position.Y };
                 man.Face(man.Position + d);
-                w.Phase += stepLen * Mathf.Tau / (w.Speed > 2 ? 1.7f : 1.25f);
-                var walk = Pose.Walk(w.Phase);
+                w.Phase += stepLen * Mathf.Tau / (w.Speed > 2 ? 2.6f : 1.5f);
+                var walk = w.Speed > 2 ? Pose.Run(w.Phase) : Pose.Walk(w.Phase);
                 if (man.CarryingBricks) walk = walk.WithArms(Pose.HoldChest);
                 else if (man.CarryingPlank) walk = walk with { RShoulder = 165, RShoulderOut = 10, RElbow = 150 };
-                if (w.Speed > 2) walk = walk with { Torso = -14 };
                 man.Snap(walk);
                 break;
             }

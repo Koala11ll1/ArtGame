@@ -32,6 +32,8 @@ public sealed class Settings
     public Artillery.Core.GameMode Mode;
     /// <summary>The first-match hints have been finished or skipped.</summary>
     public bool TutorialDone;
+    /// <summary>Achievement id → progress over all matches.</summary>
+    public readonly System.Collections.Generic.Dictionary<string, double> Achievements = new();
     // Multiplayer
     public int Port = Artillery.Core.LanDiscovery.DefaultGamePort;
     /// <summary>Bots fill a hosted match up to this many players.</summary>
@@ -69,6 +71,7 @@ public sealed class Settings
             && Enum.IsDefined(skill)) s.BotSkill = skill;
         if (Enum.TryParse<Artillery.Core.GameMode>((string)cfg.GetValue("game", "mode", s.Mode.ToString()), out var mode) && Enum.IsDefined(mode)) s.Mode = mode;
         s.TutorialDone = (bool)cfg.GetValue("game", "tutorial_done", false);
+        foreach (var a in Artillery.Core.Achievements.All) s.Achievements[a.Id] = Math.Max(0, (double)cfg.GetValue("achievements", a.Id, 0.0));
         s.Port = Math.Clamp((int)cfg.GetValue("net", "port", s.Port), 1024, 65535);
         s.FillTo = Math.Clamp((int)cfg.GetValue("net", "fill_to", s.FillTo), 2, 10);
         s.LastAddress = (string)cfg.GetValue("net", "last_address", s.LastAddress);
@@ -106,6 +109,7 @@ public sealed class Settings
         cfg.SetValue("net", "last_address", LastAddress);
         cfg.SetValue("net", "rejoin_key", (long)RejoinKey);
         cfg.SetValue("game", "look", Convert.ToHexString(Look.ToBytes()));
+        foreach (var (id, progress) in Achievements) cfg.SetValue("achievements", id, progress);
         var err = cfg.Save(FilePath);
         if (err != Error.Ok) GD.PushWarning($"Could not save settings: {err}");
     }

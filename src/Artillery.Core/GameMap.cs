@@ -1,7 +1,8 @@
 namespace Artillery.Core;
 
-/// <param name="Position">Exact base position (secret: only the server and the owner know it).</param>
-/// <param name="CircleCenter">Public approximate marker, offset up to <see cref="Balance.CircleMaxOffset"/>.</param>
+/// <param name="Position">In <see cref="GameMap.Spots"/> the middle of the flat ground, public like <paramref name="CircleCenter"/>.
+/// From <see cref="MatchState.SpotOf"/> the exact base position (secret: only the server, the owner and who hit it know it).</param>
+/// <param name="CircleCenter">The public circle on the map.</param>
 public sealed record Spot(int Index, Vec3 Position, Vec2 CircleCenter);
 
 public sealed class GameMap
@@ -23,13 +24,11 @@ public sealed class GameMap
     {
         var positions = PlaceSpots(seed);
         var terrain = new Terrain(seed, positions, style.Biome);
-        var rng = new Rng(Rng.Hash(seed, 0xC1C1E));
         var spots = new List<Spot>(positions.Count);
         for (int i = 0; i < positions.Count; i++)
         {
             var p = positions[i];
-            var offset = rng.InDisk(Balance.CircleMaxOffset);
-            spots.Add(new Spot(i, new Vec3(p.X, terrain.HeightAt(p.X, p.Z), p.Z), p + offset));
+            spots.Add(new Spot(i, new Vec3(p.X, terrain.HeightAt(p.X, p.Z), p.Z), p));
         }
         return new GameMap(seed, style, spots, terrain);
     }

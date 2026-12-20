@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Collections.Generic;
 using Godot;
 
@@ -98,6 +99,12 @@ public static class Materials
                 Roughness = 0.95f,
             },
         };
+        foreach (var piece in new[] { "castle_tower", "castle_keep", "castle_gate" })
+        {
+            var mesh = Models.PropModels.Get(piece);
+            for (int i = 0; i < mesh.GetSurfaceCount(); i++)
+                if (mesh.SurfaceGetMaterial(i) is var m) d[m.ResourceName] = m;
+        }
         return d;
     }
 
@@ -130,6 +137,15 @@ public static class Materials
         };
         if (stone is { } s)
         {
+            // The castle model's pictures are grey stone: tint them the same way (doors stay as they are)
+            var tint = new Color(s.light.R / 0.4f, s.light.G / 0.38f, s.light.B / 0.35f);
+            foreach (var key in All.Keys.Where(k => k.StartsWith("castle_") && !k.EndsWith("Door")))
+                d[key] = Cached($"{key}|{look.Stone}", () =>
+                {
+                    var m = (StandardMaterial3D)All[key].Duplicate();
+                    m.AlbedoColor = tint;
+                    return m;
+                });
             bool brick = look.Stone == Artillery.Core.StoneStyle.RedBrick;
             d["stone"] = Cached($"stone|{look.Stone}", () => Shader(sh + "stone.gdshader",
                 ("stone_color", s.light), ("block_size", brick ? new Vector2(0.6f, 0.26f) : new Vector2(1.3f, 0.62f))));

@@ -74,8 +74,9 @@ public sealed class ShellSim
     public double Time { get; private set; }
     public bool Landed { get; private set; }
 
-    public ShellSim(Vec3 origin, Vec3 velocity, Vec2 wind)
+    public ShellSim(Vec3 origin, Vec3 velocity, Vec2 wind, double time = 0)
     {
+        Time = time;
         Position = origin;
         Velocity = velocity;
         Wind = wind;

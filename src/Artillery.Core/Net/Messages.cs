@@ -37,7 +37,7 @@ public enum RejectReason { WrongVersion = 0, Full = 1, InProgress = 2, NameTaken
 public sealed record Rejected(RejectReason Reason) : NetMessage;
 
 public sealed record LobbyPlayer(string Name, bool Ready, bool IsLeader, Team Team = Team.None, PlayerLook Look = default, string CrewOf = "");
-public enum StartProblem { None, NotReady, NoOpponents }
+public enum StartProblem { None, NotReady, NoOpponents, TooManyCastles }
 /// <param name="FillTo">The match is filled with bots up to this many players.</param>
 public sealed record LobbyInfo(string ServerName, int FillTo, LobbyPlayer[] Players, int You, MapStyle Style = default, BotSkill BotSkill = BotSkill.Normal, GameMode Mode = GameMode.Battle) : NetMessage
 {
@@ -48,7 +48,7 @@ public sealed record LobbyInfo(string ServerName, int FillTo, LobbyPlayer[] Play
     public StartProblem Problem()
     {
         if (Players.Any(p => !p.Ready && !p.IsLeader)) return StartProblem.NotReady;
-        if (Mode == GameMode.Waves) return StartProblem.None;
+        if (Mode == GameMode.Waves) return Castles.Count() > Balance.MaxWaveDefenders ? StartProblem.TooManyCastles : StartProblem.None;
         var castles = Castles.ToList();
         bool bots = FillTo > castles.Count;
         bool oneSide = castles.Count < 2 || (castles[0].Team != Team.None && castles.All(p => p.Team == castles[0].Team));

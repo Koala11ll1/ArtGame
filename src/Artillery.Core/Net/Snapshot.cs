@@ -6,7 +6,7 @@ public sealed record PlayerSnapshot(
     WeaponId Weapon, int Kills, int Deaths, double DamageDealt, int Crew, bool CrewHold, CrewOrder? Order,
     int Builders, int FortLevel, int BuildingLevel, double BuildProgress, double LastDamagedAt,
     int OwnedMask, int[] Upgrades, int LoadStage = 0, bool InCover = false, double Fire = 0, double MoveTimer = 0,
-    int[]? Ammo = null, double RestockTimer = 0, bool Carrying = false)
+    int[]? Ammo = null, double RestockTimer = 0, bool Carrying = false, Vec2 Offset = default)
 {
     public static PlayerSnapshot Of(PlayerState p)
     {
@@ -15,7 +15,7 @@ public sealed record PlayerSnapshot(
         return new PlayerSnapshot(p.SpotIndex, p.Hp, p.WallHp, p.Coins, p.Alive, p.IsBot, p.RespawnTimer, p.ReloadTimer, p.ReadyTime,
             p.Weapon, p.Kills, p.Deaths, p.DamageDealt, p.Crew, p.CrewHold, p.Order,
             p.Builders, p.FortLevel, p.BuildingLevel, p.BuildProgress, p.LastDamagedAt, owned, p.Upgrades.ToArray(),
-            p.LoadStage, p.InCover, p.Fire, p.MoveTimer, p.Ammo.ToArray(), p.RestockTimer, p.Carrying);
+            p.LoadStage, p.InCover, p.Fire, p.MoveTimer, p.Ammo.ToArray(), p.RestockTimer, p.Carrying, p.Offset);
     }
 
     /// <summary>What the other players may know: no purse, stock, ammunition or crew orders. Upgrades stay, the reload animation needs them.</summary>
@@ -24,6 +24,7 @@ public sealed record PlayerSnapshot(
     internal void ApplyTo(PlayerState p)
     {
         p.SpotIndex = SpotIndex;
+        p.Offset = Offset;
         p.Hp = Hp;
         p.WallHp = WallHp;
         p.Coins = Coins;

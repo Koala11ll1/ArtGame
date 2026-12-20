@@ -100,8 +100,7 @@ public partial class RuinModel : Node3D
     private static bool Gone(CastleRuins ruins, Vector3 p)
     {
         int stone = Mathf.FloorToInt(p.X / 0.9f) * 73 + Mathf.FloorToInt(p.Z / 0.9f) * 8209 + 5_000_000;
-        // The keep's corner turret juts out of the wall: it falls as one with the corner that carries it
-        var (px, pz) = new Vector2(p.X + 5.5f, p.Z + 5.5f).Length() < 2 ? (-5.5f, -5.5f) : (p.X, p.Z);
+        var (px, pz) = (p.X, p.Z);
         return p.Y > ruins.TopAt(px + Noise(stone, 1, 0) * 0.2f - 0.1f, pz + Noise(stone, 2, 0) * 0.2f - 0.1f) + Noise(stone, 3, 0) * 1.4f - 0.7f;
     }
 

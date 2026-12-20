@@ -40,9 +40,11 @@ public static class LanDiscovery
         text = text.Trim();
         if (text.Length == 0) return null;
         int colon = text.LastIndexOf(':');
-        if (colon < 0) return (text, DefaultGamePort);
+        // An IPv6 address is full of colons: a port follows it only after [brackets]
+        bool bare = colon != text.IndexOf(':') && text[0] != '[';
+        if (colon < 0 || bare || text[^1] == ']') return (text.Trim('[', ']'), DefaultGamePort);
         if (!int.TryParse(text[(colon + 1)..], out int port) || port is < 1 or > 65535) return null;
-        string host = text[..colon].Trim();
+        string host = text[..colon].Trim().Trim('[', ']');
         return host.Length == 0 ? null : (host, port);
     }
 }

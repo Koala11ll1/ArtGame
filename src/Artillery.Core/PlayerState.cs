@@ -12,6 +12,8 @@ public sealed class PlayerState
     public PlayerLook Look { get; }
 
     public int SpotIndex { get; internal set; }
+    /// <summary>Where in the circle of <see cref="SpotIndex"/> the castle stands. Secret; zero when not known.</summary>
+    public Vec2 Offset { get; internal set; }
     /// <summary>Keep integrity; the base falls when it reaches zero.</summary>
     public double Hp { get; internal set; } = Balance.BaseHp;
     /// <summary>Curtain wall integrity; standing walls take most of the hits from outside.</summary>

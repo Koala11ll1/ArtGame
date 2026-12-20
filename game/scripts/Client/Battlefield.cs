@@ -29,10 +29,11 @@ public partial class BaseView : Node3D
     private Node3D? _fires;
     private WeaponId _weaponId;
 
-    public static BaseView Create(int playerId, Color team, WeaponId weapon, PlayerLook look = default, string nick = "")
+    /// <param name="seed">The match's, so castles differ from match to match and look the same to everyone.</param>
+    public static BaseView Create(int playerId, Color team, WeaponId weapon, PlayerLook look = default, string nick = "", ulong seed = 0)
     {
         var v = new BaseView { PlayerId = playerId, Name = $"Base_{playerId}", _team = team, _look = look };
-        v.Castle = CastleModel.Build(team, (ulong)(playerId * 7919 + 13), look);
+        v.Castle = CastleModel.Build(team, Rng.Hash(seed, (ulong)(playerId * 7919 + 13)), look);
         v.AddChild(v.Castle);
         v.AddChild(v.Walls = WallView.Create(v.Ruins, team, look));
         v.AddChild(SentryView.Create(team, (ulong)(playerId * 31 + 5), v.Ruins, look));
@@ -145,7 +146,7 @@ public partial class BaseView : Node3D
         if (burning && _fires == null)
         {
             _fires = new Node3D { Name = "Fires" };
-            foreach (var top in new[] { new Vector3(-8, 19, -9), new Vector3(10, 8, -9), new Vector3(-CastleModel.Half, 12, CastleModel.Half) })
+            foreach (var top in new[] { new Vector3(-8, 13, -9), new Vector3(10, 8, -9), new Vector3(-CastleModel.Half, 12, CastleModel.Half) })
             {
                 // No higher than what still stands there
                 var p = top with { Y = Mathf.Min(top.Y, (float)Ruins.TopAt(top.X, top.Z)) };
@@ -208,7 +209,7 @@ public partial class Battlefield : Node3D
         var b = new Battlefield { Name = "Battlefield", _match = match, _localId = localId };
         foreach (var p in match.Players)
         {
-            var v = BaseView.Create(p.Id, ColorOf(match, p), p.Weapon, p.Look, p.Name);
+            var v = BaseView.Create(p.Id, ColorOf(match, p), p.Weapon, p.Look, p.Name, match.Seed);
             b._bases[p.Id] = v;
             b.AddChild(v);
         }
@@ -290,7 +291,7 @@ public partial class Battlefield : Node3D
                 _lastImpact = ex.GlobalPosition;
                 break;
             }
-            case BaseDamaged d: // always after the impact that did it
+            case BaseDamaged d when IsVisibleToLocal(d.TargetId): // always after the impact that did it
                 _bases[d.TargetId].Hit(_lastImpact, _match.Player(d.TargetId), d.HpLeft, d.WallHpLeft);
                 break;
             case BaseDestroyed d:
@@ -355,7 +356,8 @@ public partial class Battlefield : Node3D
     /// </summary>
     private void BackfillTrail(ShellView view, ActiveShell s, bool own)
     {
-        var sim = ShotSpread.CreateShell(s.Shot, _match.MuzzleOfSpot(s.Shot.SpotIndex), s.ShellIndex);
+        if (s.Shot.Hidden) return; // where it came from is not known: the trail starts here
+        var sim = ShotSpread.CreateShell(s.Shot, s.Shot.Origin, s.ShellIndex);
         var points = new List<Vector3>();
         while (sim.Time < s.Sim.Time - 1e-9 && !sim.Landed)
         {

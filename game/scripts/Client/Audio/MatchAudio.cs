@@ -89,8 +89,14 @@ public partial class MatchAudio : Node3D
                 else Sfx.Ui(SoundBank.UiDeny, -4);
                 break;
             case FireStarted f when f.PlayerId == _me:
+                Sfx.Ui(SoundBank.Alarm, -5);
+                break;
             case WaveStarted:
                 Sfx.Ui(SoundBank.Alarm, -5);
+                Sfx.Ui(SoundBank.Horn, -4);
+                break;
+            case MatchEnded end:
+                Sfx.Ui(end.WinnerId >= 0 && _m.AreAllies(end.WinnerId, _me) ? SoundBank.Victory : SoundBank.Defeat, -3);
                 break;
             case BaseDamaged dmg when dmg.AttackerId == _me && dmg.TargetId != _me:
                 Sfx.Ui(SoundBank.HitConfirm, -6);

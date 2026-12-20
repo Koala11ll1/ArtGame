@@ -36,7 +36,7 @@ public sealed class CastleRuins
         (CastlePart.TowerNE, Line, -Line, TowerRadius, TowerRadius),
         (CastlePart.TowerSW, -Line, Line, TowerRadius, TowerRadius),
         (CastlePart.TowerSE, Line, Line, TowerRadius, TowerRadius),
-        (CastlePart.Gate, 0, Line + 0.6, Gate, 2.6),
+        (CastlePart.Gate, 0, Line + 1.6, Gate, 4.8),
         (CastlePart.Keep, -10.5, -10.5, 5, 5),
         (CastlePart.Hall, 11, -11.5, 4, 3.25),
     };

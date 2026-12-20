@@ -11,6 +11,8 @@ public sealed class ActiveShell
     public required WeaponStats Stats { get; init; }
     /// <summary>Where this shell will land (server knowledge; wind is fixed for the whole flight).</summary>
     public required Vec3 PredictedImpact { get; init; }
+    /// <summary>Seconds from the barrel to the ground.</summary>
+    public required double FlightTime { get; init; }
     /// <summary>Seconds until this shell of a salvo leaves the barrel.</summary>
     public double Delay { get; internal set; }
     public bool Launched => Delay <= 0;
@@ -28,7 +30,7 @@ public sealed class MatchState
     private readonly List<Intent> _outbox = new();
     private readonly Dictionary<int, BotBrain> _bots = new();
     private readonly HashSet<(int observer, int target)> _revealed = new();
-    private readonly Rng _rng, _fireRng;
+    private readonly Rng _rng, _fireRng, _placeRng;
     private int _nextShotId = 1;
     private double _accumulator;
 
@@ -51,8 +53,11 @@ public sealed class MatchState
     public IReadOnlyList<Intent> Outbox => _outbox;
     public Vec2 CurrentWind => Wind.At(Seed, Time);
 
-    public MatchState(ulong seed, IReadOnlyList<PlayerSlot> slots, MapStyle style = default, BotSkill botSkill = BotSkill.Normal, GameMode mode = GameMode.Battle)
-        : this(GameMap.Generate(seed, style), slots, botSkill, mode) { }
+    /// <param name="secret">The server's unpredictable numbers for spread, fire and where castles stand.
+    /// Without it they follow from the map seed (offline matches, tests).</param>
+    public MatchState(ulong seed, IReadOnlyList<PlayerSlot> slots, MapStyle style = default, BotSkill botSkill = BotSkill.Normal, GameMode mode = GameMode.Battle,
+        Func<ulong>? secret = null)
+        : this(GameMap.Generate(seed, style), slots, botSkill, mode, secret) { }
 
     public GameMode Mode { get; }
     /// <summary>Only in <see cref="GameMode.Waves"/>.</summary>
@@ -63,7 +68,8 @@ public sealed class MatchState
     /// <summary>Difficulty of every bot in this match (also of bots that stand in for players who left).</summary>
     public BotSkill BotSkill { get; }
 
-    public MatchState(GameMap map, IReadOnlyList<PlayerSlot> slots, BotSkill botSkill = BotSkill.Normal, GameMode mode = GameMode.Battle)
+    public MatchState(GameMap map, IReadOnlyList<PlayerSlot> slots, BotSkill botSkill = BotSkill.Normal, GameMode mode = GameMode.Battle,
+        Func<ulong>? secret = null)
     {
         BotSkill = botSkill;
         Mode = mode;
@@ -71,8 +77,10 @@ public sealed class MatchState
         if (slots.Count > Balance.MaxPlayers)
             throw new ArgumentException($"At most {Balance.MaxPlayers} players");
         Map = map;
-        _rng = new Rng(Rng.Hash(map.Seed, 0x5E4E4));
-        _fireRng = new Rng(Rng.Hash(map.Seed, 0xF14E));
+        Rng Stream(ulong salt) => secret != null ? new Rng(secret) : new Rng(Rng.Hash(map.Seed, salt));
+        _rng = Stream(0x5E4E4);
+        _fireRng = Stream(0xF14E);
+        _placeRng = Stream(0x0FF5E7);
 
         // Random distinct spots
         var free = Enumerable.Range(0, map.Spots.Count).ToList();
@@ -81,6 +89,7 @@ public sealed class MatchState
             int k = _rng.NextInt(free.Count);
             var p = new PlayerState(i, slots[i].Name, slots[i].IsBot, slots[i].Team, slots[i].Look) { SpotIndex = free[k] };
             free.RemoveAt(k);
+            Settle(p);
             _players.Add(p);
             if (IsAttacker(p)) { p.Alive = false; continue; } // until their wave comes
             if (p.IsBot) _bots[p.Id] = new BotBrain(p.Id, Rng.Hash(map.Seed, (ulong)(1000 + i)), botSkill);
@@ -98,9 +107,16 @@ public sealed class MatchState
     }
 
     public PlayerState Player(int id) => _players[id];
-    public Spot SpotOf(PlayerState p) => Map.Spots[p.SpotIndex];
+    /// <summary>The player's circle, with the exact position of the castle in it (the middle where it is not known).</summary>
+    public Spot SpotOf(PlayerState p)
+    {
+        var s = Map.Spots[p.SpotIndex];
+        return s with { Position = s.Position + new Vec3(p.Offset.X, 0, p.Offset.Z) };
+    }
     public Vec3 MuzzleOf(PlayerState p) => SpotOf(p).Position + new Vec3(0, Balance.MuzzleHeight, 0);
-    public Vec3 MuzzleOfSpot(int spotIndex) => Map.Spots[spotIndex].Position + new Vec3(0, Balance.MuzzleHeight, 0);
+
+    /// <summary>Somewhere new inside the circle.</summary>
+    private void Settle(PlayerState p) => p.Offset = _placeRng.InDisk(Balance.CircleMaxOffset);
 
     public void ClearEvents() => _events.Clear();
 
@@ -176,21 +192,21 @@ public sealed class MatchState
             _nextShotId++, p.Id, p.SpotIndex, p.Weapon,
             Normalize(azimuth), Ballistics.PitchFor(distance, v), v, CurrentWind,
             _rng.NextULong(), stats.ShellCount,
-            stats.SpreadDeg * (p.LoadStage == Balance.LoadSteps ? Balance.PerfectLoadSpread : 1), stats.SalvoInterval, byCrew);
+            stats.SpreadDeg * (p.LoadStage == Balance.LoadSteps ? Balance.PerfectLoadSpread : 1), stats.SalvoInterval, byCrew, MuzzleOf(p));
         p.LoadStage = 0;
         p.Ammo[(int)p.Weapon]--;
 
-        var origin = MuzzleOf(p);
         for (int i = 0; i < shot.ShellCount; i++)
         {
-            var probe = ShotSpread.CreateShell(shot, origin, i);
+            var probe = ShotSpread.CreateShell(shot, shot.Origin, i);
             while (!probe.Step(Map.Terrain)) { }
             _shells.Add(new ActiveShell
             {
                 Shot = shot,
                 ShellIndex = i,
                 PredictedImpact = probe.Position,
-                Sim = ShotSpread.CreateShell(shot, origin, i),
+                FlightTime = probe.Time,
+                Sim = ShotSpread.CreateShell(shot, shot.Origin, i),
                 Stats = stats,
                 Delay = i * stats.SalvoInterval,
             });
@@ -389,6 +405,7 @@ public sealed class MatchState
     {
         p.MoveTimer = 0;
         p.SpotIndex = FreeSpot(p);
+        Settle(p);
         p.Order = null;
         _revealed.RemoveWhere(r => r.target == p.Id);
         _events.Add(new BaseMoved(p.Id, p.SpotIndex));
@@ -524,8 +541,16 @@ public sealed class MatchState
     private (int PlayerId, double Until)? _unconfirmedShot;
 
     /// <summary>Server: everything this player's client needs to show the match, without the other players' secrets.</summary>
-    public MatchSnapshot TakeSnapshot(int viewerId) => new(Time, _players
-        .Select(p => p.Id == viewerId ? PlayerSnapshot.Of(p) : PlayerSnapshot.Of(p).ForOthers()).ToArray(), Wave);
+    public MatchSnapshot TakeSnapshot(int viewerId) => new(Time, _players.Select(p =>
+    {
+        var s = p.Id == viewerId ? PlayerSnapshot.Of(p) : PlayerSnapshot.Of(p).ForOthers();
+        return IsRevealed(viewerId, p.Id) ? s : s with { Offset = default };
+    }).ToArray(), Wave);
+
+    /// <summary>Server: the event as this player's client may get it.</summary>
+    public GameEvent AsSeenBy(GameEvent e, int viewerId) => e is ShotFired s && !IsRevealed(viewerId, s.ShooterId)
+        ? s with { Azimuth = 0, Pitch = 0, Velocity = 0, Seed = 0, SpreadDeg = 0, Origin = default }
+        : e;
 
     /// <summary>Replica: takes the server's view of every player.</summary>
     public void ApplySnapshot(MatchSnapshot s)
@@ -565,18 +590,31 @@ public sealed class MatchState
                 var stats = WeaponStats.Compute(shot.Weapon, p.Upgrades);
                 p.ReloadTimer = stats.Reload;
                 p.ReadyTime = 0;
-                var origin = MuzzleOfSpot(shot.SpotIndex);
+                if (shot.Hidden) break; // its shells come with ShellSighted
                 for (int i = 0; i < shot.ShellCount; i++)
                 {
-                    var sim = ShotSpread.CreateShell(shot, origin, i);
-                    var probe = ShotSpread.CreateShell(shot, origin, i);
+                    var probe = ShotSpread.CreateShell(shot, shot.Origin, i);
                     while (!probe.Step(Map.Terrain)) { }
                     _shells.Add(new ActiveShell
                     {
-                        Shot = shot, ShellIndex = i, Sim = sim, Stats = stats, PredictedImpact = probe.Position,
-                        Delay = i * shot.SalvoInterval,
+                        Shot = shot, ShellIndex = i, Sim = ShotSpread.CreateShell(shot, shot.Origin, i), Stats = stats,
+                        PredictedImpact = probe.Position, FlightTime = probe.Time, Delay = i * shot.SalvoInterval,
                     });
                 }
+                break;
+            }
+            case ShellSighted s:
+            {
+                if (_shells.Any(x => x.Shot.ShotId == s.ShotId && x.ShellIndex == s.ShellIndex)) break; // known from its ShotFired
+                var p = _players[s.ShooterId];
+                var probe = new ShellSim(s.Position, s.Velocity, s.Wind, s.Time);
+                while (!probe.Step(Map.Terrain)) { }
+                _shells.Add(new ActiveShell
+                {
+                    Shot = new ShotFired(s.ShotId, s.ShooterId, p.SpotIndex, s.Weapon, 0, 0, 0, s.Wind, 0, s.ShellIndex + 1, 0, 0),
+                    ShellIndex = s.ShellIndex, Sim = new ShellSim(s.Position, s.Velocity, s.Wind, s.Time),
+                    Stats = WeaponStats.Compute(s.Weapon, p.Upgrades), PredictedImpact = probe.Position, FlightTime = probe.Time,
+                });
                 break;
             }
             case ShellImpact hit:
@@ -611,6 +649,8 @@ public sealed class MatchState
             }
             case BaseRevealed r:
                 _players[r.TargetId].SpotIndex = r.SpotIndex;
+                var at = r.Position - Map.Spots[r.SpotIndex].Position;
+                _players[r.TargetId].Offset = new Vec2(at.X, at.Z);
                 _revealed.Add((r.ObserverId, r.TargetId));
                 break;
             case BaseRepaired r:
@@ -638,6 +678,7 @@ public sealed class MatchState
             {
                 var p = _players[r.PlayerId];
                 p.SpotIndex = r.SpotIndex;
+                p.Offset = default; // the snapshot brings it to those who may know
                 p.Hp = p.MaxHp;
                 p.WallHp = p.MaxWallHp;
                 p.Alive = true;
@@ -656,6 +697,7 @@ public sealed class MatchState
             case BaseMoved b:
                 _players[b.PlayerId].MoveTimer = 0;
                 _players[b.PlayerId].SpotIndex = b.SpotIndex;
+                _players[b.PlayerId].Offset = default;
                 _players[b.PlayerId].Order = null;
                 _revealed.RemoveWhere(r => r.target == b.PlayerId);
                 break;
@@ -754,15 +796,29 @@ public sealed class MatchState
                 s.Delay -= dt;
                 continue;
             }
+            bool rising = s.Sim.Velocity.Y > 0;
             if (s.Sim.Step(Map.Terrain))
             {
                 _shells.RemoveAt(i);
                 Detonate(s);
             }
+            else if (rising && s.Sim.Velocity.Y <= 0) Sight(s);
         }
 
         if (Mode == GameMode.Waves) WaveTick(dt);
         else if (Time >= Balance.MatchDuration) EndMatch();
+    }
+
+    /// <summary>Tells the other sides about a falling shell without telling them where it came from.</summary>
+    private void Sight(ActiveShell s)
+    {
+        double left = s.FlightTime - s.Sim.Time;
+        if (left <= 0) return;
+        // Shifted and bent so that it lands where the real one does, and traced back it starts over the circle's middle.
+        var off = Map.Spots[s.Shot.SpotIndex].Position - s.Shot.Origin;
+        var shift = new Vec3(off.X, 0, off.Z) * (left / s.FlightTime);
+        _events.Add(new ShellSighted(s.Shot.ShotId, s.ShellIndex, s.Shot.ShooterId, s.Shot.Weapon,
+            s.Sim.Position + shift, s.Sim.Velocity - shift * (1 / left), s.Shot.Wind, s.Sim.Time));
     }
 
     // ───────────── Waves ─────────────
@@ -860,6 +916,8 @@ public sealed class MatchState
             target.Hp -= hit.KeepDamage;
             target.WallHp -= hit.WallDamage;
             target.LastDamagedAt = Time;
+            if (_revealed.Add((attacker.Id, target.Id)))
+                _events.Add(new BaseRevealed(attacker.Id, target.Id, target.SpotIndex, basePos));
             attacker.DamageDealt += dmg;
             _events.Add(new BaseDamaged(target.Id, attacker.Id, dmg, target.Hp, target.WallHp));
             AddCoins(attacker, Balance.CoinsPerDamage * dmg);
@@ -872,9 +930,6 @@ public sealed class MatchState
                 _events.Add(new MenKilled(target.Id, attacker.Id, crew, builders, target.Crew, target.Builders));
                 AddCoins(attacker, Balance.CoinsPerManKilled * (crew + builders));
             }
-
-            if (_revealed.Add((attacker.Id, target.Id)))
-                _events.Add(new BaseRevealed(attacker.Id, target.Id, target.SpotIndex, basePos));
 
             if (target.Hp <= 1e-9) Destroy(target, attacker);
             else if (hit.KeepDamage >= Balance.FireMinHit && target.Fire <= 0 && _fireRng.NextDouble() < Balance.FireChance)
@@ -947,8 +1002,9 @@ public sealed class MatchState
         return free[_rng.NextInt(free.Count)];
     }
 
-    private static void PlaceBase(PlayerState p)
+    private void PlaceBase(PlayerState p)
     {
+        Settle(p);
         p.Hp = p.MaxHp;
         p.WallHp = p.MaxWallHp;
         p.LastDamagedAt = double.NegativeInfinity;

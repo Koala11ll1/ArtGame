@@ -66,7 +66,8 @@ public static class CastleWalk
     private static bool Blocked(float x, float z)
     {
         if (x * x + z * z < 6.2f * 6.2f) return true; // sandbag ring around the weapon
-        if (InBox(x, z, -10.5f, -10.5f, 5.9f, 5.9f)) return true; // keep
+        if (InBox(x, z, -10.5f, -10.5f, 5.9f, 5.9f) || InBox(x, z, -10.5f, -17f, 2.2f, 1.4f)) return true; // keep and its back
+        if (InBox(x, z, 0, CastleModel.Half - 1, 6.8f, 2.5f)) return true; // the gatehouse stands into the yard
         if (InBox(x, z, 11f, -11.5f, 4.3f, 3.6f)) return true; // hall
         if (InBox(x, z, -12f, -1f, 1.4f, 2.3f)) return true; // hay cart
         if (InBox(x, z, -12f, 12.5f, 2.6f, 3.2f)) return true; // barrels
@@ -183,8 +184,12 @@ public partial class OnFootWalker : Node3D
             int n = Mathf.Max(1, Mathf.CeilToInt(step.Length() / 0.25f));
             for (int i = 0; i < n; i++) (_pos, _floor) = CastleWalk.Move(_pos, _floor, step / n);
             _man.Rotation = new Vector3(0, Mathf.Atan2(-dir.X, -dir.Y), 0);
-            _phase += dt * (run ? 11f : 6.5f);
-            _man.Snap(Carrying ? Pose.Walk(_phase).WithArms(AmmoView.HoldCrate) : Pose.Walk(_phase));
+            float before = _phase;
+            _phase += dt * speed * Mathf.Tau / (run ? 2.6f : 1.9f);
+            if (Mathf.Floor(_phase / Mathf.Pi) != Mathf.Floor(before / Mathf.Pi)) // a boot comes down twice a stride
+                Audio.Sfx.At(this, Audio.SoundBank.Step, _man.GlobalPosition, unitSize: 4, db: run ? -10 : -14, pitchJitter: 0.15f, maxDistance: 60);
+            var gait = run ? Pose.Run(_phase) : Pose.Walk(_phase);
+            _man.Snap(Carrying ? gait.WithArms(AmmoView.HoldCrate) : gait);
         }
         else
         {

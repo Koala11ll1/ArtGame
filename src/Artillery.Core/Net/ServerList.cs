@@ -1,0 +1,28 @@
+using System.Text.Json;
+
+namespace Artillery.Core;
+
+public sealed record PublicServer(string Name, string Address, int Players, bool InMatch, int Protocol);
+
+/// <summary>The public server list (tools/registry/list.py): what a server sends there and what games read back.</summary>
+public static class ServerList
+{
+    public const string DefaultUrl = "https://vladislave-nightartillery-list.n1eli.fun/servers";
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public static string Write(PublicServer server) => JsonSerializer.Serialize(server, Json);
+
+    /// <summary>Strangers write this list: entries that cannot be shown or joined are dropped.</summary>
+    public static List<PublicServer> Read(string json)
+    {
+        try
+        {
+            return (JsonSerializer.Deserialize<List<PublicServer?>>(json, Json) ?? [])
+                .OfType<PublicServer>()
+                .Where(s => s.Name != null && s.Address != null && LanDiscovery.ParseAddress(s.Address) != null)
+                .Select(s => s with { Name = NetCodec.Name(s.Name), Players = Math.Clamp(s.Players, 0, Balance.MaxPlayers) })
+                .Take(50).ToList();
+        }
+        catch (JsonException) { return []; }
+    }
+}

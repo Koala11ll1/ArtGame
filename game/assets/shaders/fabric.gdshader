@@ -15,6 +15,8 @@ uniform float rough = 0.92;
 uniform float rim = 0.45;
 // Skinned figures: the rest position is baked into UV (x, 1 - y) and UV2.x (z), so patterns don't swim when bones move.
 uniform bool use_uv_pos = false;
+// A builder's hi-vis vest painted over the jacket's torso (rest pose metres).
+uniform bool vest = false;
 
 varying vec3 lpos;
 
@@ -45,6 +47,9 @@ void fragment() {
 		vec2 g = fract(vec2(lpos.x + lpos.z, lpos.y) * 30.0);
 		float line = max(step(0.78, g.x), step(0.78, g.y));
 		col = mix(c0, c1, line);
+	}
+	if (vest && abs(lpos.x) < 0.175 && lpos.y > 1.03 && lpos.y < 1.47) {
+		col = abs(lpos.y - 1.17) < 0.022 ? vec3(0.62) : vec3(1.0, 0.17, 0.0); // reflective band, hi-vis orange
 	}
 	// weave and dirt
 	col *= 0.88 + 0.2 * vnoise3(lpos * 140.0);

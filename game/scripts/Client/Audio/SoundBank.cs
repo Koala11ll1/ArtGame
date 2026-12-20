@@ -14,6 +14,7 @@ public static class SoundBank
     public const string Wind = "ambient_wind_loop", Crickets = "ambient_crickets_loop";
     public const string Hammer = "hammer", Ready = "reload_ready", DryClick = "dry_click", Alarm = "incoming_alarm", HitConfirm = "hit_confirm", Splash = "water_splash", Load = "load_round";
     public const string UiClick = "ui_click", UiHover = "ui_hover", UiBuy = "ui_buy", UiDeny = "ui_deny";
+    public const string Achievement = "achievement", Horn = "wave_horn", Victory = "victory", Defeat = "defeat", Step = "footstep";
 
     private static readonly Dictionary<string, Func<(Synth s, int loop)>> Recipes = new()
     {
@@ -39,6 +40,11 @@ public static class SoundBank
         [UiHover] = () => (Click(0.05, 2600, 0.006, 52).Normalize(0.35), -1),
         [UiBuy] = () => (Coin(), -1),
         [UiDeny] = () => (Deny(), -1),
+        [Achievement] = () => (Brass(0.11, 91, 784, 988, 1175, 1568), -1),
+        [Victory] = () => (Brass(0.22, 92, 392, 523, 659, 784), -1),
+        [Defeat] = () => (Brass(0.34, 93, 392, 330, 262, 196), -1),
+        [Horn] = () => (Brass(0.45, 94, 147, 196), -1),
+        [Step] = () => (Footstep(), -1),
     };
 
     private static readonly Dictionary<string, AudioStreamWav> Cache = new();
@@ -277,6 +283,24 @@ public static class SoundBank
         s.Tone(0.5, Const(1976), Decay(0.25, 0.002), start: 0.07);
         s.Tone(0.2, Const(3951), Decay(0.12, 0.002), start: 0.07);
         return s.Normalize(0.8).Fades();
+    }
+
+    /// <summary>Bugle-like notes one after another; the last one is held.</summary>
+    private static Synth Brass(double step, int seed, params double[] notes)
+    {
+        var s = new Synth(step * (notes.Length + 2), seed);
+        for (int i = 0; i < notes.Length; i++)
+            s.Tone(0.5, Const(notes[i]), Decay(i == notes.Length - 1 ? step * 1.2 : step * 0.6, 0.02), start: i * step, harmonics: 0.6);
+        return s.Lowpass(3500).Normalize(0.7).Fades(0.005, 0.1);
+    }
+
+    /// <summary>A boot on gravel.</summary>
+    private static Synth Footstep()
+    {
+        var s = new Synth(0.16, 95);
+        s.Noise(0.8, Decay(0.025, 0.004), highCut: Const(900), poles: 2);
+        s.Crackle(0.5, 0, 0.1, 160, Decay(0.04), brightness: 2500);
+        return s.Normalize(0.6).Fades();
     }
 
     private static Synth Deny()

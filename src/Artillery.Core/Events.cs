@@ -6,7 +6,15 @@ public abstract record GameEvent;
 public sealed record ShotFired(
     int ShotId, int ShooterId, int SpotIndex, WeaponId Weapon,
     double Azimuth, double Pitch, double Velocity, Vec2 Wind, ulong Seed, int ShellCount,
-    double SpreadDeg, double SalvoInterval, bool ByCrew = false) : GameEvent;
+    double SpreadDeg, double SalvoInterval, bool ByCrew = false, Vec3 Origin = default) : GameEvent
+{
+    /// <summary>Sent to those who do not know where the shooter is: no way to work out the trajectory from it.</summary>
+    public bool Hidden => Velocity <= 0;
+}
+
+/// <summary>A shell past its apex, for the other sides: it falls where the real one does, but traced back
+/// it starts in the middle of the shooter's circle.</summary>
+public sealed record ShellSighted(int ShotId, int ShellIndex, int ShooterId, WeaponId Weapon, Vec3 Position, Vec3 Velocity, Vec2 Wind, double Time) : GameEvent;
 
 public sealed record ShellImpact(int ShotId, int ShellIndex, int ShooterId, WeaponId Weapon, Vec3 Position, double BlastRadius) : GameEvent;
 

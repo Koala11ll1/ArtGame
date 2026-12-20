@@ -39,6 +39,7 @@ public sealed class GameArgs
     // Multiplayer (command line)
     /// <summary>Run a headless dedicated server.</summary>
     public bool Server;
+    public string? PublicAddress;
     public int Port = LanDiscovery.DefaultGamePort;
     public int FillTo = 6;
     /// <summary>Join this server at once ("ip:port").</summary>
@@ -91,6 +92,7 @@ public sealed class GameArgs
                 case "--ui-shots": g.UiShotsDir = Next(); break;
                 case "--export-sounds": g.ExportSoundsDir = Next(); break;
                 case "--server": g.Server = true; break;
+                case "--public": g.PublicAddress = Next(); break;
                 case "--port": g.Port = Math.Clamp(int.Parse(Next()), 1024, 65535); break;
                 case "--fill": g.FillTo = Math.Clamp(int.Parse(Next()), 2, Balance.MaxPlayers); break;
                 case "--connect": g.Connect = Next(); break;
@@ -169,6 +171,7 @@ public partial class Main : Node3D
         Terrain = TerrainRenderer.Create(match.Map);
         AddChild(Terrain);
         AddChild(Vegetation.Create(match.Map, Terrain, Args.TreeDensity));
+        AddChild(Bunkers.Create(match.Map, Terrain.Ground));
         GD.Print($"World built in {Time.GetTicksMsec() - t0} ms");
 
         Field = Battlefield.Create(match, LocalId);
@@ -237,8 +240,16 @@ public partial class Main : Node3D
         var audio = Audio.MatchAudio.Create(match, Field, LocalId);
         AddChild(audio);
 
+        // Screenshot runs are bots playing: they must not earn the player anything
+        _achievements = _app.Scripted ? null : new Achievements(_app.Settings.Achievements);
+
         Host.EventRaised += e =>
         {
+            if (_achievements?.Feed(e, Host.Match, LocalId) is { Count: > 0 } unlocked)
+            {
+                foreach (var a in unlocked) Hud.ShowAchievement(a);
+                _app.Settings.Save();
+            }
             Field.OnEvent(e);
             audio.OnEvent(e);
             Hud.OnEvent(e);
@@ -255,6 +266,7 @@ public partial class Main : Node3D
     }
 
     private Tutorial? _tutorial;
+    private Achievements? _achievements;
     private double _moveAskedAt = double.NegativeInfinity, _lastLoad = double.NegativeInfinity, _aimSentAt;
     private AimMsg? _crewAim, _sentAim;
 
@@ -271,6 +283,7 @@ public partial class Main : Node3D
     public override void _ExitTree()
     {
         if (_online != null) _online.Marked -= OnMark;
+        if (_achievements != null) _app.Settings.Save(); // counters short of their goal
         Input.MouseMode = Input.MouseModeEnum.Visible;
     }
 

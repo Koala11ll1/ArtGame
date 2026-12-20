@@ -59,8 +59,9 @@ public static class Balance
     public const double MuzzleHeight = 4;
 
     // Terrain flattening around spots
-    public const double SpotFlatRadius = 55;
-    public const double SpotBlendRadius = 140;
+    /// <summary>The whole circle is flat: the castle may stand anywhere in its middle, up to <see cref="CircleMaxOffset"/>.</summary>
+    public const double SpotFlatRadius = CircleRadius;
+    public const double SpotBlendRadius = 180;
     /// <summary>Mountain map: summit under each base (height range and radius of its slope).</summary>
     public const double PeakMinHeight = 140;
     public const double PeakMaxHeight = 220;
@@ -170,6 +171,8 @@ public static class Balance
 
     // Waves: everyone together against bots
     public const int WaveCount = 8;
+    /// <summary>Castles people may have in <see cref="GameMode.Waves"/>: the attackers need the other places. The rest serve in crews.</summary>
+    public const int MaxWaveDefenders = 5;
     public const double WaveBreakTime = 15;
     /// <summary>Attackers still standing after this long withdraw, so a wave always ends.</summary>
     public const double WaveTime = 150;

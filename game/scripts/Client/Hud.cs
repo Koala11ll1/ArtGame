@@ -9,6 +9,7 @@ namespace NightArtillery.Client;
 
 public partial class Hud : Control
 {
+    private VBoxContainer _unlocked = null!;
     private MatchHost _host = null!;
     private int _me;
     private AimController _aim = null!;
@@ -142,6 +143,13 @@ public partial class Hud : Control
         _incoming.Visible = false;
         AddChild(_incoming);
 
+        // Unlocked achievements, above the gun panel
+        _unlocked = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        _unlocked.SetAnchorsPreset(LayoutPreset.CenterTop);
+        _unlocked.Position = new Vector2(-230, 215);
+        _unlocked.CustomMinimumSize = new Vector2(460, 0);
+        AddChild(_unlocked);
+
         // Center message (destroyed / match over)
         var cbox = new VBoxContainer();
         cbox.SetAnchorsPreset(LayoutPreset.Center);
@@ -196,6 +204,26 @@ public partial class Hud : Control
     {
         _chatHint = " · " + T("hud.hint_chat");
         SetOnFoot(false);
+    }
+
+    public void ShowAchievement(Achievement a)
+    {
+        var col = new VBoxContainer();
+        col.AddChild(UiStyle.AchievementIcon(a.Id, 96));
+        foreach (var (text, size, color) in new[] { (T("ach.unlocked"), 16, UiStyle.Dim), (T($"ach.{a.Id}.name"), 26, UiStyle.Accent), (T($"ach.{a.Id}.how"), 16, UiStyle.Text) })
+        {
+            var l = UiStyle.Label(text, size, color);
+            l.HorizontalAlignment = HorizontalAlignment.Center;
+            col.AddChild(l);
+        }
+        var panel = UiStyle.PanelOf(col, new Color(0.03f, 0.04f, 0.06f, 0.9f));
+        panel.MouseFilter = MouseFilterEnum.Ignore;
+        _unlocked.AddChild(panel);
+        var tween = panel.CreateTween();
+        tween.TweenInterval(5);
+        tween.TweenProperty(panel, "modulate:a", 0f, 0.8);
+        tween.TweenCallback(Callable.From(panel.QueueFree));
+        Audio.Sfx.Ui(Audio.SoundBank.Achievement, -4);
     }
 
     public void OnEvent(GameEvent e)

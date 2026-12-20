@@ -9,13 +9,13 @@ namespace Artillery.Core;
 public static class NetCodec
 {
     /// <summary>Bump on any change to the messages or the rules, so old builds can't join.</summary>
-    public const int Protocol = 8;
+    public const int Protocol = 9;
 
     public const int MaxNameLength = 16;
     public const int MaxChatLength = 200;
 
     private enum M : byte { Hello = 1, SetReady, Intent, Rejected, Lobby, Start, Event, Snapshot, Profile, SetUp, StartRequest, Say, Chat, JoinCrew, Station, Aim, Mark, Crew }
-    private enum E : byte { Shot = 1, Impact, Damaged, Destroyed, Revealed, Repaired, FortStarted, FortDone, Coins, Respawned, Ended, MenKilled, Loaded, Fire, Moved, Spot, WaveStart, WaveEnd }
+    private enum E : byte { Shot = 1, Impact, Damaged, Destroyed, Revealed, Repaired, FortStarted, FortDone, Coins, Respawned, Ended, MenKilled, Loaded, Fire, Moved, Spot, WaveStart, WaveEnd, Sighted }
     private enum I : byte { Fire = 1, BuyWeapon, Equip, Upgrade, Crew, Hold, Builder, Fort, Load, Cover, Douse, Move, Restock, TakeCrate, PlaceCrate }
 
     public static byte[] Encode(NetMessage m)
@@ -273,7 +273,11 @@ public static class NetCodec
             case ShotFired s:
                 w.Write((byte)E.Shot); w.Write(s.ShotId); w.Write(s.ShooterId); w.Write(s.SpotIndex); w.Write((byte)s.Weapon);
                 w.Write(s.Azimuth); w.Write(s.Pitch); w.Write(s.Velocity); w.Write(s.Wind.X); w.Write(s.Wind.Z); w.Write(s.Seed);
-                w.Write(s.ShellCount); w.Write(s.SpreadDeg); w.Write(s.SalvoInterval); w.Write(s.ByCrew);
+                w.Write(s.ShellCount); w.Write(s.SpreadDeg); w.Write(s.SalvoInterval); w.Write(s.ByCrew); Write(w, s.Origin);
+                break;
+            case ShellSighted g:
+                w.Write((byte)E.Sighted); w.Write(g.ShotId); w.Write(g.ShellIndex); w.Write(g.ShooterId); w.Write((byte)g.Weapon);
+                Write(w, g.Position); Write(w, g.Velocity); w.Write(g.Wind.X); w.Write(g.Wind.Z); w.Write(g.Time);
                 break;
             case ShellImpact i:
                 w.Write((byte)E.Impact); w.Write(i.ShotId); w.Write(i.ShellIndex); w.Write(i.ShooterId); w.Write((byte)i.Weapon);
@@ -305,7 +309,8 @@ public static class NetCodec
     private static GameEvent ReadEvent(BinaryReader r) => (E)r.ReadByte() switch
     {
         E.Shot => new ShotFired(r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), Weapon(r), r.ReadDouble(), r.ReadDouble(), r.ReadDouble(),
-            new Vec2(r.ReadDouble(), r.ReadDouble()), r.ReadUInt64(), r.ReadInt32(), r.ReadDouble(), r.ReadDouble(), r.ReadBoolean()),
+            new Vec2(r.ReadDouble(), r.ReadDouble()), r.ReadUInt64(), r.ReadInt32(), r.ReadDouble(), r.ReadDouble(), r.ReadBoolean(), Vec3(r)),
+        E.Sighted => new ShellSighted(r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), Weapon(r), Vec3(r), Vec3(r), new Vec2(r.ReadDouble(), r.ReadDouble()), r.ReadDouble()),
         E.Impact => new ShellImpact(r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), Weapon(r), Vec3(r), r.ReadDouble()),
         E.Damaged => new BaseDamaged(r.ReadInt32(), r.ReadInt32(), r.ReadDouble(), r.ReadDouble(), r.ReadDouble()),
         E.Destroyed => new BaseDestroyed(r.ReadInt32(), r.ReadInt32()),
@@ -347,7 +352,7 @@ public static class NetCodec
             w.Write(p.LoadStage); w.Write(p.InCover); w.Write(p.Fire); w.Write(p.MoveTimer);
             w.Write(p.Ammo?.Length ?? 0);
             foreach (int n in p.Ammo ?? []) w.Write(n);
-            w.Write(p.RestockTimer); w.Write(p.Carrying);
+            w.Write(p.RestockTimer); w.Write(p.Carrying); w.Write(p.Offset.X); w.Write(p.Offset.Z);
         }
     }
 
@@ -383,7 +388,7 @@ public static class NetCodec
             for (int k = 0; k < ups.Length; k++) ups[k] = r.ReadInt32();
             players[i] = new PlayerSnapshot(spot, hp, wall, coins, alive, bot, respawn, reload, ready, weapon, kills, deaths, dmg, crew, hold,
                 order, builders, fort, building, progress, lastDamaged, owned, ups,
-                r.ReadInt32(), r.ReadBoolean(), r.ReadDouble(), r.ReadDouble(), ReadAmmo(r), r.ReadDouble(), r.ReadBoolean());
+                r.ReadInt32(), r.ReadBoolean(), r.ReadDouble(), r.ReadDouble(), ReadAmmo(r), r.ReadDouble(), r.ReadBoolean(), new Vec2(Finite(r.ReadDouble()), Finite(r.ReadDouble())));
         }
         return new MatchSnapshot(time, players, wave);
     }

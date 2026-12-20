@@ -66,35 +66,20 @@ public static class DepotModel
         Slab("stone", StairX1 - t, StairX1, Floor, Ceiling, StairZ1 + t, RoomZ1);
         for (float x = StairX1 + 0.6f; x < RoomX1; x += 1.7f)
             Slab("wood_dark", x, x + 0.22f, Ceiling - 0.22f, Ceiling, RoomZ0, RoomZ1, bottom: true);
+    }
 
+    public static readonly Vector3 CrateSize = new(0.9f, 0.4f, 0.6f);
+
+    public static void AddLights(Node3D root)
+    {
         // Stacks along the side walls and at the far end
         for (int col = 0; col < 5; col++)
             for (int row = 0; row < 3 - col % 2; row++)
                 foreach (float z in new[] { RoomZ0 + 0.6f, RoomZ1 - 0.6f })
-                    Crate(b, new Vector3(6.7f + col * 1.05f, Floor + row * CrateSize.Y, z), 0.04f * ((col * 3 + row * 5) % 4 - 1.5f));
+                    root.AddChild(PropModels.Crate(CrateSize, new Vector3(6.7f + col * 1.05f, Floor + row * CrateSize.Y, z), 0.04f * ((col * 3 + row * 5) % 4 - 1.5f)));
         for (int k = 0; k < 3; k++)
             for (int row = 0; row < 2; row++)
-                Crate(b, new Vector3(11.4f, Floor + row * CrateSize.Y, MidZ - 1.1f + k * 1.1f), Mathf.Pi / 2);
-    }
-
-    private static readonly Vector3 CrateSize = new(0.9f, 0.4f, 0.6f);
-
-    /// <summary>A closed crate standing on <paramref name="foot"/>, long side along X.</summary>
-    public static void Crate(MeshBuilder b, Vector3 foot, float yaw = 0)
-    {
-        var (s, saved) = (CrateSize, b.Xform);
-        b.Xform = b.Xform * new Transform3D(new Basis(Vector3.Up, yaw), foot);
-        b.Box("wood", new Vector3(0, s.Y / 2, 0), s - Vector3.One * 0.03f, bottom: true);
-        foreach (int side in new[] { -1, 1 })
-        {
-            b.Box("wood_dark", new Vector3(side * s.X * 0.33f, s.Y / 2, 0), new Vector3(0.07f, s.Y, s.Z), bottom: true);
-            b.Box("metal_dark", new Vector3(side * s.X * 0.5f, s.Y * 0.6f, 0), new Vector3(0.03f, 0.05f, 0.2f), bottom: true);
-        }
-        b.Xform = saved;
-    }
-
-    public static void AddLights(Node3D root)
-    {
+                root.AddChild(PropModels.Crate(CrateSize, new Vector3(11.4f, Floor + row * CrateSize.Y, MidZ - 1.1f + k * 1.1f), Mathf.Pi / 2));
         // Fog glow would shine through the ceiling into the yard
         foreach (var (at, range) in new[] { (new Vector3(7.6f, Ceiling - 0.6f, MidZ), 6.5f), (new Vector3(10.6f, Ceiling - 0.6f, MidZ), 5f), (new Vector3(3.2f, -0.9f, MidZ), 3.2f) })
             root.AddChild(new FireLight { Position = at, OmniRange = range, LightEnergy = 1.7f, LightVolumetricFogEnergy = 0 });

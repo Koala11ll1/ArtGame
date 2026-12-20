@@ -1,7 +1,8 @@
 name: Windows build
 
 # Run by hand (Actions → Windows build → Run workflow) or by pushing a tag like v0.2.
-# The zip is attached to the run as an artifact; for a tag it also becomes a GitHub release.
+# The zip is attached to the run as an artifact; for a tag it also becomes a release in NightArtillery-releases
+# (needs the RELEASES_TOKEN secret: a fine-grained token with Contents read/write on that repo only).
 on:
   workflow_dispatch:
   push:
@@ -14,7 +15,7 @@ jobs:
   windows:
     runs-on: ubuntu-24.04
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -34,18 +35,24 @@ jobs:
         run: dotnet test src/Artillery.Core.Tests --configuration Release
       - name: Export
         run: |
+          # the game compares this with the latest release to update itself
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            sed -i "s|^config/version=.*|config/version=\"${GITHUB_REF_NAME#v}\"|" game/project.godot
+          fi
           godot --headless --path game --import || true
           mkdir -p build/windows
           godot --headless --path game --export-release "Windows Desktop" ../build/windows/NightArtillery.exe
           test -f build/windows/NightArtillery.exe
           cp docs/PLAY_ONLINE.md build/windows/README.txt
+          cp CREDITS.md build/windows/CREDITS.txt
           cd build && zip -qr NightArtillery-windows.zip windows
       - uses: actions/upload-artifact@v4
         with:
           name: NightArtillery-windows
           path: build/NightArtillery-windows.zip
+      # the game updates itself from this public repo; this one stays private
       - name: Release
         if: startsWith(github.ref, 'refs/tags/')
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" build/NightArtillery-windows.zip --title "Night Artillery $GITHUB_REF_NAME" --notes "Windows build. Unzip and run NightArtillery.exe."
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: gh release create "$GITHUB_REF_NAME" build/NightArtillery-windows.zip --repo Koala11ll1/NightArtillery-releases --title "$GITHUB_REF_NAME" --notes "Unzip and run NightArtillery.exe."

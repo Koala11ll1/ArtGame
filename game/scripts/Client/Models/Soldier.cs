@@ -9,6 +9,8 @@ public struct Pose
     public float HipsY, Torso, Head;
     public float LShoulder, RShoulder, LShoulderOut, RShoulderOut, LElbow, RElbow;
     public float LHip, RHip, LKnee, RKnee;
+    /// <summary>Chest turned left of the hips (the head stays), head turned further, hips shifted right (metres).</summary>
+    public float Twist, Look, Sway;
 
     public static Pose Lerp(in Pose a, in Pose b, float t) => new()
     {
@@ -25,6 +27,9 @@ public struct Pose
         RHip = Mathf.Lerp(a.RHip, b.RHip, t),
         LKnee = Mathf.Lerp(a.LKnee, b.LKnee, t),
         RKnee = Mathf.Lerp(a.RKnee, b.RKnee, t),
+        Twist = Mathf.Lerp(a.Twist, b.Twist, t),
+        Look = Mathf.Lerp(a.Look, b.Look, t),
+        Sway = Mathf.Lerp(a.Sway, b.Sway, t),
     };
 
     /// <summary>This pose's legs and torso with the arms of <paramref name="arms"/>.</summary>
@@ -81,10 +86,18 @@ public struct Pose
         LHip = 100, RHip = 95, LKnee = -125, RKnee = -120,
     };
 
-    /// <summary>Bent over the ammo boxes or the material pile.</summary>
+    /// <summary>Squatting to the ammo boxes or the material pile: the legs lift, not the back.</summary>
     public static readonly Pose PickUp = new()
     {
-        HipsY = 0.86f, Torso = -65, Head = -10,
+        HipsY = 0.64f, Torso = -40, Head = -6,
+        LShoulder = 40, RShoulder = 40, LShoulderOut = 10, RShoulderOut = 10, LElbow = 8, RElbow = 8,
+        LHip = 72, RHip = 58, LKnee = -100, RKnee = -90,
+    };
+
+    /// <summary>Bent over a low breech.</summary>
+    public static readonly Pose Stoop = new()
+    {
+        HipsY = 0.86f, Torso = -42, Head = -6,
         LShoulder = 35, RShoulder = 35, LShoulderOut = 10, RShoulderOut = 10, LElbow = 5, RElbow = 5,
         LHip = 30, RHip = 22, LKnee = -40, RKnee = -35,
     };
@@ -117,19 +130,40 @@ public struct Pose
         LShoulder = -12, RShoulder = -12, LShoulderOut = 42, RShoulderOut = 42, LElbow = 105, RElbow = 105, LHip = 4, RHip = -4,
     };
 
-    /// <summary>Walk cycle with swinging arms; <paramref name="phase"/> in radians.</summary>
+    /// <summary>
+    /// Walk cycle; <paramref name="phase"/> in radians. The leg bends as it swings through and gives a little as it
+    /// takes the weight, the hips ride highest over a straight leg and shift onto it, the chest turns against them.
+    /// </summary>
     public static Pose Walk(float phase)
     {
-        float s = Mathf.Sin(phase);
+        float s = Mathf.Sin(phase), c = Mathf.Cos(phase); // c > 0: the left leg swings forward
+        float Knee(float lead, float leg) => -4 - 56 * Mathf.Pow(Mathf.Max(0, lead), 2) - 14 * Mathf.Max(0, -lead) * Mathf.Max(0, leg);
         return new Pose
         {
-            HipsY = 0.96f - 0.025f * Mathf.Abs(Mathf.Cos(phase)),
-            Torso = -3,
-            LShoulder = -20 * s, LShoulderOut = 6, LElbow = 15 + 10 * Mathf.Max(0, -s),
-            RShoulder = 20 * s, RShoulderOut = 6, RElbow = 15 + 10 * Mathf.Max(0, s),
-            LHip = 24 * s, RHip = -24 * s,
-            LKnee = -40 * Mathf.Max(0, Mathf.Sin(phase + 1.4f)),
-            RKnee = -40 * Mathf.Max(0, Mathf.Sin(phase + 1.4f + Mathf.Pi)),
+            HipsY = 0.955f - 0.04f * s * s,
+            Sway = 0.022f * c, Twist = 7 * s,
+            Torso = -4 - 2 * s * s,
+            LShoulder = -22 * s, LShoulderOut = 6, LElbow = 16 + 22 * Mathf.Max(0, -s),
+            RShoulder = 22 * s, RShoulderOut = 6, RElbow = 16 + 22 * Mathf.Max(0, s),
+            LHip = 4 + 25 * s, RHip = 4 - 25 * s,
+            LKnee = Knee(c, s), RKnee = Knee(-c, -s),
+        };
+    }
+
+    /// <summary>Running: leaning into it, elbows bent, heels coming high.</summary>
+    public static Pose Run(float phase)
+    {
+        float s = Mathf.Sin(phase), c = Mathf.Cos(phase);
+        float Knee(float lead) => -22 - 82 * Mathf.Pow(Mathf.Max(0, lead), 2);
+        return new Pose
+        {
+            HipsY = 0.9f + 0.06f * s * s,
+            Sway = 0.012f * c, Twist = 11 * s,
+            Torso = -16, Head = 8,
+            LShoulder = -42 * s + 8, LShoulderOut = 8, LElbow = 88,
+            RShoulder = 42 * s + 8, RShoulderOut = 8, RElbow = 88,
+            LHip = 14 + 38 * s, RHip = 14 - 38 * s,
+            LKnee = Knee(c), RKnee = Knee(-c),
         };
     }
 
@@ -146,7 +180,7 @@ public struct Pose
         var legs = kneel ? Kneel : Stand with { Torso = -14, Head = -6, LHip = 10, RHip = -8, LKnee = -6 };
         return legs with
         {
-            Torso = legs.Torso - 4 * lift,
+            Torso = legs.Torso - 4 * lift, Twist = 5 - 14 * lift, // the hammer shoulder winds back
             LShoulder = 55, LShoulderOut = 4, LElbow = 50,
             RShoulder = 50 + 85 * lift, RShoulderOut = 8, RElbow = 30 + 70 * lift,
         };
@@ -156,7 +190,7 @@ public struct Pose
 public enum Outfit { Gunner, Sentry, Builder }
 
 /// <summary>
-/// A person: soldiers of the gun crew, sentries and builders. Uses the rigged Blender figure (SoldierRig.cs) when present, else jointed parts.
+/// A person: soldiers of the gun crew, sentries and builders. Uses the rigged figure (SoldierRig.cs), else jointed parts.
 /// Feet at the origin, faces −Z. Part meshes are shared between figures of the same outfit and team.
 /// </summary>
 public partial class Soldier : Node3D
@@ -165,7 +199,7 @@ public partial class Soldier : Node3D
     private Node3D _lShoulder = null!, _rShoulder = null!, _lElbow = null!, _rElbow = null!;
     private Node3D _lHip = null!, _rHip = null!, _lKnee = null!, _rKnee = null!;
     private Node3D? _round, _hammer, _bricks, _plank;
-    private Pose _current = Pose.Stand;
+    private Pose _current = Pose.Stand, _lead = Pose.Stand;
     private float _breath;
 
     public Outfit Outfit { get; private set; }
@@ -271,14 +305,16 @@ public partial class Soldier : Node3D
         if (!IsVisibleInTree()) return;
         float dt = (float)delta;
         _breath += dt;
-        _current = Pose.Lerp(_current, Target, 1 - Mathf.Exp(-Speed * dt));
+        float k = 1 - Mathf.Exp(-Speed * 1.8f * dt);
+        _lead = Pose.Lerp(_lead, Target, k); // two steps in a row: every move gathers speed and settles
+        _current = Pose.Lerp(_current, _lead, k);
         Apply(_current);
     }
 
     /// <summary>Sets the pose immediately (walk cycles drive this every frame).</summary>
     public void Snap(in Pose p)
     {
-        _current = p;
+        _current = _lead = p;
         Target = p;
         Apply(p);
     }
@@ -286,14 +322,19 @@ public partial class Soldier : Node3D
     private void Apply(in Pose p)
     {
         float breathe = Mathf.Sin(_breath * 1.7f) * 1.2f;
+        // Nobody stands like a post: the weight drifts from foot to foot and the head looks about
+        var alive = p;
+        alive.Sway += Mathf.Sin(_breath * 0.55f) * 0.012f;
+        alive.Twist += Mathf.Sin(_breath * 0.43f) * 2.5f;
+        alive.Look += Mathf.Sin(_breath * 0.31f) * Mathf.Sin(_breath * 0.17f) * 18;
         if (_skel != null)
         {
-            ApplyRig(p, breathe);
+            ApplyRig(alive, breathe);
             return;
         }
-        _hips.Position = new Vector3(0, p.HipsY, 0);
-        _torso.RotationDegrees = new Vector3(p.Torso + breathe, 0, 0);
-        _head.RotationDegrees = new Vector3(p.Head - breathe, 0, 0);
+        _hips.Position = new Vector3(alive.Sway, p.HipsY, 0);
+        _torso.RotationDegrees = new Vector3(p.Torso + breathe, alive.Twist, 0);
+        _head.RotationDegrees = new Vector3(p.Head - breathe, alive.Look - alive.Twist, 0);
         _lShoulder.RotationDegrees = new Vector3(p.LShoulder, 0, -p.LShoulderOut);
         _rShoulder.RotationDegrees = new Vector3(p.RShoulder, 0, p.RShoulderOut);
         _lElbow.RotationDegrees = new Vector3(p.LElbow, 0, 0);

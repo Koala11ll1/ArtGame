@@ -47,7 +47,7 @@ public sealed class ServerSession
     private readonly List<int> _kick = new();
     /// <summary>Whoever knows a seat's key can take it back during the match.</summary>
     private readonly List<Seat> _seats = new();
-    private readonly Func<ulong> _newSeed;
+    private readonly Func<ulong> _newSeed, _secret;
     private int _tick;
     private double _overFor;
     private double _emptyFor;
@@ -66,8 +66,10 @@ public sealed class ServerSession
     private Peer? Leader => _peers.Find(p => p.Id == HostPeer) ?? _peers.Find(p => p.Name != null);
     public int HumanCount => _peers.Count(p => p.Name != null);
 
-    public ServerSession(string serverName, int fillTo, Func<ulong> newSeed)
+    /// <param name="secret">Numbers the clients must not be able to guess; by default the system's secure ones.</param>
+    public ServerSession(string serverName, int fillTo, Func<ulong> newSeed, Func<ulong>? secret = null)
     {
+        _secret = secret ?? (() => BitConverter.ToUInt64(RandomNumberGenerator.GetBytes(8)));
         ServerName = serverName;
         FillTo = Math.Clamp(fillTo, 2, Balance.MaxPlayers);
         _newSeed = newSeed;
@@ -296,7 +298,7 @@ public sealed class ServerSession
             if (slots.Count >= total) break;
             if (!taken.Contains(bot)) slots.Add(new PlayerSlot(bot, true, TeamForBot(slots)));
         }
-        Match = new MatchState(_newSeed(), slots, Style, BotSkill, Mode);
+        Match = new MatchState(_newSeed(), slots, Style, BotSkill, Mode, _secret);
         Current = Phase.Match;
         _tick = 0;
         _overFor = 0;
@@ -355,12 +357,15 @@ public sealed class ServerSession
             {
                 // Fog of war: only the observer's side learns where the base is, and coins are the owner's business.
                 bool sees = e switch { BaseRevealed r => m.AreAllies(r.ObserverId, p.PlayerId), CoinsChanged c => c.PlayerId == p.PlayerId,
-                    SpotReport s => s.PlayerId == p.PlayerId && p.Station == Station.Spotter, _ => true };
-                if (sees) Send(p, new EventMsg(e));
+                    SpotReport s => s.PlayerId == p.PlayerId && p.Station == Station.Spotter,
+                    ShellSighted g => !m.AreAllies(g.ShooterId, p.PlayerId), _ => true };
+                if (sees) Send(p, new EventMsg(m.AsSeenBy(e, p.PlayerId)));
             }
         }
+        // A castle that appeared elsewhere: its owner's side must not wait to learn where.
+        bool moved = m.Events.Any(e => e is BaseMoved or PlayerRespawned);
         m.ClearEvents();
-        if (++_tick % SnapshotEvery == 0)
+        if (++_tick % SnapshotEvery == 0 || moved)
             foreach (var p in _peers.Where(x => x.PlayerId >= 0)) Send(p, new SnapshotMsg(m.TakeSnapshot(p.PlayerId)));
 
         _emptyFor = HumanCount == 0 ? _emptyFor + Balance.Dt : 0;

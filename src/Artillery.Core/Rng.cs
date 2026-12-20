@@ -10,8 +10,13 @@ public sealed class Rng
 
     public Rng(ulong seed) => _state = seed;
 
+    private readonly Func<ulong>? _source;
+    /// <summary>Numbers nobody can predict (the server's secrets), from outside.</summary>
+    public Rng(Func<ulong> source) => _source = source;
+
     public ulong NextULong()
     {
+        if (_source != null) return _source();
         ulong z = _state += 0x9E3779B97F4A7C15UL;
         z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9UL;
         z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL;

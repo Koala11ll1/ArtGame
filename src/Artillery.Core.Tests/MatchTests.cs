@@ -239,7 +239,7 @@ public class MatchTests
         var m = TwoPlayers();
         m.Fire(0, 2.0, 900);
         var shot = m.Events.OfType<ShotFired>().Single();
-        var client = ShotSpread.CreateShell(shot, m.MuzzleOfSpot(shot.SpotIndex), 0);
+        var client = ShotSpread.CreateShell(shot, shot.Origin, 0);
         while (!client.Step(m.Map.Terrain)) { }
         ShellImpact? impact = null;
         for (int i = 0; i < 60 * 30 && impact == null; i++)

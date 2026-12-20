@@ -28,6 +28,7 @@ public partial class Vegetation : Node3D
             ? new[] { CactusMesh(0), CactusMesh(1), BushMesh(), DeadTreeMesh() }
             : new[] { PineMesh(0), PineMesh(1), FirMesh(), DeadTreeMesh() };
         var rock = RockMesh();
+        var bunkers = Bunkers.Positions(map);
         float treeLine = biome == Biome.Mountains ? TerrainRenderer.TreeLine : 215f;
         // Chance of a rock on flat ground and on steep slopes
         var (rockFlat, rockSteep) = biome switch { Biome.Desert => (0.012, 0.09), Biome.Mountains => (0.014, 0.11), _ => (0.006, 0.05) };
@@ -54,6 +55,7 @@ public partial class Vegetation : Node3D
                         double h = map.Terrain.HeightAt(px, pz);
                         var n = map.Terrain.NormalAt(px, pz, 2);
                         double roll = rng.NextDouble();
+                        if (bunkers.Exists(k => new Vector2((float)px - k.At.X, (float)pz - k.At.Z).Length() < Bunkers.Clearing)) continue;
 
                         // Sparse lone trees in fields too; in the desert only scattered cacti and bushes.
                         float p = desert ? 0.03f * (1 - terrain.ClearingAt(px, pz)) : f * 0.95f + 0.025f * (1 - terrain.ClearingAt(px, pz));

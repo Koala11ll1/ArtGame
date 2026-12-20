@@ -111,6 +111,20 @@ public static class UiStyle
         ThemeDB.GetDefaultTheme().MergeWith(t);
     }
 
+    /// <summary>The medal from assets/achievements; a painted {id}.png beats the drawn {id}.svg.</summary>
+    public static TextureRect AchievementIcon(string id, int size, bool earned = true)
+    {
+        var path = $"res://assets/achievements/{id}.png";
+        if (!ResourceLoader.Exists(path)) path = $"res://assets/achievements/{id}.svg";
+        return new TextureRect
+        {
+            Texture = GD.Load<Texture2D>(path), CustomMinimumSize = new Vector2(size, size),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+            MouseFilter = Control.MouseFilterEnum.Ignore, Modulate = earned ? Colors.White : new Color(0.55f, 0.55f, 0.6f),
+        };
+    }
+
     public static Button Button(string text, System.Action onPressed, int minWidth = 0)
     {
         var b = new Button { Text = text, CustomMinimumSize = new Vector2(minWidth, 0), FocusMode = Control.FocusModeEnum.All };

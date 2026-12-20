@@ -18,7 +18,7 @@ public partial class AmmoView : Node3D
     private WeaponId _weapon = (WeaponId)(-1);
     private Vector3 _base = Vector3.Inf;
     private int _rounds, _shown = -1;
-    private MeshInstance3D _crate = null!;
+    private MeshInstance3D _crate = null!, _box = null!, _lid = null!;
     private MeshInstance3D[] _shells = [];
     private Soldier? _carrier;
     private MeshInstance3D? _load;
@@ -32,6 +32,8 @@ public partial class AmmoView : Node3D
         var v = new AmmoView { Name = "Ammo", _team = team, _look = look };
         v._crate = new MeshInstance3D { Name = "Crate" };
         v.AddChild(v._crate);
+        v._box = PropModels.Place(v._crate, "ammo_box", Vector3.Zero);
+        v._lid = PropModels.Place(v._crate, "ammo_lid", Vector3.Zero);
         return v;
     }
 
@@ -74,17 +76,10 @@ public partial class AmmoView : Node3D
         int rows = w switch { WeaponId.Howitzer152 => 1, WeaponId.RocketLauncher => 3, _ => 2 };
         int perRow = count / rows;
         float gap = r * 2.15f, width = perRow * gap + 0.1f, height = rows * gap * 0.75f, depth = length + 0.14f, y = 0.06f + height / 2;
-        var b = new MeshBuilder();
-        b.Box("wood", new Vector3(0, 0.08f, 0), new Vector3(width, 0.04f, depth));
-        foreach (int side in new[] { -1, 1 })
-        {
-            b.Box("wood", new Vector3(0, y, side * depth / 2), new Vector3(width + 0.06f, height, 0.04f), bottom: true);
-            b.Box("wood", new Vector3(side * width / 2, y, 0), new Vector3(0.04f, height, depth), bottom: true);
-            b.Box("wood_dark", new Vector3(side * width * 0.36f, y, side * (depth / 2 + 0.03f)), new Vector3(0.08f, height, 0.04f), bottom: true);
-        }
+        _box.Scale = PropModels.Fit("ammo_box", new Vector3(width + 0.06f, height + 0.06f, depth));
         // The lid lies behind it
-        b.Box("wood_dark", new Vector3(0, 0.09f, depth / 2 + 0.22f), new Vector3(width, 0.04f, 0.3f), bottom: true);
-        _crate.Mesh = b.Build(Materials.All);
+        _lid.Scale = PropModels.Fit("ammo_lid", new Vector3(width, 0.05f, 0.3f));
+        _lid.Position = new Vector3(0, 0.06f, depth / 2 + 0.22f);
 
         _shells = new MeshInstance3D[count];
         for (int i = 0; i < count; i++)
@@ -147,9 +142,9 @@ public partial class AmmoView : Node3D
     /// <summary>A closed crate held in front of the chest (soldier space), for <see cref="HoldCrate"/>.</summary>
     public static MeshInstance3D CrateMesh()
     {
-        var b = new MeshBuilder();
-        DepotModel.Crate(b, Vector3.Zero);
-        return new MeshInstance3D { Mesh = b.Build(Materials.All), Position = new Vector3(0, 0.85f, -0.48f), Scale = Vector3.One * 0.75f, Visible = false };
+        var crate = PropModels.Crate(DepotModel.CrateSize * 0.75f, new Vector3(0, 0.85f, -0.48f));
+        crate.Visible = false;
+        return crate;
     }
 
     /// <summary>From the crate around the gun to the gap in the sandbags, across the yard and down.</summary>

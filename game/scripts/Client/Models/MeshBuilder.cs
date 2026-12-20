@@ -45,6 +45,30 @@ public sealed class MeshBuilder
         return s.V.Count - 1;
     }
 
+    /// <summary>A ready-made model, so it breaks like everything built here; surfaces keep their materials' names.</summary>
+    public void Add(Mesh mesh, Transform3D at)
+    {
+        // Normals go by the inverse transpose: the placing turns, it may also stretch
+        var (xform, turn) = (Xform * at, (Xform.Basis * at.Basis).Inverse().Transposed());
+        for (int i = 0; i < mesh.GetSurfaceCount(); i++)
+        {
+            var a = mesh.SurfaceGetArrays(i);
+            var s = S(mesh.SurfaceGetMaterial(i).ResourceName);
+            int start = s.V.Count;
+            var v = (Vector3[])a[(int)Mesh.ArrayType.Vertex];
+            var n = (Vector3[])a[(int)Mesh.ArrayType.Normal];
+            var uv = (Vector2[])a[(int)Mesh.ArrayType.TexUV];
+            for (int k = 0; k < v.Length; k++)
+            {
+                s.V.Add(xform * v[k]);
+                s.N.Add((turn * n[k]).Normalized());
+                s.UV.Add(uv[k]);
+                s.C.Add(VertexColor);
+            }
+            foreach (int k in (int[])a[(int)Mesh.ArrayType.Index]) s.I.Add(start + k);
+        }
+    }
+
     /// <summary>Quad a-b-c-d (counter-clockwise when looking at the front face).</summary>
     public void Quad(string mat, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector2 uva, Vector2 uvb, Vector2 uvc, Vector2 uvd)
     {
@@ -342,7 +366,8 @@ public sealed class MeshBuilder
         foreach (var key in _order)
         {
             var s = _surfaces[key];
-            string? inner = key switch { "stone" or "concrete" => "stone_dark", "roof" or "roof_slate" => "wood_dark", _ => null };
+            bool model = key.StartsWith("castle_");
+            string? inner = key switch { "stone" or "concrete" => "stone_dark", "roof" or "roof_slate" => "wood_dark", _ => model ? "stone_dark" : null };
             var kept = new List<(Corner a, Corner b, Corner c)>();
             var lost = new HashSet<(Vector3, Vector3)>();
             Corner At(int i) => new(s.V[s.I[i]], s.N[s.I[i]], s.UV[s.I[i]], s.C[s.I[i]]);
@@ -379,13 +404,15 @@ public sealed class MeshBuilder
                     kept.Add((a, b, c));
                 }
             }
-            void Back(Corner a, Corner b, Corner c) => r.Face(inner!, Inside(c), Inside(b), Inside(a));
+            void Back(Corner a, Corner b, Corner c) => r.Face(inner!, Masonry(Inside(c)), Masonry(Inside(b)), Masonry(Inside(a)));
+            // A model's own UVs pick a spot on its picture: the stone inside wants metres
+            Corner Masonry(Corner a) => model ? a with { UV = new Vector2(a.P.X + a.P.Z, a.P.Y) } : a;
             Corner Inside(Corner a) => a with { P = a.P - a.N * thick, N = -a.N };
 
             for (int i = 0; i < s.I.Count; i += 3)
             {
                 var (a, b, c) = (At(i), At(i + 1), At(i + 2));
-                Split(a, b, c, inner != null && (b.P - a.P).Cross(c.P - a.P).Length() / 2 > bigFace);
+                Split(a, b, c, inner != null && (b.P - a.P).Cross(c.P - a.P).Length() / 2 > (model ? 0.3f : bigFace));
             }
             foreach (var (a, b, c) in kept)
                 foreach (var (p, q) in new[] { (a, b), (b, c), (c, a) })

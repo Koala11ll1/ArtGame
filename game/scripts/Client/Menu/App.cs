@@ -19,6 +19,9 @@ public partial class App : Node
     public NetNode Net { get; private set; } = null!;
     public GameArgs Cli => _cli;
 
+    /// <summary>A dev run that drives itself (screenshots, previews).</summary>
+    public bool Scripted => _cli.ScreenshotDir != null || _cli.PreviewDir != null || _cli.UiShotsDir != null;
+
     public override void _Ready()
     {
         Settings = Settings.Load();
@@ -43,7 +46,7 @@ public partial class App : Node
             return;
         }
 
-        bool scripted = _cli.ScreenshotDir != null || _cli.PreviewDir != null || _cli.UiShotsDir != null;
+        bool scripted = Scripted;
         if (!scripted) Settings.ApplyWindow();
 
         if (_cli.PreviewDir != null) Swap(ModelPreview.Create(_cli.PreviewDir));
@@ -51,7 +54,11 @@ public partial class App : Node
         else if (_cli.HostFromCli) HostGame(_cli.Name, _cli.Port, _cli.FillTo, _cli.Style);
         else if (_cli.Connect != null && LanDiscovery.ParseAddress(_cli.Connect) is { } a) JoinGame(a.Host, a.Port, _cli.Name);
         else if (_cli.StartsMatch) StartMatch(_cli);
-        else ShowMenu();
+        else
+        {
+            ShowMenu();
+            _ = Updater.Run(this, () => _current is MainMenu);
+        }
     }
 
     /// <summary>Main menu. Leaves any network game (a host's server closes with it).</summary>
@@ -132,6 +139,7 @@ public partial class App : Node
             GetTree().Quit(1);
             return;
         }
+        if (_cli.PublicAddress != null) (Net.Public, Net.PublicAddress) = (true, _cli.PublicAddress);
         Net.Server!.SetStyle(_cli.Style);
         Net.Server.SetBotSkill(_cli.BotSkill);
         Net.Server.SetMode(_cli.Mode);

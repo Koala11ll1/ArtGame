@@ -232,6 +232,7 @@ public partial class LobbyScreen : Node
         {
             StartProblem.NotReady => T("lobby.not_all_ready", string.Join(", ", lobby.Players.Where(p => !p.Ready && !p.IsLeader).Select(p => p.Name))),
             StartProblem.NoOpponents => T("lobby.no_opponents"),
+            StartProblem.TooManyCastles => T("lobby.too_many_castles", Balance.MaxWaveDefenders),
             _ => T("lobby.can_start"),
         };
         _title.Text = $"{T("lobby.title")}  ·  {lobby.ServerName}";

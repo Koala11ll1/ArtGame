@@ -23,6 +23,10 @@ public partial class NetNode : Node
     public bool IsHost => Server != null && !Dedicated;
     public bool Dedicated { get; private set; }
     public bool Active => Server != null || Client != null;
+    /// <summary>Shown in the public list. A dedicated server is told its address; a host learns it from the router.</summary>
+    public bool Public { get; set; }
+    public string? PublicAddress { get; set; }
+    private double _announceIn;
 
     /// <summary>A client lost the server or could not reach it. The text is a localization key.</summary>
     public event Action<string>? Failed;
@@ -86,6 +90,9 @@ public partial class NetNode : Node
         }
         Server = null;
         Client = null;
+        Public = false;
+        PublicAddress = null;
+        _announceIn = 0;
         Dedicated = false;
         _connected = false;
     }
@@ -137,6 +144,14 @@ public partial class NetNode : Node
 
     public override void _PhysicsProcess(double delta)
     {
+        if (Server != null && Public && (_announceIn -= delta) <= 0)
+        {
+            var address = PublicAddress ?? (Upnp.ExternalAddress is { } ip ? $"{ip}:{Port}" : null);
+            _announceIn = address == null ? 2 : 30; // the router takes a few seconds to answer
+            if (address != null)
+                _ = PublicList.Announce(new PublicServer(Server.ServerName, address, Server.HumanCount,
+                    Server.Current == ServerSession.Phase.Match, NetCodec.Protocol));
+        }
         if (Server != null)
         {
             var phase = Server.Current;

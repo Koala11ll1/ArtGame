@@ -91,7 +91,7 @@ public class NetTests
         public readonly Dictionary<int, ClientSession> Clients = new();
         public readonly List<(int Peer, NetMessage M)> Log = new();
 
-        public Net(int fillTo = 6) => Server = new ServerSession("test", fillTo, () => 4242);
+        public Net(int fillTo = 6) => Server = new ServerSession("test", fillTo, () => 4242, new Rng(1).NextULong);
 
         public ClientSession Join(int peer, string name, ulong rejoinKey = 0)
         {
@@ -401,10 +401,83 @@ public class NetTests
         }
         Assert.True(shots > 50, $"only {shots} shots");
         Assert.True(server.Players.Sum(p => p.Deaths) > 0, "nobody died: the test did not exercise destruction");
-        // Shells in flight are the same on every client
+        // Every client has its side's shells and every falling one, and none the server does not have
         foreach (var c in clients)
-            Assert.Equal(server.Shells.Select(s => (s.Shot.ShotId, s.ShellIndex)).OrderBy(x => x),
-                c.Match!.Shells.Select(s => (s.Shot.ShotId, s.ShellIndex)).OrderBy(x => x));
+        {
+            var mine = c.Match!.Shells.Select(s => (s.Shot.ShotId, s.ShellIndex)).ToHashSet();
+            Assert.Subset(server.Shells.Select(s => (s.Shot.ShotId, s.ShellIndex)).ToHashSet(), mine);
+            foreach (var s in server.Shells)
+                if (server.AreAllies(s.Shot.ShooterId, c.LocalId) || s.Sim.Velocity.Y <= 0 && s.FlightTime - s.Sim.Time > 0.5)
+                    Assert.Contains((s.Shot.ShotId, s.ShellIndex), mine);
+        }
+    }
+
+    [Fact]
+    public void ClientsCannotWorkOutWhereAnUnrevealedCastleStands()
+    {
+        var net = new Net(fillTo: 2);
+        net.Join(ServerSession.HostPeer, "Host");
+        var other = net.Join(21, "A");
+        net.Server.StartMatch();
+        net.Pump();
+        var server = net.Server.Match!;
+        var shooter = server.Player(0);
+        var real = server.SpotOf(shooter).Position;
+        var middle = server.Map.Spots[shooter.SpotIndex].Position;
+        Assert.True(Vec3.HorizontalDistance(real, middle) > 1);
+        // The other client knows the circle, not the place in it
+        Assert.Equal(middle, other.Match!.SpotOf(other.Match.Player(0)).Position);
+        Assert.Equal(server.SpotOf(server.Player(1)).Position, other.Match.SpotOf(other.Match.Player(1)).Position);
+
+        var to = server.Map.Spots[server.Player(1).SpotIndex].CircleCenter;
+        double az = Ballistics.AzimuthTo(new Vec2(real.X, real.Z), to), d = Math.Min(shooter.Stats.Range, (to - new Vec2(real.X, real.Z)).Length);
+        Assert.Equal(FireResult.Ok, server.Fire(0, az, d));
+        var landing = server.Shells.Single().PredictedImpact;
+        for (int i = 0; i < 60 * 60 && !net.Log.Any(l => l.M is EventMsg { Event: ShellSighted }); i++) net.Tick();
+
+        var shot = net.Log.Where(l => l.Peer == 21).Select(l => (l.M as EventMsg)?.Event).OfType<ShotFired>().Single();
+        Assert.True(shot.Hidden);
+        Assert.Equal((0.0, 0UL, default(Vec3)), (shot.Azimuth, shot.Seed, shot.Origin));
+        var seen = net.Log.Where(l => l.Peer == 21).Select(l => (l.M as EventMsg)?.Event).OfType<ShellSighted>().Single();
+        // Run the fall backwards, as a cheating client would: it leads to the middle of the circle
+        var (p, v) = (seen.Position, seen.Velocity);
+        for (double t = seen.Time; t > Balance.Dt / 2; t -= Balance.Dt)
+        {
+            p -= v * Balance.Dt;
+            v -= new Vec3(seen.Wind.X, -Balance.Gravity, seen.Wind.Z) * Balance.Dt;
+        }
+        Assert.True(Vec3.HorizontalDistance(p, middle) < 0.5, $"traced back to {Vec3.HorizontalDistance(p, middle):F1} m from the middle");
+        // ...and forwards it falls where the real shell does
+        var fall = Assert.Single(other.Match.Shells);
+        Assert.True(Vec3.HorizontalDistance(fall.PredictedImpact, landing) < 3, $"{Vec3.HorizontalDistance(fall.PredictedImpact, landing):F1} m off");
+    }
+
+    [Fact]
+    public void WavesNeedRoomForTheAttackers()
+    {
+        var people = Enumerable.Range(0, Balance.MaxWaveDefenders + 1)
+            .Select(i => new LobbyPlayer($"P{i}", true, i == 0)).ToArray();
+        LobbyInfo Lobby(LobbyPlayer[] p) => new("x", 2, p, 0, Mode: GameMode.Waves);
+        Assert.Equal(StartProblem.TooManyCastles, Lobby(people).Problem());
+        Assert.Equal(StartProblem.None, Lobby(people[..^1]).Problem());
+        // The same people fit when one serves in a crew
+        people[^1] = people[^1] with { CrewOf = "P0" };
+        Assert.Equal(StartProblem.None, Lobby(people).Problem());
+    }
+
+    [Fact]
+    public void TheServersSecretDecidesSpreadAndPlaces()
+    {
+        var slots = new[] { new PlayerSlot("A", false), new PlayerSlot("B", false) };
+        (ulong, Vec3) Play(ulong secret)
+        {
+            var m = new MatchState(9, slots, secret: new Rng(secret).NextULong);
+            m.Fire(0, 0, 500);
+            return (m.Events.OfType<ShotFired>().Single().Seed, m.SpotOf(m.Player(1)).Position);
+        }
+        Assert.Equal(Play(1), Play(1));
+        Assert.NotEqual(Play(1).Item1, Play(2).Item1);
+        Assert.NotEqual(Play(1).Item2, Play(2).Item2);
     }
 
     [Fact]
@@ -597,6 +670,9 @@ public class LanDiscoveryTests
     [InlineData("93.1.2.3", "93.1.2.3", 7777)]
     [InlineData(" 93.1.2.3:7000 ", "93.1.2.3", 7000)]
     [InlineData("myhost.net:7001", "myhost.net", 7001)]
+    [InlineData("[2a10::1]:20006", "2a10::1", 20006)]
+    [InlineData("[2a10::1]", "2a10::1", 7777)]
+    [InlineData("2a10::1", "2a10::1", 7777)]
     public void Addresses(string text, string host, int port) => Assert.Equal((host, port), LanDiscovery.ParseAddress(text));
 
     [Theory]

@@ -150,14 +150,9 @@ public partial class WeaponRig : Node3D
         parent.AddChild(ElevationWheel);
         if (_bipod != null)
         {
-            var b = new MeshBuilder();
+            _steps = new MeshInstance3D { Scale = Vector3.One / Scale.X, Name = "Steps" };
             foreach (int side in new[] { -1, 1 })
-            {
-                b.Box("wood", new Vector3(side * StepX, StepHeight / 2, 0), new Vector3(0.6f, StepHeight, 0.5f));
-                foreach (float y in new[] { 0.1f, StepHeight - 0.1f })
-                    b.Box("wood_dark", new Vector3(side * StepX, y, 0), new Vector3(0.63f, 0.07f, 0.53f), bottom: true);
-            }
-            _steps = new MeshInstance3D { Mesh = b.Build(Materials.All), Scale = Vector3.One / Scale.X, Name = "Steps" };
+                _steps.AddChild(PropModels.Crate(new Vector3(0.6f, StepHeight, 0.5f), new Vector3(side * StepX, 0, 0)));
             Yaw.AddChild(_steps);
             return;
         }
@@ -354,6 +349,7 @@ public partial class WeaponRig : Node3D
         if (Model("rockets", "Trailer") is { } trailer && Model("rockets", "Turntable") is { } turntable
             && Model("rockets", "Pod") is { } pod)
         {
+            rig.AddChild(PropModels.Crate(new Vector3(0.65f, 0.3f, 0.55f), new Vector3(-0.62f, 1.01f, 1.85f)));
             rig.AddChild(trailer);
             rig.Yaw.AddChild(turntable);
             rig.Pivot = new Node3D { Name = "Pivot", Position = new Vector3(0, 2.1f, 0.4f) };
@@ -422,9 +418,9 @@ public partial class WeaponRig : Node3D
         rig.MuzzleLocal = new Vector3(0, 0.27f, -len + 1.1f);
     }
 
-    // ─────────────────────────── Blender models ───────────────────────────
+    // ─────────────────────────── Sculta models ───────────────────────────
 
-    /// <summary>Use the Blender meshes (tools/blender/weapons.py) when present; false keeps the procedural ones.</summary>
+    /// <summary>Use the meshes from tools/sculta when present; false keeps the procedural ones.</summary>
     public static bool UseModels = true;
 
     private sealed record Part(Mesh Mesh, Material?[] Materials);
@@ -459,6 +455,7 @@ public partial class WeaponRig : Node3D
         foreach (var node in root.FindChildren("*", nameof(MeshInstance3D), true, false))
         {
             var mi = (MeshInstance3D)node;
+            var mesh = WithUvs(mi.Mesh);
             var mats = new Material?[mi.Mesh.GetSurfaceCount()];
             for (int i = 0; i < mats.Length; i++)
             {
@@ -467,9 +464,33 @@ public partial class WeaponRig : Node3D
                 if (dot > 0) slot = slot[..dot];
                 mats[i] = Materials.All.TryGetValue(slot, out var m) ? m : null;
             }
-            parts[mi.Name] = new Part(mi.Mesh, mats);
+            parts[mi.Name] = new Part(mesh, mats);
         }
         root.Free();
         return parts;
+    }
+
+    /// <summary>Sculta writes no UVs and the wood and paint shaders need them: project in metres, like MeshBuilder.</summary>
+    private static Mesh WithUvs(Mesh source)
+    {
+        if (source is not ArrayMesh a || (a.SurfaceGetFormat(0) & Mesh.ArrayFormat.FormatTexUV) != 0) return source;
+        var mesh = new ArrayMesh();
+        for (int s = 0; s < a.GetSurfaceCount(); s++)
+        {
+            var arrays = a.SurfaceGetArrays(s);
+            var v = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+            var n = arrays[(int)Mesh.ArrayType.Normal].AsVector3Array();
+            var uv = new Vector2[v.Length];
+            for (int i = 0; i < v.Length; i++)
+            {
+                var (x, y, z) = (Mathf.Abs(n[i].X), Mathf.Abs(n[i].Y), Mathf.Abs(n[i].Z));
+                uv[i] = x >= y && x >= z ? new Vector2(-v[i].Z, v[i].Y)
+                    : y >= z ? new Vector2(v[i].X, -v[i].Z) : new Vector2(v[i].X, v[i].Y);
+            }
+            arrays[(int)Mesh.ArrayType.TexUV] = uv;
+            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+            mesh.SurfaceSetMaterial(s, a.SurfaceGetMaterial(s));
+        }
+        return mesh;
     }
 }
