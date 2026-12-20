@@ -81,6 +81,7 @@ public partial class SettingsPanel : PanelContainer
         AddRow(grid, "settings.fog", fog);
         AddRow(grid, "settings.trees", Slider(0, 2, 0.1, _s.TreeDensity, v => _s.TreeDensity = (float)v, v => $"{v * 100:0}%"));
         AddRow(grid, "settings.mouse", Slider(0.25, 3, 0.05, _s.MouseSensitivity, v => _s.MouseSensitivity = (float)v, v => $"×{v:0.00}"));
+        AddRow(grid, "settings.minimap", Slider(0, 420, 20, _s.MinimapSize, v => _s.MinimapSize = (int)v, v => v > 0 ? $"{v:0}" : T("settings.off")));
 
         // Audio: applied live; the interface slider ticks so you hear the level
         string Pct(double v) => $"{v * 100:0}%";

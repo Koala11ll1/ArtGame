@@ -25,10 +25,21 @@ public partial class TacticalMap : Control
     private const double MarkShownFor = 45;
     private readonly List<(MarkMsg mark, double time)> _marks = new();
     private ImageTexture? _relief;
+    /// <summary>The small one in the corner: always on, only to look at.</summary>
+    private bool _mini;
+    private const float Top = 210;
+    public int Side;
 
-    public static TacticalMap Create(MatchHost host, int me, AimController aim)
+    public static TacticalMap Create(MatchHost host, int me, AimController aim, bool mini = false)
     {
-        var m = new TacticalMap { _host = host, _me = me, _aim = aim, Name = "TacticalMap", Visible = false };
+        var m = new TacticalMap { _host = host, _me = me, _aim = aim, _mini = mini, Name = mini ? "Minimap" : "TacticalMap", Visible = false };
+        if (mini)
+        {
+            m.SetAnchorsPreset(LayoutPreset.TopRight);
+            m.MouseFilter = MouseFilterEnum.Ignore;
+            m.ClipContents = true;
+            return m;
+        }
         m.SetAnchorsPreset(LayoutPreset.FullRect);
         m.MouseFilter = MouseFilterEnum.Stop;
         return m;
@@ -120,7 +131,9 @@ public partial class TacticalMap : Control
 
     public override void _Process(double delta)
     {
-        if (Visible) QueueRedraw();
+        if (!Visible) return;
+        if (_mini) (OffsetLeft, OffsetTop, OffsetRight, OffsetBottom) = (-Side - 24, Top, -24, Top + Side);
+        QueueRedraw();
     }
 
     public override void _Draw()
@@ -128,7 +141,7 @@ public partial class TacticalMap : Control
         var m = _host.Match;
         var me = m.Player(_me);
         var font = GetThemeDefaultFont();
-        DrawRect(new Rect2(Vector2.Zero, Size), new Color(0, 0, 0, 1f));
+        DrawRect(new Rect2(Vector2.Zero, Size), new Color(0, 0, 0, _mini ? 0.75f : 1f));
 
         // In the mountains every castle has its own summit, so there the relief itself is the secret.
         if (m.Map.Style.Biome != Biome.Mountains)
@@ -172,7 +185,7 @@ public partial class TacticalMap : Control
                 DrawRect(new Rect2(bp - new Vector2(s, s) / 2, new Vector2(s, s)), new Color(col, 0.85f));
                 DrawRect(new Rect2(bp - new Vector2(s, s) / 2, new Vector2(s, s)), Colors.White, false, 1.5f);
             }
-            DrawString(font, cc + new Vector2(-40, -(float)Balance.CircleRadius * ppm - 8), $"{p.Name}  {p.Hp:0}", HorizontalAlignment.Left, -1, 16, ally ? UiStyle.Good : new Color(1f, 0.6f, 0.5f));
+            if (!_mini) DrawString(font, cc + new Vector2(-40, -(float)Balance.CircleRadius * ppm - 8), $"{p.Name}  {p.Hp:0}", HorizontalAlignment.Left, -1, 16, ally ? UiStyle.Good : new Color(1f, 0.6f, 0.5f));
         }
 
         // Own hits
@@ -189,17 +202,17 @@ public partial class TacticalMap : Control
         {
             if (m.Time - time > MarkShownFor) continue;
             var sp = ToScreen(mark.X, mark.Z);
-            DrawArc(sp, 12, 0, Mathf.Tau, 24, UiStyle.Good, 3, true);
+            DrawArc(sp, _mini ? 6 : 12, 0, Mathf.Tau, 24, UiStyle.Good, _mini ? 2 : 3, true);
             DrawLine(sp - new Vector2(18, 0), sp + new Vector2(18, 0), UiStyle.Good, 2);
             DrawLine(sp - new Vector2(0, 18), sp + new Vector2(0, 18), UiStyle.Good, 2);
             var my = m.SpotOf(me).Position;
             double range = (new Vec2(mark.X, mark.Z) - new Vec2(my.X, my.Z)).Length;
-            DrawString(font, sp + new Vector2(20, -6), $"{mark.From}  {T("unit.m_value", range.ToString("0"))}", HorizontalAlignment.Left, -1, 17, UiStyle.Good);
+            if (!_mini) DrawString(font, sp + new Vector2(20, -6), $"{mark.From}  {T("unit.m_value", range.ToString("0"))}", HorizontalAlignment.Left, -1, 17, UiStyle.Good);
         }
 
         // Own base
         DrawRect(new Rect2(myScreen - new Vector2(9, 9), new Vector2(18, 18)), new Color(0.3f, 0.9f, 0.4f));
-        DrawString(font, myScreen + new Vector2(14, 6), T("map.you"), HorizontalAlignment.Left, -1, 18, new Color(0.4f, 1f, 0.5f));
+        if (!_mini) DrawString(font, myScreen + new Vector2(14, 6), T("map.you"), HorizontalAlignment.Left, -1, 18, new Color(0.4f, 1f, 0.5f));
 
         // Aim line and predicted point (no wind)
         var aimPoint = new Vec2(myPos.X, myPos.Z) + new Vec2(System.Math.Sin(_aim.Azimuth), -System.Math.Cos(_aim.Azimuth)) * _aim.Distance;
@@ -217,6 +230,12 @@ public partial class TacticalMap : Control
             if (!friendly && s.Sim.Velocity.Y > 0) continue;
             var sp = ToScreen(s.Sim.Position.X, s.Sim.Position.Z);
             DrawCircle(sp, 3.5f, s.Shot.ShooterId == _me ? UiStyle.Accent : friendly ? UiStyle.Good : UiStyle.Danger);
+        }
+
+        if (_mini)
+        {
+            DrawRect(new Rect2(Vector2.Zero, Size), UiStyle.Border, false, 2);
+            return;
         }
 
         // Title, legend, scale bar

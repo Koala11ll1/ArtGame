@@ -26,9 +26,11 @@ public sealed class ClientSession
     private static readonly CrewMsg Alone = new(new[] { new CrewMate("", Station.Gunner) }, 0);
     public Station Station => Crew.Mates[Crew.You].Station;
     /// <summary>May this person do the post's work? True as well while nobody holds the post.</summary>
-    public bool Serves(Station s) => Station == s || Crew.Mates.All(c => c.Station != s);
+    public bool Serves(Station s) => Station == s || Crew.Mates.Length == 1;
     /// <summary>Where the gunner points the shared gun; null until the first word from them.</summary>
     public AimMsg? CrewAim { get; private set; }
+    /// <summary>Someone of this side moved on foot.</summary>
+    public event Action<WalkerMsg>? Walked;
     public event Action<MarkMsg>? Marked;
 
     /// <summary>The last messages, kept from the lobby into the match and back.</summary>
@@ -76,6 +78,9 @@ public sealed class ClientSession
                 break;
             case CrewMsg c when c.You >= 0 && c.You < c.Mates.Length:
                 Crew = c;
+                break;
+            case WalkerMsg w:
+                Walked?.Invoke(w);
                 break;
             case AimMsg a:
                 CrewAim = a;

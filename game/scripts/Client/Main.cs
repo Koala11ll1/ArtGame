@@ -200,10 +200,13 @@ public partial class Main : Node3D
         Cam.MakeCurrent();
         Field.Camera = Cam;
 
-        _foot = OnFootWalker.Create(Battlefield.ColorOf(match, match.Player(LocalId)), match.Player(LocalId).Look);
+        // At a shared gun the castle carries the commander's name and figure; on foot this is me
+        var look = _online == null ? match.Player(LocalId).Look : match.Player(LocalId).Look with { Character = _app.Settings.Look.Character };
+        string nick = _online?.Crew is { } c && c.Mates[c.You].Name.Length > 0 ? c.Mates[c.You].Name : match.Player(LocalId).Name;
+        _foot = OnFootWalker.Create(Battlefield.ColorOf(match, match.Player(LocalId)), look);
         _foot.BaseOrigin = () => Field.BaseOf(LocalId).GlobalPosition;
         _foot.InputBlocked = () => Shop.Visible || Map.Visible || _end != null || Typing || _pause.Visible;
-        _foot.AddNameTag(match.Player(LocalId).Name, Battlefield.ColorOf(match, match.Player(LocalId)));
+        _foot.AddNameTag(nick, Battlefield.ColorOf(match, match.Player(LocalId)));
         AddChild(_foot);
 
         var ui = new CanvasLayer { Name = "UI" };
@@ -213,6 +216,8 @@ public partial class Main : Node3D
         Map = TacticalMap.Create(Host, LocalId, Aim);
         Map.CanAim = () => Serves(Station.Gunner);
         ui.AddChild(Map);
+        _minimap = TacticalMap.Create(Host, LocalId, Aim, mini: true);
+        ui.AddChild(_minimap);
         Shop = ShopPanel.Create(Host, LocalId);
         ui.AddChild(Shop);
         if (_online != null)
@@ -222,6 +227,7 @@ public partial class Main : Node3D
             Hud.ShowChatHint();
             Map.MarkPlaced = p => _online.Send(new MarkMsg("", p.X, p.Z));
             _online.Marked += OnMark;
+            _online.Walked += OnWalker;
         }
         if (Args.ScreenshotDir == null && !_app.Cli.AutoReady && !_app.Settings.TutorialDone && _online is not { Crew.Mates.Length: > 1 })
         {
@@ -254,6 +260,7 @@ public partial class Main : Node3D
             audio.OnEvent(e);
             Hud.OnEvent(e);
             Map.OnEvent(e);
+            _minimap.OnEvent(e);
             _tutorial?.OnEvent(e);
             if (e is BaseMoved b && b.PlayerId == LocalId) Aim.AimAt(new Vec2(0, 0));
         };
@@ -276,15 +283,58 @@ public partial class Main : Node3D
     private void OnMark(MarkMsg k)
     {
         Map.AddMark(k);
+        _minimap.AddMark(k);
         Hud.AddFeed(T("crew.mark", k.From), UiStyle.Good);
         Audio.Sfx.Ui(Audio.SoundBank.UiHover, -2);
     }
 
     public override void _ExitTree()
     {
-        if (_online != null) _online.Marked -= OnMark;
+        if (_online != null)
+        {
+            _online.Marked -= OnMark;
+            _online.Walked -= OnWalker;
+        }
         if (_achievements != null) _app.Settings.Save(); // counters short of their goal
         Input.MouseMode = Input.MouseModeEnum.Visible;
+    }
+
+    private TacticalMap _minimap = null!;
+    private readonly Dictionary<string, RemoteWalker> _walkers = new();
+    private double _walkSentAt;
+    private bool _walkSent;
+
+    private void OnWalker(WalkerMsg w)
+    {
+        if (!w.Out)
+        {
+            if (_walkers.Remove(w.Name, out var gone)) gone.QueueFree();
+            return;
+        }
+        if (w.PlayerId < 0 || w.PlayerId >= Host.Match.Players.Count) return;
+        if (!_walkers.TryGetValue(w.Name, out var man))
+        {
+            var owner = Host.Match.Player(w.PlayerId);
+            _walkers[w.Name] = man = RemoteWalker.Create(w.Name, w.PlayerId, Battlefield.ColorOf(Host.Match, owner), owner.Look with { Character = w.Character });
+            AddChild(man);
+        }
+        man.Hear(Field.BaseOf(w.PlayerId).GlobalPosition + new Vector3((float)w.X, (float)w.Floor + 0.06f, (float)w.Z), (float)w.Yaw, w.Carrying);
+    }
+
+    /// <summary>Tells my side where I walk (ten times a second) and once that I am back; forgets those gone quiet.</summary>
+    private void ShareWalk()
+    {
+        foreach (var (name, man) in _walkers.Where(x => x.Value.Silent > 2).ToList())
+        {
+            _walkers.Remove(name);
+            man.QueueFree();
+        }
+        double now = Time.GetTicksMsec() / 1000.0;
+        if (_online == null || (OnFoot ? now - _walkSentAt < 0.1 : !_walkSent)) return;
+        _walkSentAt = now;
+        _walkSent = OnFoot;
+        var s = _foot.Stance;
+        _online.Send(new WalkerMsg("", LocalId, default, s.X, s.Z, s.Floor, s.Facing, OnFoot, _foot.Carrying));
     }
 
     /// <summary>Crewmates see where the gunner points the gun; whoever moved it last is right.</summary>
@@ -318,8 +368,13 @@ public partial class Main : Node3D
         }
         CaptureMouse(OnFoot && !Shop.Visible && !Map.Visible && !Typing && !_pause.Visible && _end == null);
         var me = Host.Match.Player(LocalId);
-        Field.LocalMen = (OnFoot ? 0 : 1) + (_online?.Crew.Mates.Length ?? 1) - 1;
+        int away = _walkers.Values.Count(w => w.PlayerId == LocalId);
+        Field.LocalMen = Math.Max(0, (OnFoot ? 0 : 1) + (_online?.Crew.Mates.Length ?? 1) - 1 - away);
         ShareAim();
+        ShareWalk();
+        _minimap.Side = _app.Settings.MinimapSize;
+        _minimap.Visible = _minimap.Side > 0 && !Map.Visible && !Shop.Visible && _end == null;
+        Hud.FeedBelow = _minimap.Visible ? _minimap.Side : 0;
         // Own gun turns to the aim when the gunner is at the wheels, and fast once it is ready to fire
         var own = Field.BaseOf(LocalId);
         if (own.Crew.AtWheels) own.Weapon.Follow((float)Aim.Azimuth, Aim.Pitch, me.ReloadProgress >= 1 ? 12 : 6, (float)delta);

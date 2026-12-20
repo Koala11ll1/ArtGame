@@ -25,9 +25,14 @@ public sealed record StartRequest : NetMessage;
 public sealed record Say(string Text, bool TeamOnly) : NetMessage;
 public sealed record IntentMsg(Intent Intent) : NetMessage;
 
-/// <summary>Posts of people who share one gun. Only the gunner aims and fires and only the loader loads; a post nobody
-/// holds is open to everyone in the crew. Buying, cover, water and marks are open to all.</summary>
+/// <summary>Posts of people who share one gun. Only the gunner aims and fires and only the loader loads; one person
+/// alone does it all. The gun always has a gunner. Buying, cover, water and marks are open to all.</summary>
 public enum Station : byte { Gunner, Loader, Spotter }
+
+/// <summary>A person on foot in their castle: sent by the walker, passed on to their side with name, castle and figure
+/// filled in by the server. Position is relative to the castle. Out = false once they are back at the gun.</summary>
+public sealed record WalkerMsg(string Name, int PlayerId, CharacterStyle Character, double X, double Z, double Floor, double Yaw,
+    bool Out, bool Carrying) : NetMessage;
 
 // Server → client
 public sealed record CrewMate(string Name, Station Station);

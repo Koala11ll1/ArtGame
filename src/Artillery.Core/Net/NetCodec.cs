@@ -9,12 +9,12 @@ namespace Artillery.Core;
 public static class NetCodec
 {
     /// <summary>Bump on any change to the messages or the rules, so old builds can't join.</summary>
-    public const int Protocol = 10;
+    public const int Protocol = 11;
 
     public const int MaxNameLength = 16;
     public const int MaxChatLength = 200;
 
-    private enum M : byte { Hello = 1, SetReady, Intent, Rejected, Lobby, Start, Event, Snapshot, Profile, SetUp, StartRequest, Say, Chat, JoinCrew, Station, Aim, Mark, Crew }
+    private enum M : byte { Hello = 1, SetReady, Intent, Rejected, Lobby, Start, Event, Snapshot, Profile, SetUp, StartRequest, Say, Chat, JoinCrew, Station, Aim, Mark, Crew, Walker }
     private enum E : byte { Shot = 1, Impact, Damaged, Destroyed, Revealed, Repaired, FortStarted, FortDone, Coins, Respawned, Ended, MenKilled, Loaded, Fire, Moved, Spot, WaveStart, WaveEnd, Sighted }
     private enum I : byte { Fire = 1, BuyWeapon, Equip, Upgrade, Crew, Hold, Builder, Fort, Load, Cover, Douse, Move, Restock, TakeCrate, PlaceCrate }
 
@@ -32,6 +32,10 @@ public static class NetCodec
             case JoinCrew j: w.Write((byte)M.JoinCrew); w.Write(j.Commander); break;
             case SetStation s: w.Write((byte)M.Station); w.Write((byte)s.Station); break;
             case AimMsg a: w.Write((byte)M.Aim); w.Write(a.Azimuth); w.Write(a.Distance); break;
+            case WalkerMsg f:
+                w.Write((byte)M.Walker); w.Write(f.Name); w.Write(f.PlayerId); w.Write((byte)f.Character);
+                w.Write(f.X); w.Write(f.Z); w.Write(f.Floor); w.Write(f.Yaw); w.Write(f.Out); w.Write(f.Carrying);
+                break;
             case MarkMsg k: w.Write((byte)M.Mark); w.Write(k.From); w.Write(k.X); w.Write(k.Z); break;
             case CrewMsg c:
                 w.Write((byte)M.Crew); w.Write(c.You); w.Write(c.Mates.Length);
@@ -83,6 +87,8 @@ public static class NetCodec
                 M.Aim => new AimMsg(Finite(r.ReadDouble()), Finite(r.ReadDouble())),
                 M.Mark => new MarkMsg(r.ReadString(), Finite(r.ReadDouble()), Finite(r.ReadDouble())),
                 M.Crew => ReadCrew(r),
+                M.Walker => new WalkerMsg(r.ReadString(), r.ReadInt32(), (CharacterStyle)r.ReadByte(),
+                    Finite(r.ReadDouble()), Finite(r.ReadDouble()), Finite(r.ReadDouble()), Finite(r.ReadDouble()), r.ReadBoolean(), r.ReadBoolean()),
                 M.StartRequest => new StartRequest(),
                 M.Say => new Say(Chat(r.ReadString()), r.ReadBoolean()),
                 M.Chat => new ChatMsg(r.ReadString(), ReadTeam(r), r.ReadBoolean(), Chat(r.ReadString())),

@@ -130,7 +130,7 @@ public partial class Hud : Control
         // Kill feed under the wind gauge
         _feed = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Begin };
         _feed.SetAnchorsPreset(LayoutPreset.TopRight);
-        _feed.Position = new Vector2(-460, 230);
+        _feed.Position = new Vector2(-460, FeedTop);
         _feed.CustomMinimumSize = new Vector2(430, 0);
         AddChild(_feed);
 
@@ -330,6 +330,10 @@ public partial class Hud : Control
         double left = System.Math.Max(0, Balance.CrewDelay[me.Crew - 1] - me.ReadyTime);
         return T("crew.firing_in", me.Crew, left.ToString("0.0"));
     }
+
+    private const float FeedTop = 230;
+    /// <summary>Height of the minimap above the feed.</summary>
+    public int FeedBelow { set => _feed.Position = new Vector2(-460, FeedTop + value); }
 
     public void AddFeed(string text, Color color)
     {

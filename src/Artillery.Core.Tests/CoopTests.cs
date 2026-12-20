@@ -304,11 +304,42 @@ public class CoopTests
     }
 
     [Fact]
-    public void AnEmptyPostIsOpenToTheCrewAndAnyoneCanComeBack()
+    public void GunAndBreechHaveOnePersonEachAndTakingAPostSwaps()
+    {
+        var (net, a, b, _) = SharedGun();
+        b.Send(new SetStation(Station.Gunner));
+        net.Pump();
+        Assert.Equal((Station.Loader, Station.Gunner), (a.Station, b.Station));
+        Assert.False(a.Serves(Station.Gunner));
+        b.Send(new SetStation(Station.Spotter)); // the gun must not be left without a gunner
+        net.Pump();
+        Assert.Equal((Station.Gunner, Station.Spotter), (a.Station, b.Station));
+        Assert.False(a.Serves(Station.Loader));
+        Assert.False(b.Serves(Station.Loader));
+    }
+
+    [Fact]
+    public void WalkersAreShownToTheirSideUnderTheirOwnName()
+    {
+        var (net, a, b, c) = SharedGun();
+        WalkerMsg? seen = null, leaked = null, echo = null;
+        a.Walked += w => seen = w;
+        b.Walked += w => echo = w;
+        c.Walked += w => leaked = w;
+        b.Send(new WalkerMsg("fake", 7, CharacterStyle.Scout, 500, 2, 0, 1, true, false));
+        net.Pump();
+        Assert.Equal(("B", 0, 60.0, 2.0, true), (seen!.Name, seen.PlayerId, seen.X, seen.Z, seen.Out));
+        Assert.Null(leaked);
+        Assert.Null(echo);
+    }
+
+    [Fact]
+    public void TheGunPassesOnWhenItsGunnerLeavesAndAnyoneCanComeBack()
     {
         var (net, a, b, _) = SharedGun();
         net.Leave(10);
         Assert.False(net.Server.Match!.Player(0).IsBot); // B is still there
+        net.Pump();
         Assert.True(b.Serves(Station.Gunner));
         b.Match!.Fire(0, 1, 500);
         net.Pump();
@@ -316,7 +347,7 @@ public class CoopTests
 
         var back = net.Join(13, "A", a.RejoinKey);
         Assert.Equal(ClientSession.State.Match, back.Current);
-        Assert.Equal(Station.Gunner, back.Station);
+        Assert.Equal((Station.Loader, Station.Gunner), (back.Station, b.Station)); // B keeps the gun B took over
         Assert.Equal(2, b.Crew.Mates.Length);
 
         net.Leave(13);
@@ -330,7 +361,7 @@ public class CoopTests
         var (net, a, b, c) = SharedGun();
         b.Send(new SetStation(Station.Spotter));
         net.Pump();
-        Assert.True(a.Serves(Station.Loader));
+        Assert.False(a.Serves(Station.Loader)); // the gunner never loads for someone else
         MarkMsg? seen = null, leaked = null;
         a.Marked += k => seen = k;
         c.Marked += k => leaked = k;
@@ -393,7 +424,7 @@ public class CoopTests
             new IntentMsg(new LoadStepIntent(0.5)), new IntentMsg(new SetCoverIntent(true)), new IntentMsg(new DouseIntent()), new IntentMsg(new MoveBaseIntent()),
             new IntentMsg(new RestockIntent()), new IntentMsg(new TakeCrateIntent()), new IntentMsg(new PlaceCrateIntent()),
             new EventMsg(new LoadStepped(1, -1)), new EventMsg(new FireStarted(2)), new EventMsg(new BaseMoved(1, 3)),
-            new EventMsg(new SpotReport(1, 2, -25, 50)), new EventMsg(new WaveStarted(2, 3)), new EventMsg(new WaveEnded(2, 250)),
+            new EventMsg(new SpotReport(1, 2, -25, 50)), new WalkerMsg("A", 1, CharacterStyle.Medic, 1, 2, -3, 4, true, true), new EventMsg(new WaveStarted(2, 3)), new EventMsg(new WaveEnded(2, 250)),
         };
         foreach (var m in all) Assert.Equal(m, NetCodec.Decode(NetCodec.Encode(m)));
         var crew = (CrewMsg)NetCodec.Decode(NetCodec.Encode(new CrewMsg(new[] { new CrewMate("A", Station.Loader) }, 0)));

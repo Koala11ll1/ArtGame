@@ -105,7 +105,7 @@ public sealed class ServerSession
         foreach (var x in _peers.Where(x => x.Commander == p)) x.Commander = null;
         if (Current == Phase.Match && p.PlayerId >= 0 && Match != null)
         {
-            if (_peers.Any(x => x.PlayerId == p.PlayerId)) SendCrew(p.PlayerId);
+            if (_peers.Any(x => x.PlayerId == p.PlayerId)) { ManGun(p.PlayerId, p); SendCrew(p.PlayerId); }
             else Match.SetBot(p.PlayerId, true);
         }
         else BroadcastLobby();
@@ -143,11 +143,23 @@ public sealed class ServerSession
                 SetCommander(p, j.Commander);
                 break;
             case SetStation s when p.PlayerId >= 0 && p.Station != s.Station:
+                // Gun and breech take one person each: asking for a held one swaps posts.
+                if (s.Station != Station.Spotter && _peers.Find(x => x.PlayerId == p.PlayerId && x.Station == s.Station) is { } holder)
+                    holder.Station = p.Station;
                 p.Station = s.Station;
+                ManGun(p.PlayerId, p);
                 SendCrew(p.PlayerId);
                 break;
             case AimMsg a when p.PlayerId >= 0 && Serves(p, Station.Gunner):
                 foreach (var x in _peers.Where(x => x != p && x.PlayerId == p.PlayerId)) Send(x, a);
+                break;
+            case WalkerMsg w when p.PlayerId >= 0 && Match != null:
+                var walker = w with
+                {
+                    Name = p.Name!, PlayerId = p.PlayerId, Character = p.Look.Character,
+                    X = Math.Clamp(w.X, -60, 60), Z = Math.Clamp(w.Z, -60, 60), Floor = Math.Clamp(w.Floor, -20, 40),
+                };
+                foreach (var x in _peers.Where(x => x != p && x.PlayerId >= 0 && Match.AreAllies(x.PlayerId, p.PlayerId))) Send(x, walker);
                 break;
             case MarkMsg k when p.PlayerId >= 0 && Match != null && p.ChatLeft >= 1:
                 p.ChatLeft--;
@@ -163,7 +175,15 @@ public sealed class ServerSession
         }
     }
 
-    private bool Serves(Peer p, Station s) => p.Station == s || _peers.All(x => x.PlayerId != p.PlayerId || x.Station != s);
+    private bool Serves(Peer p, Station s) => p.Station == s || _peers.Count(x => x.PlayerId == p.PlayerId) == 1;
+
+    /// <summary>A gun nobody may fire is useless: if the gunner's post fell empty, someone (not the one who left it) takes it.</summary>
+    private void ManGun(int playerId, Peer left)
+    {
+        var crew = _peers.Where(x => x.PlayerId == playerId).ToList();
+        if (crew.Count == 0 || crew.Any(x => x.Station == Station.Gunner)) return;
+        (crew.FirstOrDefault(x => x != left) ?? crew[0]).Station = Station.Gunner;
+    }
 
     /// <summary>Tells everyone at this gun who is at which post.</summary>
     private void SendCrew(int playerId)
@@ -235,7 +255,7 @@ public sealed class ServerSession
     }
 
     private Station FreeStation(int playerId, Peer self) =>
-        Enum.GetValues<Station>().FirstOrDefault(s => _peers.All(x => x == self || x.PlayerId != playerId || x.Station != s), Station.Loader);
+        Enum.GetValues<Station>().FirstOrDefault(s => _peers.All(x => x == self || x.PlayerId != playerId || x.Station != s), Station.Spotter);
 
     /// <summary>Joining order decides who leads, not who opened a connection first.</summary>
     private void MoveToEnd(Peer p)
@@ -320,7 +340,7 @@ public sealed class ServerSession
         {
             int post = 0;
             foreach (var p in humans.Where(p => p.PlayerId == i).OrderBy(p => p.Commander != null))
-                p.Station = (Station)(post < 3 ? post++ : (int)Station.Loader);
+                p.Station = (Station)(post < 3 ? post++ : (int)Station.Spotter);
         }
         foreach (var p in humans) Send(p, StartMessage(p.Seat!));
         for (int i = 0; i < owners.Count; i++) SendCrew(i);

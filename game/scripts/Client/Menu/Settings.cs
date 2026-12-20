@@ -19,6 +19,8 @@ public sealed class Settings
     public float TreeDensity = 1f;
     public bool VolumetricFog = true;
     public float MouseSensitivity = 1f;
+    /// <summary>Side of the minimap in pixels; 0 = none.</summary>
+    public int MinimapSize = 260;
     public float MasterVolume = 0.8f, SfxVolume = 1f, UiVolume = 0.7f, AmbientVolume = 0.6f;
 
     // Last "new game" choices
@@ -85,6 +87,7 @@ public sealed class Settings
         s.Token = (string)cfg.GetValue("account", "token", "");
         s.Nick = (string)cfg.GetValue("account", "nick", "");
         s.Email = (string)cfg.GetValue("account", "email", "");
+        s.MinimapSize = Math.Clamp((int)cfg.GetValue("game", "minimap", s.MinimapSize), 0, 420);
         s.AccountLook = (string)cfg.GetValue("account", "look", "");
         s.GameKey = (ulong)(long)cfg.GetValue("account", "game_key", 0L);
         s.UnsentSeconds = Math.Max(0, (double)cfg.GetValue("account", "unsent_seconds", 0.0));
@@ -104,6 +107,7 @@ public sealed class Settings
         cfg.SetValue("graphics", "trees", TreeDensity);
         cfg.SetValue("graphics", "volumetric_fog", VolumetricFog);
         cfg.SetValue("input", "mouse_sensitivity", MouseSensitivity);
+        cfg.SetValue("game", "minimap", MinimapSize);
         cfg.SetValue("audio", "master", MasterVolume);
         cfg.SetValue("audio", "effects", SfxVolume);
         cfg.SetValue("audio", "interface", UiVolume);

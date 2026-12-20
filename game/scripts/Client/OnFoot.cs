@@ -130,6 +130,9 @@ public partial class OnFootWalker : Node3D
 
     public void AddNameTag(string nick, Color team) => _man.AddChild(BaseView.NameTag(nick, team, new Vector3(0, 2.15f, 0)));
 
+    /// <summary>For the others: where he stands relative to the castle, and where he faces.</summary>
+    public (float X, float Z, float Floor, float Facing) Stance => (_pos.X, _pos.Y, _shownFloor, _man.Rotation.Y);
+
     public bool Active => Visible;
 
     public void Enter(float facing)
@@ -224,5 +227,50 @@ public partial class OnFootWalker : Node3D
                 if (!DepotModel.Open(head.Lerp(from, k) - origin)) { from = head.Lerp(from, k - 0.05f); break; }
         }
         return (from, head + look * 6);
+    }
+}
+
+/// <summary>Someone else on foot, as their messages tell it: glides to the last known place, walking while it moves.</summary>
+public partial class RemoteWalker : Node3D
+{
+    private Soldier _man = null!;
+    private MeshInstance3D _crate = null!;
+    private Vector3 _to;
+    private float _facing, _phase;
+    public int PlayerId { get; private set; }
+    /// <summary>Seconds since the last message: a walker sends ten a second.</summary>
+    public double Silent { get; private set; }
+
+    public static RemoteWalker Create(string nick, int playerId, Color team, Artillery.Core.PlayerLook look)
+    {
+        var w = new RemoteWalker { PlayerId = playerId };
+        w._man = Soldier.Create(team, Outfit.Gunner, 0.37f, look);
+        w.AddChild(w._man);
+        w._man.AddChild(w._crate = AmmoView.CrateMesh());
+        w._man.AddChild(BaseView.NameTag(nick, team, new Vector3(0, 2.15f, 0)));
+        return w;
+    }
+
+    public void Hear(Vector3 at, float facing, bool carrying)
+    {
+        bool first = _to == default;
+        (_to, _facing, _crate.Visible, Silent) = (at, facing, carrying, 0);
+        if (first) _man.Position = at;
+    }
+
+    public override void _Process(double delta)
+    {
+        float dt = (float)delta;
+        Silent += delta;
+        var gap = _to - _man.Position;
+        _man.Rotation = new Vector3(0, Mathf.LerpAngle(_man.Rotation.Y, _facing, Mathf.Min(1, dt * 12)), 0);
+        if (new Vector2(gap.X, gap.Z).Length() > 0.05f)
+        {
+            _phase += dt * 3.2f * Mathf.Tau / 1.9f;
+            var gait = Pose.Walk(_phase);
+            _man.Snap(_crate.Visible ? gait.WithArms(AmmoView.HoldCrate) : gait);
+        }
+        else _man.Target = _crate.Visible ? AmmoView.HoldCrate : Pose.Stand;
+        _man.Position = _man.Position.Lerp(_to, Mathf.Min(1, dt * 12));
     }
 }

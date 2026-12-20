@@ -190,6 +190,8 @@ public static class Localization
         ["settings.fullscreen"] = ("На весь екран", "Fullscreen"),
         ["settings.resolution"] = ("Розмір вікна", "Window size"),
         ["settings.trees"] = ("Густота лісу", "Forest density"),
+        ["settings.minimap"] = ("Мінікарта", "Minimap"),
+        ["settings.off"] = ("вимкнено", "off"),
         ["settings.fog"] = ("Об'ємний туман", "Volumetric fog"),
         ["settings.mouse"] = ("Чутливість миші", "Mouse sensitivity"),
         ["settings.vol_master"] = ("Гучність: загальна", "Volume: master"),
