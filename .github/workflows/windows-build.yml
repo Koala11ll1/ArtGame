@@ -55,4 +55,4 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
-        run: gh release create "$GITHUB_REF_NAME" build/NightArtillery-windows.zip --repo Koala11ll1/NightArtillery-releases --title "$GITHUB_REF_NAME" --notes "Unzip and run NightArtillery.exe."
+        run: gh release create "$GITHUB_REF_NAME" build/NightArtillery-windows.zip --repo Koala11ll1/NightArtillery-releases --latest --title "$GITHUB_REF_NAME" --notes "Unzip and run NightArtillery.exe."
