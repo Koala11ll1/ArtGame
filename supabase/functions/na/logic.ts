@@ -69,14 +69,40 @@ async function profile(db: Db, userId: number) {
   };
 }
 
-async function register(db: Db, body: Body, ip: string) {
+async function sendCode(db: Db, mail: Mail, email: string, subject: string, unasked: string) {
+  const code = String(randomInt(10 ** 6)).padStart(6, "0");
+  await mail(email, subject, `Код: ${code}\n\nВін діє 15 хвилин. ${unasked}`);
+  await db(`insert into na_codes(email, code, expires, tries) values($1, $2, $3, 0)
+    on conflict(email) do update set code = excluded.code, expires = excluded.expires, tries = 0`,
+    [email, sha(code), now() + CODE_LIFE]);
+}
+
+async function checkCode(db: Db, body: Body, email: string, ip: string) {
+  const code = textOf(body, "code", 10).trim();
+  await limit(db, "confirm_ip", ip, 30, 900);
+  // counting the try and reading the code is one statement, so parallel guesses cannot exceed five
+  const [row] = await db(`update na_codes set tries = tries + 1
+    where email = $1 and tries < 5 and expires > $2 returning code`, [email, now()]);
+  if (!row || row.code !== sha(code)) throw new Refused("bad_code");
+}
+
+/** Without a code: mails one to the address. With it: creates the account. */
+async function register(db: Db, body: Body, ip: string, mail: Mail) {
   const email = emailOf(body), nick = nickOf(body), password = newPassword(body);
   if (!EMAIL.test(email)) throw new Refused("bad_email");
   const length = [...nick].length;
   if (length < 2 || length > 16 || /\p{C}/u.test(nick)) throw new Refused("bad_nick");
-  await limit(db, "register", ip, 10, 3600);
   const [{ n }] = await db("select count(*) as n from na_users");
   if (Number(n) >= MAX_ACCOUNTS) throw new Refused("too_many");
+  if (!body.code) {
+    await limit(db, "register", ip, 10, 3600);
+    await limit(db, "register_mail", email, 3, 900);
+    if ((await db("select 1 from na_users where email = $1", [email])).length) throw new Refused("email_taken");
+    if ((await db("select 1 from na_users where nick_key = $1", [nick.toLowerCase()])).length) throw new Refused("nick_taken");
+    await sendCode(db, mail, email, "Нічна артилерія: підтвердження пошти", "Якщо ти не реєструвався, нічого не роби.");
+    return {};
+  }
+  await checkCode(db, body, email, ip);
   const salt = newSalt();
   const gameKey = String((randomBytes(8).readBigUInt64BE() >> 2n) + 1n);
   const [created] = await db(`insert into na_users(email, nick, nick_key, salt, hash, game_key)
@@ -86,6 +112,7 @@ async function register(db: Db, body: Body, ip: string) {
     const taken = await db("select 1 from na_users where email = $1", [email]);
     throw new Refused(taken.length ? "email_taken" : "nick_taken");
   }
+  await db("delete from na_codes where email = $1", [email]);
   return await signIn(db, Number(created.id));
 }
 
@@ -105,22 +132,13 @@ async function resetRequest(db: Db, body: Body, ip: string, mail: Mail) {
   await limit(db, "reset", email, 3, 900);
   await limit(db, "reset_ip", ip, 10, 900);
   if (!(await db("select 1 from na_users where email = $1", [email])).length) throw new Refused("no_account");
-  const code = String(randomInt(10 ** 6)).padStart(6, "0");
-  await mail(email, "Нічна артилерія: код для нового пароля",
-    `Код: ${code}\n\nВін діє 15 хвилин. Якщо ти не просив міняти пароль, нічого не роби.`);
-  await db(`insert into na_codes(email, code, expires, tries) values($1, $2, $3, 0)
-    on conflict(email) do update set code = excluded.code, expires = excluded.expires, tries = 0`,
-    [email, sha(code), now() + CODE_LIFE]);
+  await sendCode(db, mail, email, "Нічна артилерія: код для нового пароля", "Якщо ти не просив міняти пароль, нічого не роби.");
   return {};
 }
 
 async function resetConfirm(db: Db, body: Body, ip: string) {
-  const email = emailOf(body), code = textOf(body, "code", 10).trim(), password = newPassword(body);
-  await limit(db, "confirm_ip", ip, 30, 900);
-  // counting the try and reading the code is one statement, so parallel guesses cannot exceed five
-  const [row] = await db(`update na_codes set tries = tries + 1
-    where email = $1 and tries < 5 and expires > $2 returning code`, [email, now()]);
-  if (!row || row.code !== sha(code)) throw new Refused("bad_code");
+  const email = emailOf(body), password = newPassword(body);
+  await checkCode(db, body, email, ip);
   const salt = newSalt();
   const [u] = await db("update na_users set salt = $1, hash = $2 where email = $3 returning id",
     [salt, scrypt(password, salt), email]);

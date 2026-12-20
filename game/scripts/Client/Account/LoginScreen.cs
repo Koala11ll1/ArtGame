@@ -9,11 +9,11 @@ namespace NightArtillery.Client;
 /// <summary>Covers the main menu until the player signs in: sign in, register, or a new password by mail.</summary>
 public partial class LoginScreen : CanvasLayer
 {
-    private enum Form { SignIn, Register, Forgot, NewPassword }
+    private enum Form { SignIn, Register, Confirm, Forgot, NewPassword }
 
     private App _app = null!;
     private VBoxContainer _col = null!;
-    private string _email = "";
+    private string _email = "", _nick = "", _password = "";
     private bool _offline;
     private bool _agreed;
 
@@ -107,10 +107,10 @@ public partial class LoginScreen : CanvasLayer
             return field;
         }
 
-        LineEdit? nick = form == Form.Register ? Field("acc.nick", NetCodec.MaxNameLength) : null;
+        LineEdit? nick = form == Form.Register ? Field("acc.nick", NetCodec.MaxNameLength, text: _nick) : null;
         var email = Field("acc.email", 200, text: _email);
-        LineEdit? code = form == Form.NewPassword ? Field("acc.code", 6) : null;
-        LineEdit? password = form == Form.Forgot ? null : Field(form == Form.NewPassword ? "acc.new_password" : "acc.password", 100, secret: true);
+        LineEdit? code = form is Form.NewPassword or Form.Confirm ? Field("acc.code", 6) : null;
+        LineEdit? password = form is Form.Forgot or Form.Confirm ? null : Field(form == Form.NewPassword ? "acc.new_password" : "acc.password", 100, secret: true);
 
         Button submit = null!;
         async Task Send()
@@ -118,12 +118,14 @@ public partial class LoginScreen : CanvasLayer
             // No account without both declarations. Nothing about the answer is stored or sent: it could be used against the player.
             if (form == Form.Register && !_agreed) { OpenDeclaration(() => _ = Send()); return; }
             _email = email.Text.Trim();
+            if (form == Form.Register) (_nick, _password) = (nick!.Text, password!.Text);
             submit.Disabled = true;
             status.Text = T("acc.wait");
             var reply = form switch
             {
                 Form.SignIn => await AccountService.Call("login", new { email = _email, password = password!.Text }),
-                Form.Register => await AccountService.Call("register", new { email = _email, nick = nick!.Text, password = password!.Text }),
+                Form.Register => await AccountService.Call("register", new { email = _email, nick = _nick, password = _password }),
+                Form.Confirm => await AccountService.Call("register", new { email = _email, nick = _nick, password = _password, code = code!.Text.Trim() }),
                 Form.Forgot => await AccountService.Call("reset", new { email = _email }),
                 _ => await AccountService.Call("newpass", new { email = _email, code = code!.Text, password = password!.Text }),
             };
@@ -140,8 +142,9 @@ public partial class LoginScreen : CanvasLayer
                 return;
             }
             if (form == Form.Forgot) { Show(Form.NewPassword, T("acc.code_sent")); return; }
+            if (form == Form.Register && reply.Token == null) { Show(Form.Confirm, T("acc.code_sent")); return; }
             if (reply.Token == null || reply.Me == null) return;
-            _app.SignedIn(reply, form == Form.Register);
+            _app.SignedIn(reply, form == Form.Confirm);
         }
 
         submit = UiStyle.Button(T($"acc.submit.{form}"), () => _ = Send(), 460);
@@ -152,9 +155,10 @@ public partial class LoginScreen : CanvasLayer
 
         void Link(Form to) => _col.AddChild(UiStyle.Button(T($"acc.go.{to}"), () => Show(to), 460));
         if (form == Form.SignIn) { Link(Form.Register); Link(Form.Forgot); }
+        else if (form == Form.Confirm) Link(Form.Register); // a wrong address, or another code
         else Link(Form.SignIn);
         // Only when the service cannot be reached: nobody should be locked out of the game by it
         if (_offline) _col.AddChild(UiStyle.Button(T("acc.offline_play"), QueueFree, 460));
-        email.CallDeferred(Control.MethodName.GrabFocus);
+        (code != null && form == Form.Confirm ? code : email).CallDeferred(Control.MethodName.GrabFocus);
     }
 }

@@ -238,6 +238,8 @@ public static class Localization
             "Note: the author and the studio are not responsible for any punishment of citizens of totalitarian states who may be persecuted for confirming this."),
         ["acc.title.SignIn"] = ("ВХІД", "SIGN IN"),
         ["acc.title.Register"] = ("НОВИЙ АКАУНТ", "NEW ACCOUNT"),
+        ["acc.title.Confirm"] = ("ПІДТВЕРДИ ПОШТУ", "CONFIRM YOUR EMAIL"),
+        ["acc.submit.Confirm"] = ("Підтвердити", "Confirm"),
         ["acc.title.Forgot"] = ("ЗАБУВ ПАРОЛЬ", "FORGOT PASSWORD"),
         ["acc.title.NewPassword"] = ("НОВИЙ ПАРОЛЬ", "NEW PASSWORD"),
         ["acc.submit.SignIn"] = ("Увійти", "Sign in"),

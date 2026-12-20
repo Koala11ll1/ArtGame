@@ -23,15 +23,26 @@ Deno.test("accounts", async () => {
     await handle(db, action, body, token, "1.1.1.1", mail) as [number, any];
   const error = async (action: string, body: object) => (await call(action, "", body))[1].error;
   const reg = (email: string, nick: string, password = "12345678") => ({ email, nick, password });
+  // both steps: ask for the code, then send it back
+  const signUp = async (email: string, nick: string) => {
+    await call("register", "", reg(email, nick));
+    return await call("register", "", { ...reg(email, nick), code: sent.at(-1)!.split(/\s+/)[1] });
+  };
 
-  const [status, a] = await call("register", "", reg("A@x.com ", "Olena"));
+  // nothing is created until the mailed code comes back
+  assert.deepEqual(await call("register", "", reg("A@x.com ", "Olena")), [200, {}]);
+  assert.equal(await error("login", { email: "a@x.com", password: "12345678" }), "wrong_login");
+  const mailed = sent[0].split(/\s+/)[1];
+  assert.equal(await error("register", { ...reg("a@x.com", "Olena"), code: mailed === "000000" ? "111111" : "000000" }), "bad_code");
+  assert.equal(await error("register", { ...reg("z@x.com", "Zed"), code: mailed }), "bad_code");
+  const [status, a] = await call("register", "", { ...reg("A@x.com ", "Olena"), code: mailed });
   assert.equal(status, 200);
   assert.equal(a.me.email, "a@x.com");
   assert.equal(await error("register", reg("a@x.com", "Other")), "email_taken");
   assert.equal(await error("register", reg("b@x.com", "olena")), "nick_taken");
   assert.equal(await error("register", reg("nope", "Bo")), "bad_email");
   assert.equal(await error("register", reg("c@x.com", "Bo", "1")), "weak_password");
-  const b = (await call("register", "", reg("b@x.com", "Petro")))[1];
+  const b = (await signUp("b@x.com", "Petro"))[1];
   assert.equal(await error("login", { email: "a@x.com", password: "wrong" }), "wrong_login");
   const again = (await call("login", "", { email: "a@x.com", password: "12345678" }))[1];
   assert.equal(again.me.gameKey, a.me.gameKey);
@@ -64,7 +75,7 @@ Deno.test("accounts", async () => {
   // reset: wrong code refused, right code changes the password and ends old sessions
   assert.equal(await error("reset", { email: "no@x.com" }), "no_account");
   await call("reset", "", { email: "a@x.com" });
-  const code = sent[0].split(/\s+/)[1];
+  const code = sent.at(-1)!.split(/\s+/)[1];
   const wrong = (right: string) => right === "000000" ? "111111" : "000000";
   const newpass = (email: string, c: string) => ({ email, code: c, password: "new-password" });
   assert.equal(await error("newpass", newpass("a@x.com", wrong(code))), "bad_code");
