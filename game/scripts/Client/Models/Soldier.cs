@@ -221,7 +221,7 @@ public partial class Soldier : Node3D
     {
         var look = FigureLook.For(outfit, breathSeed, picked);
         var s = new Soldier { Name = outfit.ToString(), Outfit = outfit, _breath = breathSeed, Look = look };
-        if (s.BuildRig(team, outfit, look))
+        if (s.BuildRig(team, outfit, look, picked.Character))
         {
             s.Apply(s._current);
             return s;

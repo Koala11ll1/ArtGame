@@ -82,6 +82,7 @@ public partial class ProfilePanel : HBoxContainer
         grid.AddThemeConstantOverride("h_separation", 24);
         grid.AddThemeConstantOverride("v_separation", 14);
         col.AddChild(grid);
+        Pick(grid, "look.character", Look.Character, v => Look with { Character = v });
         Pick(grid, "look.camo", Look.Camo, v => Look with { Camo = v });
         Pick(grid, "look.hat", Look.Hat, v => Look with { Hat = v });
         Pick(grid, "look.kit", Look.Kit, v => Look with { Kit = v });

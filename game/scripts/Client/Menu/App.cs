@@ -25,6 +25,8 @@ public partial class App : Node
     public override void _Ready()
     {
         Settings = Settings.Load();
+        Account = new Account(Settings);
+        Account.Expired += () => { if (_current is MainMenu) AskToSignIn(); };
         _cli = GameArgs.Parse(OS.GetCmdlineUserArgs(), Settings);
         Localization.Install(_cli.Locale);
         UiStyle.InstallTheme();
@@ -57,8 +59,38 @@ public partial class App : Node
         else
         {
             ShowMenu();
+            if (!Account.SignedIn) AskToSignIn();
+            // Keeps friends informed that this player is in the game, and saves hours and achievements
+            var heartbeat = new Godot.Timer { WaitTime = 20, Autostart = true };
+            AddChild(heartbeat);
+            heartbeat.Timeout += () => _ = Account.Sync();
+            _ = Account.Sync();
             _ = Updater.Run(this, () => _current is MainMenu);
         }
+    }
+
+    public Account Account { get; private set; } = null!;
+
+    public void AskToSignIn() => AddChild(LoginScreen.Create(this));
+
+    public void SignedIn(AccountReply reply, bool registered)
+    {
+        Account.SignIn(reply, registered);
+        GetNodeOrNull("Login")?.QueueFree();
+        ShowMenu();
+        _ = Account.Sync();
+    }
+
+    public async System.Threading.Tasks.Task SignOut()
+    {
+        await Account.SignOut();
+        ShowMenu();
+        AskToSignIn();
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_current is Main) Account?.AddPlayTime(delta);
     }
 
     /// <summary>Main menu. Leaves any network game (a host's server closes with it).</summary>
@@ -66,6 +98,7 @@ public partial class App : Node
     {
         Net.Stop();
         Swap(MainMenu.Create(this, notice));
+        _ = Account.Sync(); // what the match just earned
     }
 
     // ───────────── Network ─────────────

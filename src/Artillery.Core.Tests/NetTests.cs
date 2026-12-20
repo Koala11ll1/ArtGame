@@ -240,7 +240,7 @@ public class NetTests
         var net = new Net(fillTo: 2);
         var a = net.Join(10, "A");
         var b = net.Join(11, "B");
-        var look = new PlayerLook(CamoStyle.Winter, HatStyle.Beanie, KitStyle.Both, StoneStyle.Basalt, RoofStyle.Copper, TowerStyle.Spire, BannerStyle.Cross);
+        var look = new PlayerLook(CamoStyle.Winter, HatStyle.Beanie, KitStyle.Both, StoneStyle.Basalt, RoofStyle.Copper, TowerStyle.Spire, BannerStyle.Cross, CharacterStyle.Medic);
         b.Send(new SetProfile("a", Team.Red, look));
         net.Pump();
         Assert.Equal("a 2", a.Lobby!.Players[1].Name);
@@ -256,6 +256,22 @@ public class NetTests
         net.Server.BackToLobby();
         net.Pump();
         Assert.Equal(Team.Red, back.Lobby!.Players[back.Lobby.You].Team);
+    }
+
+    [Fact]
+    public void AnAccountKeyTakesTheBaseBackFromAnotherComputer()
+    {
+        var net = new Net();
+        net.Join(10, "Host");
+        net.Join(11, "Olena", 42);
+        net.Join(12, "Copy", 42); // the same account twice: only one seat gets the key
+        net.Server.StartMatch();
+        net.Pump();
+        Assert.Equal(42UL, net.Clients[11].RejoinKey);
+        Assert.NotEqual(42UL, net.Clients[12].RejoinKey);
+        net.Leave(11);
+        var back = net.Join(13, "Olena", 42); // a fresh install knows only the account
+        Assert.Equal(1, back.LocalId);
     }
 
     [Fact]

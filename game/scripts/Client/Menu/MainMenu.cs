@@ -12,7 +12,7 @@ public partial class MainMenu : Node
     private App _app = null!;
     private Control _root = null!;
     private Control? _side;
-    private enum Side { None, NewGame, Multiplayer, Settings, Achievements }
+    private enum Side { None, NewGame, Multiplayer, Settings, Achievements, Account }
     private string? _notice;
     private Side _open = Side.None;
 
@@ -74,6 +74,20 @@ public partial class MainMenu : Node
         foot.GrowVertical = Control.GrowDirection.Begin;
         _root.AddChild(foot);
 
+        // The account tab, apart from the game's buttons
+        if (_app.Settings.Token != "" || !_app.Scripted)
+        {
+            var me = UiStyle.Button(_app.Account.SignedIn ? $"● {_app.Settings.Nick}" : T("acc.title.SignIn"), () =>
+            {
+                if (_app.Account.SignedIn) Toggle(Side.Account);
+                else _app.AskToSignIn();
+            }, 300);
+            me.SetAnchorsPreset(Control.LayoutPreset.TopRight);
+            me.GrowHorizontal = Control.GrowDirection.Begin;
+            me.Position = new Vector2(-330, 24);
+            _root.AddChild(me);
+        }
+
         var open = _open;
         _open = Side.None;
         if (open != Side.None) Toggle(open);
@@ -107,6 +121,11 @@ public partial class MainMenu : Node
     }
 
     /// <summary>Dev (menu screenshots).</summary>
+    public void OpenAccount()
+    {
+        if (_open != Side.Account) Toggle(Side.Account);
+    }
+
     public void OpenAchievements()
     {
         if (_open != Side.Achievements) Toggle(Side.Achievements);
@@ -123,9 +142,10 @@ public partial class MainMenu : Node
             Side.NewGame => NewGamePanel(),
             Side.Multiplayer => MultiplayerPanel(),
             Side.Achievements => AchievementsPanel(),
+            Side.Account => AccountPanel.Create(_app, () => Toggle(Side.Achievements)),
             _ => SettingsForm(),
         };
-        panel.Position = side switch { Side.Multiplayer => new Vector2(780, 110), Side.Achievements => new Vector2(780, 90), _ => new Vector2(600, 330) };
+        panel.Position = side switch { Side.Multiplayer => new Vector2(780, 110), Side.Achievements => new Vector2(780, 90), Side.Account => new Vector2(1180, 90), _ => new Vector2(600, 330) };
         _root.AddChild(panel);
         _side = panel;
     }
@@ -275,7 +295,11 @@ public partial class MainMenu : Node
         var top = new GridContainer { Columns = 2 };
         top.AddThemeConstantOverride("h_separation", 24);
         col.AddChild(top);
-        var name = new LineEdit { Text = s.Name, MaxLength = NetCodec.MaxNameLength, CustomMinimumSize = new Vector2(260, 0) };
+        var name = new LineEdit
+        {
+            Text = s.Name, MaxLength = NetCodec.MaxNameLength, CustomMinimumSize = new Vector2(260, 0),
+            Editable = !_app.Account.SignedIn, // the account's nick
+        };
         Row(top, "menu.name", name);
         var error = UiStyle.Label("", 17, UiStyle.Danger);
         error.AutowrapMode = TextServer.AutowrapMode.WordSmart;
@@ -292,13 +316,92 @@ public partial class MainMenu : Node
             error.Visible = true;
         }
 
-        // Host
-        col.AddChild(new HSeparator());
-        col.AddChild(UiStyle.Label(T("mp.host_title"), 24, UiStyle.Accent));
+        // Join: the first thing seen
+        var joining = new VBoxContainer();
+        joining.AddThemeConstantOverride("separation", 12);
+        joining.AddChild(UiStyle.Label(T("mp.join_title"), 24, UiStyle.Accent));
+        joining.AddChild(UiStyle.Label(T("mp.public_list"), 17, UiStyle.Dim));
+        var open = new VBoxContainer();
+        open.AddThemeConstantOverride("separation", 6);
+        joining.AddChild(open);
+        open.AddChild(UiStyle.Label(T("mp.public_loading"), 17, UiStyle.Dim));
+        async void Refresh()
+        {
+            var found = await Net.PublicList.Fetch();
+            if (!IsInstanceValid(open)) return; // the menu has moved on
+            foreach (var c in open.GetChildren()) c.QueueFree();
+            if (found is not { Count: > 0 })
+                open.AddChild(UiStyle.Label(T(found == null ? "mp.public_off" : "mp.lan_none"), 17, UiStyle.Dim));
+            foreach (var f in found ?? new())
+            {
+                bool old = f.Protocol != NetCodec.Protocol;
+                var b = UiStyle.Button(T("mp.lan_entry", f.Name, f.Players) + (f.InMatch ? $"  ·  {T("mp.lan_busy")}" : "")
+                    + (old ? $"  ·  {T("mp.public_old")}" : ""), () => Join(f.Address));
+                b.Alignment = HorizontalAlignment.Left;
+                b.Disabled = f.InMatch || old;
+                open.AddChild(b);
+            }
+        }
+        var refresh = new Timer { WaitTime = 10, Autostart = true };
+        panel.AddChild(refresh);
+        refresh.Timeout += Refresh;
+        Refresh();
+
+        joining.AddChild(UiStyle.Label(T("mp.lan"), 17, UiStyle.Dim));
+        var lan = new VBoxContainer();
+        lan.AddThemeConstantOverride("separation", 6);
+        joining.AddChild(lan);
+        var browser = new Net.LanBrowser { Name = "LanBrowser" };
+        panel.AddChild(browser);
+        string shown = "-";
+        var timer = new Timer { WaitTime = 0.5, Autostart = true };
+        panel.AddChild(timer);
+        timer.Timeout += () =>
+        {
+            var found = browser.Servers.OrderBy(f => f.Address).ToList();
+            string key = string.Join("|", found.Select(f => $"{f.Address}{f.Server.Players}{f.Server.InMatch}"));
+            if (key == shown) return;
+            shown = key;
+            foreach (var c in lan.GetChildren()) c.QueueFree();
+            if (found.Count == 0) lan.AddChild(UiStyle.Label(T("mp.lan_none"), 17, UiStyle.Dim));
+            foreach (var f in found)
+            {
+                string text = T("mp.lan_entry", f.Server.Name, f.Server.Players) + (f.Server.InMatch ? $"  ·  {T("mp.lan_busy")}" : "")
+                              + $"  ·  {f.Address}";
+                var b = UiStyle.Button(text, () => Join(f.Address));
+                b.Alignment = HorizontalAlignment.Left;
+                b.Disabled = f.Server.InMatch;
+                lan.AddChild(b);
+            }
+        };
+        joining.AddChild(new HSeparator());
+        joining.AddChild(UiStyle.Label(T("mp.by_address"), 17, UiStyle.Dim));
+        var joinRow = new HBoxContainer();
+        joinRow.AddThemeConstantOverride("separation", 16);
+        joining.AddChild(joinRow);
+        var address = new LineEdit
+        {
+            Text = s.LastAddress, PlaceholderText = T("mp.address_hint"), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+        };
+        joinRow.AddChild(address);
+        void Join(string text)
+        {
+            if (LanDiscovery.ParseAddress(text) is not { } a) { Error(T("mp.bad_address")); return; }
+            s.LastAddress = text.Trim();
+            string n = Name();
+            s.Save();
+            _app.JoinGame(a.Host, a.Port, n);
+        }
+        address.TextSubmitted += Join;
+        joinRow.AddChild(UiStyle.Button(T("mp.connect"), () => Join(address.Text), 220));
+        // Host: opened by its button, in place of the server list
+        var hosting = new VBoxContainer { Visible = false };
+        hosting.AddThemeConstantOverride("separation", 12);
+        hosting.AddChild(UiStyle.Label(T("mp.host_title"), 24, UiStyle.Accent));
         var hostGrid = new GridContainer { Columns = 2 };
         hostGrid.AddThemeConstantOverride("h_separation", 24);
         hostGrid.AddThemeConstantOverride("v_separation", 10);
-        col.AddChild(hostGrid);
+        hosting.AddChild(hostGrid);
         var port = new SpinBox { MinValue = 1024, MaxValue = 65535, Value = s.Port, CustomMinimumSize = new Vector2(160, 0) };
         Row(hostGrid, "mp.port", port);
         var fill = new HBoxContainer();
@@ -334,85 +437,21 @@ public partial class MainMenu : Node
             else _app.Net.Public = pub;
         }, 240);
         create.SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd;
-        col.AddChild(create);
+        hosting.AddChild(create);
 
-        // Join
         col.AddChild(new HSeparator());
-        col.AddChild(UiStyle.Label(T("mp.join_title"), 24, UiStyle.Accent));
-        var joinRow = new HBoxContainer();
-        joinRow.AddThemeConstantOverride("separation", 16);
-        col.AddChild(joinRow);
-        var address = new LineEdit
-        {
-            Text = s.LastAddress, PlaceholderText = T("mp.address_hint"), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-        };
-        joinRow.AddChild(address);
-        void Join(string text)
-        {
-            if (LanDiscovery.ParseAddress(text) is not { } a) { Error(T("mp.bad_address")); return; }
-            s.LastAddress = text.Trim();
-            string n = Name();
-            s.Save();
-            _app.JoinGame(a.Host, a.Port, n);
-        }
-        address.TextSubmitted += Join;
-        joinRow.AddChild(UiStyle.Button(T("mp.connect"), () => Join(address.Text), 220));
+        col.AddChild(joining);
+        col.AddChild(hosting);
         col.AddChild(error);
-
-        col.AddChild(UiStyle.Label(T("mp.public_list"), 17, UiStyle.Dim));
-        var open = new VBoxContainer();
-        open.AddThemeConstantOverride("separation", 6);
-        col.AddChild(open);
-        open.AddChild(UiStyle.Label(T("mp.public_loading"), 17, UiStyle.Dim));
-        async void Refresh()
+        Button toggle = null!;
+        toggle = UiStyle.Button(T("mp.host_open"), () =>
         {
-            var found = await Net.PublicList.Fetch();
-            if (!IsInstanceValid(open)) return; // the menu has moved on
-            foreach (var c in open.GetChildren()) c.QueueFree();
-            if (found is not { Count: > 0 })
-                open.AddChild(UiStyle.Label(T(found == null ? "mp.public_off" : "mp.lan_none"), 17, UiStyle.Dim));
-            foreach (var f in found ?? new())
-            {
-                bool old = f.Protocol != NetCodec.Protocol;
-                var b = UiStyle.Button(T("mp.lan_entry", f.Name, f.Players) + (f.InMatch ? $"  ·  {T("mp.lan_busy")}" : "")
-                    + (old ? $"  ·  {T("mp.public_old")}" : ""), () => Join(f.Address));
-                b.Alignment = HorizontalAlignment.Left;
-                b.Disabled = f.InMatch || old;
-                open.AddChild(b);
-            }
-        }
-        var refresh = new Timer { WaitTime = 10, Autostart = true };
-        panel.AddChild(refresh);
-        refresh.Timeout += Refresh;
-        Refresh();
-
-        col.AddChild(UiStyle.Label(T("mp.lan"), 17, UiStyle.Dim));
-        var lan = new VBoxContainer();
-        lan.AddThemeConstantOverride("separation", 6);
-        col.AddChild(lan);
-        var browser = new Net.LanBrowser { Name = "LanBrowser" };
-        panel.AddChild(browser);
-        string shown = "-";
-        var timer = new Timer { WaitTime = 0.5, Autostart = true };
-        panel.AddChild(timer);
-        timer.Timeout += () =>
-        {
-            var found = browser.Servers.OrderBy(f => f.Address).ToList();
-            string key = string.Join("|", found.Select(f => $"{f.Address}{f.Server.Players}{f.Server.InMatch}"));
-            if (key == shown) return;
-            shown = key;
-            foreach (var c in lan.GetChildren()) c.QueueFree();
-            if (found.Count == 0) lan.AddChild(UiStyle.Label(T("mp.lan_none"), 17, UiStyle.Dim));
-            foreach (var f in found)
-            {
-                string text = T("mp.lan_entry", f.Server.Name, f.Server.Players) + (f.Server.InMatch ? $"  ·  {T("mp.lan_busy")}" : "")
-                              + $"  ·  {f.Address}";
-                var b = UiStyle.Button(text, () => Join(f.Address));
-                b.Alignment = HorizontalAlignment.Left;
-                b.Disabled = f.Server.InMatch;
-                lan.AddChild(b);
-            }
-        };
+            hosting.Visible = !hosting.Visible;
+            joining.Visible = !hosting.Visible;
+            error.Visible = false;
+            toggle.Text = T(hosting.Visible ? "mp.host_back" : "mp.host_open");
+        }, 320);
+        col.AddChild(toggle);
         timer.EmitSignal(Timer.SignalName.Timeout);
         return panel;
     }

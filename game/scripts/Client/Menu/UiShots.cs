@@ -39,6 +39,31 @@ public static class UiShots
             await Frames(30);
             Shot("menu_multiplayer");
 
+            // With an account service (NA_LIST points at it): the sign-in screen and the account tab
+            if (OS.GetEnvironment("NA_LIST") != "")
+            {
+                app.AskToSignIn();
+                await Frames(6);
+                Shot("login");
+                var mail = $"shot{OS.GetProcessId()}@example.com";
+                var reply = await AccountService.Call("register", new { email = mail, nick = $"Shot{OS.GetProcessId()}", password = "shot-password" });
+                var friend = await AccountService.Call("register", new { email = "f" + mail, nick = $"Pal{OS.GetProcessId()}", password = "shot-password" });
+                await AccountService.Call("friend", new { nick = reply.Me!.Nick }, friend.Token!);
+                app.SignedIn(reply, registered: true);
+                await app.Account.Act("friend", new { nick = friend.Me!.Nick });
+                await app.Account.Chat(friend.Me.Id, "Привіт, граємо ввечері?");
+                ((MainMenu)app.Current!).OpenAccount();
+                await Frames(30);
+                Shot("account");
+                app.Current!.FindChild("AccountPanel", true, false)?.Call(nameof(AccountPanel.OpenFirstChat));
+                await Frames(40);
+                Shot("account_chat");
+                await app.SignOut();
+                await Frames(2); // deferred focus calls need their screens still there
+                app.GetNode("Login").QueueFree();
+                await Frames(2);
+            }
+
             // Host a server and wait for UPnP to give up or succeed
             app.HostGame("Vlad", 7795, 6, new MapStyle(Biome.Desert, DayTime.Day));
             for (int i = 0; i < 60 && app.Net.Upnp.State == Net.PortMapper.Status.Working; i++) await Frames(10);

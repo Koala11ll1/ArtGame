@@ -41,6 +41,12 @@ public sealed class Settings
     public string LastAddress = "";
     /// <summary>Takes the base back in the last online match, even after the game was restarted.</summary>
     public ulong RejoinKey;
+    // The signed-in account (see Account): a session token, never the password
+    public string Token = "", Nick = "", Email = "";
+    public ulong GameKey;
+    /// <summary>The look as the account last had it, to tell a change made here from one made on another computer.</summary>
+    public string AccountLook = "";
+    public double UnsentSeconds;
     /// <summary>The player's soldiers and castle.</summary>
     public Artillery.Core.PlayerLook Look;
 
@@ -76,6 +82,13 @@ public sealed class Settings
         s.FillTo = Math.Clamp((int)cfg.GetValue("net", "fill_to", s.FillTo), 2, 10);
         s.LastAddress = (string)cfg.GetValue("net", "last_address", s.LastAddress);
         s.RejoinKey = (ulong)(long)cfg.GetValue("net", "rejoin_key", 0L);
+        s.Token = (string)cfg.GetValue("account", "token", "");
+        s.Nick = (string)cfg.GetValue("account", "nick", "");
+        s.Email = (string)cfg.GetValue("account", "email", "");
+        s.AccountLook = (string)cfg.GetValue("account", "look", "");
+        s.GameKey = (ulong)(long)cfg.GetValue("account", "game_key", 0L);
+        s.UnsentSeconds = Math.Max(0, (double)cfg.GetValue("account", "unsent_seconds", 0.0));
+        if (s.Token != "") (s.Name, s.RejoinKey) = (s.Nick, s.GameKey);
         try { Artillery.Core.PlayerLook.TryRead(Convert.FromHexString((string)cfg.GetValue("game", "look", "")), out s.Look); }
         catch (FormatException) { } // edited by hand: keep the default look
         if (s.Locale != "uk" && s.Locale != "en") s.Locale = "uk";
@@ -108,6 +121,12 @@ public sealed class Settings
         cfg.SetValue("net", "fill_to", FillTo);
         cfg.SetValue("net", "last_address", LastAddress);
         cfg.SetValue("net", "rejoin_key", (long)RejoinKey);
+        cfg.SetValue("account", "token", Token);
+        cfg.SetValue("account", "nick", Nick);
+        cfg.SetValue("account", "email", Email);
+        cfg.SetValue("account", "game_key", (long)GameKey);
+        cfg.SetValue("account", "look", AccountLook);
+        cfg.SetValue("account", "unsent_seconds", UnsentSeconds);
         cfg.SetValue("game", "look", Convert.ToHexString(Look.ToBytes()));
         foreach (var (id, progress) in Achievements) cfg.SetValue("achievements", id, progress);
         var err = cfg.Save(FilePath);

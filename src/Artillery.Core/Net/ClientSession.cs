@@ -18,7 +18,7 @@ public sealed class ClientSession
     public MatchState? Match { get; private set; }
     public int LocalId { get; private set; } = -1;
     public string Name { get; }
-    /// <summary>Secret that takes this player's base back after a lost connection; changes with every match.</summary>
+    /// <summary>Secret that takes this player's base back after a lost connection; an account keeps the same one.</summary>
     public ulong RejoinKey { get; private set; }
 
     /// <summary>The people at this gun in the running match, and which of them is this client.</summary>

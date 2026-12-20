@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Artillery.Core;
 using Godot;
 
 namespace NightArtillery.Client.Models;
@@ -27,15 +28,29 @@ public partial class Soldier
         "LeftUpLeg", "LeftLeg", "RightUpLeg", "RightLeg", "LeftFoot", "RightFoot",
     };
 
+    // The squad figures (see assets/characters/squad) name the same joints differently
+    private static readonly string[] SquadBones =
+    {
+        "Hips", "Spine", "Head", "UpperArm.L", "Forearm.L", "UpperArm.R", "Forearm.R",
+        "Thigh.L", "Shin.L", "Thigh.R", "Shin.R", "Foot.L", "Foot.R",
+    };
+    private const float SquadScale = 0.95f; // 1.92 m tall as drawn
+    private static readonly Dictionary<string, PackedScene> Squad = new();
+    private float _scale = 1;
+
     private Skeleton3D? _skel;
     private RigBone[] _bones = System.Array.Empty<RigBone>();
     // How much higher the model's hips and waist are than the joints the poses were made for
     private float _hipsLift, _torsoLift;
 
-    private bool BuildRig(Color team, Outfit outfit, FigureLook look)
+    private bool BuildRig(Color team, Outfit outfit, FigureLook look, CharacterStyle character)
     {
         if (!UseRig) return false;
-        var root = Figure.Instantiate<Node3D>();
+        string? squad = outfit == Outfit.Builder ? "Engineer" : character == CharacterStyle.Classic ? null : character.ToString();
+        PackedScene? scene = null;
+        if (squad != null && !Squad.TryGetValue(squad, out scene))
+            Squad[squad] = scene = GD.Load<PackedScene>($"res://assets/characters/squad/{squad}.glb");
+        var root = (scene ?? Figure).Instantiate<Node3D>();
         if (root.FindChild("Skeleton3D", true, false) is not Skeleton3D skel)
         {
             root.Free();
@@ -46,12 +61,14 @@ public partial class Soldier
         // The model looks towards +Z and stands in a T-pose: turn him round and let the arms hang
         var facing = new Quaternion(Vector3.Up, Mathf.Pi);
         root.Quaternion = facing;
+        if (squad != null) root.Scale = Vector3.One * (_scale = SquadScale);
 
         Quaternion Rest(int i)
         {
             if (i < 0) return facing;
             string name = skel.GetBoneName(i);
-            float down = name.EndsWith("LeftArm") || name.EndsWith("LeftForeArm") ? -82
+            float down = squad != null ? ArmDown(skel, name)
+                : name.EndsWith("LeftArm") || name.EndsWith("LeftForeArm") ? -82
                 : name.EndsWith("RightArm") || name.EndsWith("RightForeArm") ? 82 : 0;
             return facing * new Quaternion(Vector3.Back, Mathf.DegToRad(down)) * skel.GetBoneGlobalRest(i).Basis.GetRotationQuaternion();
         }
@@ -59,15 +76,15 @@ public partial class Soldier
         _bones = new RigBone[JointBones.Length];
         for (int j = 0; j < JointBones.Length; j++)
         {
-            int i = skel.FindBone("mixamorig_" + JointBones[j]);
+            int i = skel.FindBone(squad != null ? SquadBones[j] : "mixamorig_" + JointBones[j]);
             _bones[j] = new RigBone(i, Rest(skel.GetBoneParent(i)).Inverse(), Rest(i));
         }
-        _hipsLift = skel.GetBoneGlobalRest(_bones[(int)Joint.Hips].Index).Origin.Y - 0.96f;
-        _torsoLift = skel.GetBoneGlobalRest(_bones[(int)Joint.Torso].Index).Origin.Y - 0.96f;
+        _hipsLift = skel.GetBoneGlobalRest(_bones[(int)Joint.Hips].Index).Origin.Y * _scale - 0.96f;
+        _torsoLift = skel.GetBoneGlobalRest(_bones[(int)Joint.Torso].Index).Origin.Y * _scale - 0.96f;
 
         bool builder = outfit == Outfit.Builder;
         var mats = look.Materials(team);
-        foreach (var child in skel.GetChildren())
+        foreach (var child in squad != null ? new Godot.Collections.Array<Node>() : skel.GetChildren()) // squad figures come painted
         {
             if (child is not MeshInstance3D mi) continue;
             string piece = mi.Name;
@@ -88,7 +105,7 @@ public partial class Soldier
         }
 
         // Team colour: a band round the left upper arm
-        RigBoneMesh(Joint.UpperArmL, new CylinderMesh { TopRadius = 0.078f, BottomRadius = 0.074f, Height = 0.07f, RadialSegments = 12, Rings = 1 },
+        RigBoneMesh(Joint.UpperArmL, new CylinderMesh { TopRadius = squad != null ? 0.105f : 0.078f, BottomRadius = squad != null ? 0.1f : 0.074f, Height = 0.07f, RadialSegments = 12, Rings = 1 },
             new Vector3(0, -0.13f, 0)).MaterialOverride = mats["cloth"];
 
         switch (outfit)
@@ -106,6 +123,15 @@ public partial class Soldier
                 break;
         }
         return true;
+    }
+
+    /// <summary>How far to turn an arm of the rest pose so that it hangs 8° out from the body.</summary>
+    private static float ArmDown(Skeleton3D skel, string bone)
+    {
+        if (!bone.StartsWith("UpperArm") && !bone.StartsWith("Forearm")) return 0;
+        string side = bone[^2..];
+        var d = skel.GetBoneGlobalRest(skel.FindBone("Forearm" + side)).Origin - skel.GetBoneGlobalRest(skel.FindBone("UpperArm" + side)).Origin;
+        return (side == ".L" ? 8 : -8) - Mathf.RadToDeg(Mathf.Atan2(d.X, -d.Y));
     }
 
     private static Material? _orange, _vest;
@@ -151,7 +177,7 @@ public partial class Soldier
 
     private void ApplyRig(in Pose p, float breathe)
     {
-        _skel!.SetBonePosePosition(_bones[(int)Joint.Hips].Index, new Vector3(-p.Sway, p.HipsY + _hipsLift, 0)); // skeleton faces back
+        _skel!.SetBonePosePosition(_bones[(int)Joint.Hips].Index, new Vector3(-p.Sway, p.HipsY + _hipsLift, 0) / _scale); // skeleton faces back
         Turn(Joint.Torso, p.Torso + breathe, 0, p.Twist);
         Turn(Joint.Head, p.Head - breathe, 0, p.Look - p.Twist);
         Turn(Joint.UpperArmL, p.LShoulder, -p.LShoulderOut);

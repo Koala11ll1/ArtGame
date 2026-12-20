@@ -27,6 +27,7 @@ public sealed class ServerSession
         public string? Name;
         public bool Ready;
         public int PlayerId = -1;
+        public ulong Key;
         public double SilentFor;
         public Team Team;
         public PlayerLook Look;
@@ -200,6 +201,7 @@ public sealed class ServerSession
     {
         if (h.Protocol != NetCodec.Protocol) { Reject(p, RejectReason.WrongVersion); return; }
         string name = NetCodec.Name(h.Name);
+        p.Key = h.RejoinKey;
         if (Current == Phase.Match)
         {
             // Only someone who started this match can come back. Their old connection may not have timed out yet.
@@ -308,7 +310,10 @@ public sealed class ServerSession
         {
             p.PlayerId = owners.IndexOf(p.Commander ?? p);
             p.Ready = false;
-            p.Seat = new Seat(BitConverter.ToUInt64(RandomNumberGenerator.GetBytes(8)), p.PlayerId, p.Name!);
+            // A signed-in player brings their account's key and so can come back from any computer.
+            // shortcut: every server a player joins learns that key; give each server its own derived one if strangers' servers become common
+            ulong key = p.Key != 0 && _seats.All(x => x.Key != p.Key) ? p.Key : BitConverter.ToUInt64(RandomNumberGenerator.GetBytes(8));
+            p.Seat = new Seat(key, p.PlayerId, p.Name!);
             _seats.Add(p.Seat);
         }
         for (int i = 0; i < owners.Count; i++)

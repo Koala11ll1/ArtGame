@@ -1,0 +1,100 @@
+using System;
+using System.Threading.Tasks;
+using Artillery.Core;
+using Godot;
+using static NightArtillery.Client.Localization;
+
+namespace NightArtillery.Client;
+
+/// <summary>Covers the main menu until the player signs in: sign in, register, or a new password by mail.</summary>
+public partial class LoginScreen : CanvasLayer
+{
+    private enum Form { SignIn, Register, Forgot, NewPassword }
+
+    private App _app = null!;
+    private VBoxContainer _col = null!;
+    private string _email = "";
+    private bool _offline;
+
+    public static LoginScreen Create(App app) => new() { Name = "Login", Layer = 50, _app = app };
+
+    public override void _Ready()
+    {
+        var back = new ColorRect { Color = new Color(0, 0, 0, 0.75f) };
+        back.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        AddChild(back);
+        var center = new CenterContainer();
+        center.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        back.AddChild(center);
+        var panel = new PanelContainer { CustomMinimumSize = new Vector2(520, 0) };
+        panel.AddThemeStyleboxOverride("panel", UiStyle.Box(new Color(0.03f, 0.04f, 0.06f, 0.97f), 1, 6, 30));
+        center.AddChild(panel);
+        _col = new VBoxContainer();
+        _col.AddThemeConstantOverride("separation", 12);
+        panel.AddChild(_col);
+        Show(Form.SignIn);
+    }
+
+    private void Show(Form form, string? note = null)
+    {
+        foreach (var c in _col.GetChildren()) { _col.RemoveChild(c); c.QueueFree(); }
+        _col.AddChild(UiStyle.Label(T($"acc.title.{form}"), 28, UiStyle.Accent));
+        var status = UiStyle.Label(note ?? "", 17, UiStyle.Danger);
+        status.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+
+        LineEdit Field(string key, int max, bool secret = false, string text = "")
+        {
+            var field = new LineEdit { PlaceholderText = T(key), MaxLength = max, Secret = secret, Text = text };
+            _col.AddChild(field);
+            return field;
+        }
+
+        LineEdit? nick = form == Form.Register ? Field("acc.nick", NetCodec.MaxNameLength) : null;
+        var email = Field("acc.email", 200, text: _email);
+        LineEdit? code = form == Form.NewPassword ? Field("acc.code", 6) : null;
+        LineEdit? password = form == Form.Forgot ? null : Field(form == Form.NewPassword ? "acc.new_password" : "acc.password", 100, secret: true);
+
+        Button submit = null!;
+        async Task Send()
+        {
+            _email = email.Text.Trim();
+            submit.Disabled = true;
+            status.Text = T("acc.wait");
+            var reply = form switch
+            {
+                Form.SignIn => await AccountService.Call("login", new { email = _email, password = password!.Text }),
+                Form.Register => await AccountService.Call("register", new { email = _email, nick = nick!.Text, password = password!.Text }),
+                Form.Forgot => await AccountService.Call("reset", new { email = _email }),
+                _ => await AccountService.Call("newpass", new { email = _email, code = code!.Text, password = password!.Text }),
+            };
+            if (!IsInstanceValid(this) || !IsInstanceValid(submit)) return;
+            submit.Disabled = false;
+            if (reply.Error != null)
+            {
+                status.Text = T($"acc.err.{reply.Error}");
+                if (reply.Error == "offline" && !_offline)
+                {
+                    _offline = true;
+                    Show(form, status.Text);
+                }
+                return;
+            }
+            if (form == Form.Forgot) { Show(Form.NewPassword, T("acc.code_sent")); return; }
+            if (reply.Token == null || reply.Me == null) return;
+            _app.SignedIn(reply, form == Form.Register);
+        }
+
+        submit = UiStyle.Button(T($"acc.submit.{form}"), () => _ = Send(), 460);
+        _col.AddChild(submit);
+        foreach (var field in new[] { nick, email, code, password })
+            if (field != null) field.TextSubmitted += text => _ = Send();
+        _col.AddChild(status);
+
+        void Link(Form to) => _col.AddChild(UiStyle.Button(T($"acc.go.{to}"), () => Show(to), 460));
+        if (form == Form.SignIn) { Link(Form.Register); Link(Form.Forgot); }
+        else Link(Form.SignIn);
+        // Only when the service cannot be reached: nobody should be locked out of the game by it
+        if (_offline) _col.AddChild(UiStyle.Button(T("acc.offline_play"), QueueFree, 460));
+        email.CallDeferred(Control.MethodName.GrabFocus);
+    }
+}

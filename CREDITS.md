@@ -18,3 +18,7 @@ Changes: one wall piece taken from the set, scaled to half, fewer triangles, sma
 
 "Medieval Castle" (https://skfb.ly/oHnHB) by Uğur Yakışık is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/).
 Changes: a tower, the keep and the gatehouse cut out by tools/props/castle.gd, resized to the game's castle, smaller textures.
+
+## Squad (game/assets/characters/squad)
+
+Gunner, Scout, Medic, Engineer and Commander figures, supplied by the project owner (NightArtillery_Squad.zip).
