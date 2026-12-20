@@ -8,7 +8,7 @@ namespace NightArtillery.Client;
 
 /// <summary>
 /// Forests and rocks scattered with MultiMesh, one batch per terrain chunk for culling. The desert gets cacti, dry
-/// bushes and red boulders instead; the mountains keep their trees below the tree line and have more scree.
+/// bushes and red boulders instead. Mountains also get a short-range alpine layer.
 /// </summary>
 public partial class Vegetation : Node3D
 {
@@ -22,18 +22,33 @@ public partial class Vegetation : Node3D
     private void Build(GameMap map, TerrainRenderer terrain, float density)
     {
         if (density <= 0.01f) return;
+        foreach (var spot in map.Spots)
+            _plateaus.Add(new((float)spot.Position.X, (float)spot.Position.Z));
+        _centers = _plateaus.ToArray();
+        terrain.VisibleBasesChanged += UpdateClearings;
         var biome = map.Style.Biome;
         bool desert = biome == Biome.Desert;
-        var meshes = desert
-            ? new[] { CactusMesh(0), CactusMesh(1), BushMesh(), DeadTreeMesh() }
-            : new[] { PineMesh(0), PineMesh(1), FirMesh(), DeadTreeMesh() };
-        var rock = RockMesh();
+        var cache = new MapDetailMeshes();
+        bool mountain = biome == Biome.Mountains;
+        Mesh[] meshes = desert
+            ? [cache.Get("cactus_fork") ?? CactusMesh(0), cache.Get("cactus_hook") ?? CactusMesh(1),
+               cache.Get("scrub_dry") ?? BushMesh(), cache.Get("acacia_dry") ?? DeadTreeMesh()]
+            : mountain
+            ? [cache.Get("pine_wind") ?? PineMesh(0), cache.Get("fir_alpine") ?? FirMesh(),
+               cache.Get("snag_split") ?? DeadTreeMesh()]
+            : [cache.Get("pine_tall") ?? PineMesh(0), cache.Get("pine_wide") ?? PineMesh(1),
+               cache.Get("fir_dense") ?? FirMesh(), cache.Get("snag_split") ?? DeadTreeMesh()];
+        var loadedRock = cache.Get(desert ? "sandstone_step" : mountain ? "granite_split" : "boulder_moss");
+        var rock = loadedRock ?? RockMesh();
         var bunkers = Bunkers.Positions(map);
+        var scatter = new MapDetailScatter(map, terrain, cache, bunkers, Mathf.Min(1, density));
+        scatter.ReserveEarthworks();
         float treeLine = biome == Biome.Mountains ? TerrainRenderer.TreeLine : 215f;
-        // Chance of a rock on flat ground and on steep slopes
-        var (rockFlat, rockSteep) = biome switch { Biome.Desert => (0.012, 0.09), Biome.Mountains => (0.014, 0.11), _ => (0.006, 0.05) };
+        // Halve the old rock chances to compensate for the denser grid.
+        var (rockFlat, rockSteep) = biome switch { Biome.Desert => (0.016, 0.07), Biome.Mountains => (0.011, 0.08), _ => (0.005, 0.04) };
         var rng = new Rng(Rng.Hash(map.Seed, 0x7EE5));
-        float cell = 11f / Mathf.Sqrt(density);
+        float cells = (desert ? 55 : 51) * Mathf.Sqrt(density);
+        float cell = TerrainRenderer.ChunkSize / cells;
         float extent = (float)Balance.MapHalf + 450;
         int chunks = Mathf.CeilToInt(extent * 2 / TerrainRenderer.ChunkSize);
 
@@ -47,49 +62,121 @@ public partial class Vegetation : Node3D
                 var rocks = new List<Transform3D>();
                 var rockColors = new List<Color>();
 
-                for (float z = z0; z < z0 + TerrainRenderer.ChunkSize; z += cell)
-                    for (float x = x0; x < x0 + TerrainRenderer.ChunkSize; x += cell)
+                // Clip partial cells to the chunk so adjacent batches never double-seed a strip.
+                for (int z = 0; z < cells; z++)
+                    for (int x = 0; x < cells; x++)
                     {
-                        double px = x + rng.Range(0, cell), pz = z + rng.Range(0, cell);
-                        float f = terrain.ForestDensity(px, pz);
-                        double h = map.Terrain.HeightAt(px, pz);
-                        var n = map.Terrain.NormalAt(px, pz, 2);
-                        double roll = rng.NextDouble();
-                        if (bunkers.Exists(k => new Vector2((float)px - k.At.X, (float)pz - k.At.Z).Length() < Bunkers.Clearing)) continue;
-
-                        // Sparse lone trees in fields too; in the desert only scattered cacti and bushes.
-                        float p = desert ? 0.03f * (1 - terrain.ClearingAt(px, pz)) : f * 0.95f + 0.025f * (1 - terrain.ClearingAt(px, pz));
-                        if (h > treeLine || n.Y < 0.8) p *= desert ? 0.3f : 0.15f;
-                        if (roll < p && terrain.ClearingAt(px, pz) < 0.05f)
+                        if ((x + 1 > cells || z + 1 > cells) &&
+                            rng.NextDouble() > Math.Min(1, cells - x) * Math.Min(1, cells - z)) continue;
+                        float px = x0 + (x + (float)rng.Range(0, Math.Min(1, cells - x))) * cell;
+                        float pz = z0 + (z + (float)rng.Range(0, Math.Min(1, cells - z))) * cell;
+                        px = Math.Min(px, x0 + TerrainRenderer.ChunkSize - .001f);
+                        pz = Math.Min(pz, z0 + TerrainRenderer.ChunkSize - .001f);
+                        var (h, ny, f) = terrain.Surface(px, pz);
+                        float p = desert ? .095f : Math.Min(1, f * 1.12f + .055f);
+                        float plateau = scatter.Plateau(px, pz, h);
+                        if (!desert) p = Mathf.Max(p, plateau * (mountain ? .09f : .10f));
+                        if (ny < .8f) p *= desert ? .3f : .15f;
+                        else if (h > treeLine) p *= Mathf.Lerp(desert ? .3f : .15f, 1, plateau);
+                        if (rng.NextDouble() < p && (!mountain || plateau > 0 || (h < treeLine && map.Terrain.HeightAt(px, pz) < treeLine)))
                         {
-                            int kind = desert
-                                ? (rng.NextDouble() < 0.5 ? 2 : rng.NextDouble() < 0.1 ? 3 : rng.NextInt(2))
-                                : rng.NextDouble() < 0.06 ? 3 : (rng.NextDouble() < 0.35 ? 2 : rng.NextInt(2));
+                            int kind = Species(biome, rng.NextDouble(), f, h, ny);
                             float s = (float)rng.Range(0.75, 1.35);
+                            if (mountain) s *= 1 - .45f * plateau;
+                            if (!scatter.TryGrid(px, pz, s * (desert ? 1.4f : 1f))) continue;
                             var basis = new Basis(Vector3.Up, (float)rng.Range(0, Math.Tau))
                                 .Scaled(new Vector3(s, s * (float)rng.Range(0.9, 1.15), s));
-                            lists[kind].Add(new Transform3D(basis, new Vector3((float)px, (float)h - 0.3f, (float)pz)));
+                            lists[kind].Add(new Transform3D(basis, new Vector3(px, h - 0.3f, pz)));
                             float tint = (float)rng.Range(0.75, 1.15);
                             colors[kind].Add(new Color(tint, tint * (float)rng.Range(0.92, 1.08), tint, 1));
                         }
-                        else if (rng.NextDouble() < (n.Y < 0.85 ? rockSteep : rockFlat))
+                        else if (rng.NextDouble() < (ny < 0.85 ? rockSteep : rockFlat + .012 * plateau))
                         {
                             float s = (float)rng.Range(0.6, 3.2);
-                            var basis = new Basis(new Vector3((float)rng.Range(-1, 1), 1, (float)rng.Range(-1, 1)).Normalized(), (float)rng.Range(0, Math.Tau))
+                            if (!scatter.TryGrid(px, pz, s * 1.6f)) continue;
+                            // Keep strata upright while retaining the irregular boulder rotations.
+                            var axis = new Vector3((float)rng.Range(-1, 1), 1, (float)rng.Range(-1, 1)).Normalized();
+                            var basis = new Basis(desert ? Vector3.Up : axis, (float)rng.Range(0, Math.Tau))
                                 .Scaled(new Vector3(s, s * (float)rng.Range(0.5, 0.9), s * (float)rng.Range(0.8, 1.3)));
-                            rocks.Add(new Transform3D(basis, new Vector3((float)px, (float)h - s * 0.25f, (float)pz)));
+                            rocks.Add(new Transform3D(basis, new Vector3(px, h - s * 0.25f, pz)));
                             float g = (float)rng.Range(0.8, 1.1);
-                            rockColors.Add(desert ? new Color(g * 1.35f, g * 0.95f, g * 0.7f) : new Color(g, g, g * 0.97f));
+                            if (mountain && h > TerrainRenderer.SnowLine) g *= 1.32f;
+                            rockColors.Add(desert && loadedRock == null ? new Color(g * 1.35f, g * 0.95f, g * 0.7f) : new Color(g, g, g * 0.97f));
                         }
                     }
 
                 for (int k = 0; k < meshes.Length; k++)
-                    AddBatch(meshes[k], lists[k], colors[k], 2200f);
+                    AddBatch(meshes[k], lists[k], colors[k], desert ? (k == 2 ? 420 : 650) : 1660, 75, !desert);
                 AddBatch(rock, rocks, rockColors, 1500f);
             }
+        scatter.Build(this, density);
     }
 
-    private void AddBatch(Mesh mesh, List<Transform3D> xforms, List<Color> colors, float range)
+    private static int Species(Biome biome, double roll, float forest, double height, double normalY)
+    {
+        if (biome == Biome.Desert)
+        {
+            double acacia = .05 + Math.Clamp((72 - height) * .0004, -.035, .035);
+            double fork = .225 + Math.Clamp((height - 78) * .001, -.1, .1);
+            return roll < acacia ? 3 : roll < acacia + .5 ? 2 : roll < acacia + .5 + fork ? 0 : 1;
+        }
+        if (roll < .06) return biome == Biome.Mountains ? 2 : 3;
+        if (biome == Biome.Mountains)
+            return roll < .53 + Math.Clamp((.915 - normalY) * 1.6, -.12, .23) ? 0 : 1;
+        double interior = .15 * (forest - .56);
+        double valley = Math.Clamp((75 - height) * .001, -.07, .07);
+        if (roll < .37 + interior) return 0;
+        return roll < .67 - valley - interior * .4 ? 1 : 2;
+    }
+
+    // A visible castle can be displaced from its public plateau by up to 45 m.
+    // Keep only the variable tail of each batch so reveals and respawns need no rescan of the map.
+    private const float OpenRadius = 45, FullRadius = 110;
+    private readonly List<Vector2> _plateaus = new();
+    private Vector2[] _centers = [];
+    private readonly List<PlateauBatch> _nearby = new();
+    private readonly record struct Candidate(Transform3D Transform, Color Tint, int Spot, float Roll);
+
+    private sealed class PlateauBatch(MultiMesh mesh, int first, List<Candidate> items, int spots)
+    {
+        public void Refresh(Vector2[] centers, int changed)
+        {
+            if ((spots & changed) == 0) return;
+            int index = first;
+            foreach (var item in items)
+            {
+                var p = item.Transform.Origin;
+                float distance = centers[item.Spot].DistanceTo(new(p.X, p.Z));
+                if (item.Roll >= Mathf.SmoothStep(OpenRadius, FullRadius, distance)) continue;
+                mesh.SetInstanceTransform(index, item.Transform);
+                mesh.SetInstanceColor(index++, item.Tint);
+            }
+            mesh.VisibleInstanceCount = index;
+        }
+    }
+
+    private void UpdateClearings(Vector2[] visible, int count)
+    {
+        const float maxOffset = (float)Balance.CircleMaxOffset + .01f;
+        int changed = 0;
+        for (int i = 0; i < _plateaus.Count; i++)
+        {
+            var center = _plateaus[i];
+            for (int j = 0; j < count; j++)
+                if (center.DistanceSquaredTo(visible[j]) <= maxOffset * maxOffset)
+                {
+                    center = visible[j];
+                    break;
+                }
+            if (_centers[i] == center) continue;
+            _centers[i] = center;
+            changed |= 1 << i;
+        }
+        if (changed != 0)
+            foreach (var batch in _nearby) batch.Refresh(_centers, changed);
+    }
+
+    internal void AddBatch(Mesh mesh, List<Transform3D> xforms, List<Color> colors, float range, float margin = 100, bool shadows = true)
     {
         if (xforms.Count == 0) return;
         var mm = new MultiMesh
@@ -99,12 +186,37 @@ public partial class Vegetation : Node3D
             Mesh = mesh,
             InstanceCount = xforms.Count,
         };
+        const float reach = FullRadius + (float)Balance.CircleMaxOffset;
+        int fixedCount = 0, spots = 0;
+        List<Candidate>? nearby = null;
         for (int i = 0; i < xforms.Count; i++)
         {
-            mm.SetInstanceTransform(i, xforms[i]);
-            mm.SetInstanceColor(i, colors[i]);
+            var p = xforms[i].Origin;
+            int spot = 0;
+            while (spot < _plateaus.Count && _plateaus[spot].DistanceSquaredTo(new(p.X, p.Z)) > reach * reach)
+                spot++;
+            if (spot == _plateaus.Count)
+            {
+                mm.SetInstanceTransform(fixedCount, xforms[i]);
+                mm.SetInstanceColor(fixedCount++, colors[i]);
+                continue;
+            }
+            spots |= 1 << spot;
+            // Stable spatial thinning without consuming the biome's RNG stream.
+            ulong hash = Rng.Hash(BitConverter.SingleToUInt32Bits(p.X), BitConverter.SingleToUInt32Bits(p.Z));
+            (nearby ??= new()).Add(new(xforms[i], colors[i], spot, (hash & 65535) / 65536f));
         }
-        AddChild(new MultiMeshInstance3D { Multimesh = mm, VisibilityRangeEnd = range, VisibilityRangeEndMargin = 100 });
+        if (nearby != null)
+        {
+            var batch = new PlateauBatch(mm, fixedCount, nearby, spots);
+            _nearby.Add(batch);
+            batch.Refresh(_centers, spots);
+        }
+        AddChild(new MultiMeshInstance3D
+        {
+            Multimesh = mm, VisibilityRangeEnd = range, VisibilityRangeEndMargin = margin,
+            CastShadow = shadows ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off
+        });
     }
 
     // ─────────────── Meshes ───────────────

@@ -34,17 +34,20 @@ public partial class TerrainRenderer : Node3D
         return r;
     }
 
+    internal event Action<Vector2[], int>? VisibleBasesChanged;
+
     /// <summary>Bases whose depot stairs are open: the ground over them is not drawn.</summary>
     public void SetHoles(IEnumerable<Vector3> bases)
     {
         var at = new Vector2[Balance.MaxPlayers];
         int n = 0;
         foreach (var b in bases) at[n++] = new Vector2(b.X, b.Z);
+        VisibleBasesChanged?.Invoke(at, n);
         _material.SetShaderParameter("holes", at);
         _material.SetShaderParameter("hole_count", n);
     }
 
-    /// <summary>Mountain map: snow above this height, no trees above <see cref="TreeLine"/>.</summary>
+    /// <summary>Mountain map: snow above this height, normal tree limit at <see cref="TreeLine"/>.</summary>
     public const float SnowLine = 245f;
     public const float TreeLine = 190f;
 
@@ -56,11 +59,11 @@ public partial class TerrainRenderer : Node3D
         double d = Mathf.SmoothStep(0.47f, 0.62f, (float)n);
         if (_map.Style.Biome == Biome.Mountains)
             d *= 1 - Mathf.SmoothStep(TreeLine - 40, TreeLine, (float)_map.Terrain.HeightAt(x, z));
-        // No forest right next to bases
+        // Thin the canopy on the plateau. Vegetation handles the actual gun clearance.
         foreach (var s in _map.Spots)
         {
             double dist = Vec3.HorizontalDistance(new Vec3(x, 0, z), s.Position);
-            d *= Mathf.SmoothStep(110f, 180f, (float)dist);
+            d *= .10f + .90f * Mathf.SmoothStep(110f, 180f, (float)dist);
         }
         return (float)d;
     }
@@ -71,7 +74,7 @@ public partial class TerrainRenderer : Node3D
         foreach (var s in _map.Spots)
         {
             double dist = Vec3.HorizontalDistance(new Vec3(x, 0, z), s.Position);
-            c = Mathf.Max(c, 1f - Mathf.SmoothStep(75f, 125f, (float)dist));
+            c = Mathf.Max(c, 1f - Mathf.SmoothStep(30f, 155f, (float)dist));
         }
         return c;
     }
@@ -83,7 +86,7 @@ public partial class TerrainRenderer : Node3D
         const float edge = 0.1f;
         material.SetShaderParameter("hole_rect", new Vector4(DepotModel.StairX0 - edge, DepotModel.StairZ0 - edge, DepotModel.StairX1 + edge, DepotModel.StairZ1 + edge));
         // Ground textures made by tools/textures/terrain_textures.py; without them the shader keeps its procedural look.
-        foreach (var layer in new[] { "grass", "dirt", "rock", "forest", "sand" })
+        foreach (var layer in new[] { "grass", "dirt", "rock", "cliff", "forest", "sand" })
             foreach (var kind in new[] { "albedo", "normal" })
             {
                 string path = $"res://assets/textures/terrain/{layer}_{kind}.png";
@@ -111,6 +114,10 @@ public partial class TerrainRenderer : Node3D
 
         foreach (var data in results)
         {
+            var samples = new Vector3[data.Width * data.Width];
+            for (int k = 0; k < samples.Length; k++)
+                samples[k] = new(data.V[k].Y, data.N[k].Y, data.C[k].G / .9f);
+            _surface[new((int)(data.Origin.X / ChunkSize), (int)(data.Origin.Z / ChunkSize))] = (samples, data.Width);
             var arrays = new Godot.Collections.Array();
             arrays.Resize((int)Mesh.ArrayType.Max);
             arrays[(int)Mesh.ArrayType.Vertex] = data.V;
@@ -130,8 +137,30 @@ public partial class TerrainRenderer : Node3D
         }
     }
 
+    // Reuse the rendered triangles for decoration instead of resampling procedural noise per plant.
+    private readonly Dictionary<Vector2I, (Vector3[] Samples, int Width)> _surface = new();
+
+    internal (float Height, float NormalY, float Forest) Surface(float x, float z)
+    {
+        int cx = Mathf.FloorToInt(x / ChunkSize), cz = Mathf.FloorToInt(z / ChunkSize);
+        var (data, width) = _surface[new Vector2I(cx, cz)];
+        float step = ChunkSize / (width - 1);
+        float u = (x - cx * ChunkSize) / step, v = (z - cz * ChunkSize) / step;
+        int i = Math.Min((int)u, width - 2), j = Math.Min((int)v, width - 2);
+        u -= i;
+        v -= j;
+        int a = i + j * width;
+        var b = data[a + 1];
+        var c = data[a + width];
+        var sample = u + v <= 1
+            ? data[a] * (1 - u - v) + b * u + c * v
+            : data[a + width + 1] * (u + v - 1) + b * (1 - v) + c * (1 - u);
+        return (sample.X, sample.Y, sample.Z);
+    }
+
     private sealed class ChunkData
     {
+        public int Width;
         public Vector3 Origin;
         public Vector3[] V = Array.Empty<Vector3>();
         public Vector3[] N = Array.Empty<Vector3>();
@@ -191,6 +220,6 @@ public partial class TerrainRenderer : Node3D
         Skirt(0, w, true);               // west edge
         Skirt(q, w, false);              // east edge
 
-        return new ChunkData { Origin = origin, V = v.ToArray(), N = nrm.ToArray(), C = col.ToArray(), I = idx.ToArray() };
+        return new ChunkData { Width = w, Origin = origin, V = v.ToArray(), N = nrm.ToArray(), C = col.ToArray(), I = idx.ToArray() };
     }
 }

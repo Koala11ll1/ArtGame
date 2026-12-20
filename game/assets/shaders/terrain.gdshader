@@ -22,6 +22,8 @@ uniform sampler2D dirt_albedo : source_color, filter_linear_mipmap_anisotropic, 
 uniform sampler2D dirt_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D rock_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D rock_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D cliff_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D cliff_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D forest_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D forest_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D sand_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -111,17 +113,24 @@ void fragment() {
 	}
 	dirt *= detail(dirt_albedo, p, dirt_tile, far);
 	forest *= detail(forest_albedo, p, forest_tile, far);
-	rock *= detail(rock_albedo, rock_p, rock_tile, far);
+	float patch_w = smoothstep(0.61, 0.79, n_mid + (n_large - 0.5) * 0.36)
+		* (1.0 - COLOR.r) * (1.0 - COLOR.g);
+	float cliff_w = max(patch_w, smoothstep(rock_slope, rock_slope + 0.16, slope));
+	rock *= mix(detail(rock_albedo, rock_p, rock_tile, far),
+		detail(cliff_albedo, rock_p, 11.0, far), cliff_w);
 
 	float forest_w = clamp(COLOR.g, 0.0, 1.0);
-	float dirt_w = clamp(COLOR.r * (0.7 + 0.6 * n_mid), 0.0, 1.0);
+	float dirt_w = COLOR.r * COLOR.r * (0.25 + 0.55 * n_mid);
 	vec3 c = mix(grass, forest, forest_w);
 	c = mix(c, dirt, dirt_w);
 	float rock_w = smoothstep(rock_slope, rock_slope + 0.18, slope + (n_mid - 0.5) * 0.18);
+	rock_w = max(rock_w, 0.84 * patch_w);
 	c = mix(c, rock, rock_w);
 	c *= ground_tint;
 	float snow_w = smoothstep(snow_line - 25.0, snow_line + 15.0, wpos.y + (n_large - 0.5) * 70.0);
 	snow_w *= 1.0 - smoothstep(0.50, 0.75, slope);
+	// Let patches of textured ground show through on exposed base plateaus.
+	snow_w *= 1.0 - COLOR.r * (0.35 + 0.55 * n_mid);
 	c = mix(c, snow, snow_w);
 	c = mix(c, vec3(0.03, 0.025, 0.02), clamp(COLOR.b, 0.0, 1.0));
 
@@ -134,7 +143,8 @@ void fragment() {
 	vec2 ground_n = biome == 1 ? dnormal(sand_normal, p, sand_tile) : dnormal(grass_normal, p, grass_tile);
 	vec2 tn = mix(ground_n, dnormal(forest_normal, p, forest_tile), forest_w);
 	tn = mix(tn, dnormal(dirt_normal, p, dirt_tile), dirt_w);
-	tn = mix(tn, dnormal(rock_normal, rock_p, rock_tile), rock_w);
+	tn = mix(tn, mix(dnormal(rock_normal, rock_p, rock_tile),
+		1.35 * dnormal(cliff_normal, rock_p, 11.0), cliff_w), rock_w);
 	tn *= (1.0 - snow_w) * (1.0 - far * 0.8) * detail_strength;
 	vec3 n = normalize(wnrm + vec3(h0 - hx, 0.0, h0 - hz) * bump_strength * 0.6 + vec3(tn.x, 0.0, -tn.y) * 0.8);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);

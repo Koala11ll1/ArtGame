@@ -251,6 +251,21 @@ def sand(out):
     save(out, "sand", albedo, height, 6.0)
 
 
+def cliff(out):
+    # Warped bedding planes intersect a finer network of angular fractures.
+    noise = np.random.default_rng(311)
+    y, x = np.indices((N, N)) / N
+    warp = blur(noise.normal(size=x.shape), 14) * 9
+    grit = blur(noise.normal(size=x.shape), 1.2)
+    beds = np.abs(np.sin(np.pi * (9*y + 2*x + warp + .1*grit)))
+    seams = np.abs(np.sin(np.pi * (7*x - 3*y - warp*1.6)))
+    cracks = np.exp(-10*np.minimum(beds, seams))
+    chips = np.round(blur(noise.normal(size=x.shape), 5)*24)/5
+    h = .46*beds + .24*seams - .44*cracks + .28*chips + .17*grit
+    albedo = col([.51,.49,.46]) * (.72 + .72*h)[..., None]
+    save(out, "cliff", albedo, blur(h, .85), 8.5)
+
+
 if __name__ == "__main__":
     out = sys.argv[1] if len(sys.argv) > 1 else "game/assets/textures/terrain"
     os.makedirs(out, exist_ok=True)
@@ -259,3 +274,4 @@ if __name__ == "__main__":
     rock(out)
     forest(out)
     sand(out)
+    cliff(out)

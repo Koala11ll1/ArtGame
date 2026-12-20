@@ -23,12 +23,14 @@ public partial class GarrisonCheck : Node
                     GD.Print("Native material ", mi.Name, " ", mi.Mesh.SurfaceGetMaterial(0)?.ResourceName);
             }
             GD.Print("GARRISON: ", assets.Count);
-            if (assets.Count != 40 || CastleWalk.Floor(13.36f,-6.68f) != null ||
-                CastleWalk.Floor(0,9) != 0 || CastleWalk.Floor(-21.8f,4) != 1)
+            if (assets.Count != 40 || CastleWalk.Floor(13, -5.8f) != null ||
+                CastleWalk.Floor(8.5f, 14) != null || CastleWalk.Floor(7, -20) != null ||
+                CastleWalk.Floor(0, 18) != 0 || CastleWalk.Floor(1, 11.2f) != 0 ||
+                CastleWalk.Floor(-21.8f, 3) != 0 || CastleWalk.Floor(0, 9) != 0 || CastleWalk.Floor(-21.8f,4) != 1)
                 throw new Exception("Placement error");
             var ruins = new CastleRuins();
-            ruins.Add(new CastleRuins.Breach(CastlePart.Hall, 13.36, -6.68, 1000));
-            if (CastleModel.GarrisonBlocks(13.36f, -6.68f, ruins))
+            ruins.Add(new CastleRuins.Breach(CastlePart.Hall, 13, -5.8, 1000));
+            if (CastleModel.GarrisonBlocks(13, -5.8f, ruins))
                 throw new Exception("Destroyed table still blocks walking");
             foreach (var id in Enum.GetValues<WeaponId>())
             {
