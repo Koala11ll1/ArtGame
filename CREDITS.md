@@ -1,9 +1,5 @@
 # Credits
 
-- "Soldier" (https://skfb.ly/6CXJ9) by doctortex is licensed under Creative Commons Attribution 4.0
-  (http://creativecommons.org/licenses/by/4.0/). Changed for this game: smaller textures, no animation or
-  eyelashes, uniform recoloured with the game's camouflage (`tools/soldier/convert.gd`).
-
 ## Props (game/assets/props)
 
 Ammunition and military crates, crates with mines, stone and concrete barricades, jerrycan, WWII bunker scan (San Pedro).

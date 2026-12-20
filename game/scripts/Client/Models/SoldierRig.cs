@@ -5,15 +5,11 @@ using Godot;
 namespace NightArtillery.Client.Models;
 
 /// <summary>
-/// The skinned figure: "Soldier" by doctortex (CC BY 4.0, see CREDITS.md) on a Mixamo skeleton, prepared by
-/// tools/soldier/convert.gd. Gun crews and sentries wear the player's camouflage, builders overalls with an orange
-/// helmet and vest. It is posed by turning bones with the same <see cref="Pose"/> angles as the procedural figure.
+/// The skinned figures of assets/characters/squad: gun crews and sentries are the player's chosen one, builders
+/// engineers. They are posed by turning bones with the same <see cref="Pose"/> angles as the procedural figure.
 /// </summary>
 public partial class Soldier
 {
-    private static PackedScene? _figure;
-    private static PackedScene Figure => _figure ??= GD.Load<PackedScene>("res://assets/characters/soldier.glb");
-
     /// <summary>False falls back to the procedural parts.</summary>
     public static bool UseRig = true;
 
@@ -22,14 +18,7 @@ public partial class Soldier
 
     private enum Joint { Hips, Torso, Head, UpperArmL, ForearmL, UpperArmR, ForearmR, ThighL, ShinL, ThighR, ShinR, FootL, FootR }
 
-    private static readonly string[] JointBones =
-    {
-        "Hips", "Spine", "Head", "LeftArm", "LeftForeArm", "RightArm", "RightForeArm",
-        "LeftUpLeg", "LeftLeg", "RightUpLeg", "RightLeg", "LeftFoot", "RightFoot",
-    };
-
-    // The squad figures (see assets/characters/squad) name the same joints differently
-    private static readonly string[] SquadBones =
+    private static readonly string[] Bones =
     {
         "Hips", "Spine", "Head", "UpperArm.L", "Forearm.L", "UpperArm.R", "Forearm.R",
         "Thigh.L", "Shin.L", "Thigh.R", "Shin.R", "Foot.L", "Foot.R",
@@ -46,11 +35,10 @@ public partial class Soldier
     private bool BuildRig(Color team, Outfit outfit, FigureLook look, CharacterStyle character)
     {
         if (!UseRig) return false;
-        string? squad = outfit == Outfit.Builder ? "Engineer" : character == CharacterStyle.Classic ? null : character.ToString();
-        PackedScene? scene = null;
-        if (squad != null && !Squad.TryGetValue(squad, out scene))
+        string squad = outfit == Outfit.Builder ? "Engineer" : character.ToString();
+        if (!Squad.TryGetValue(squad, out var scene))
             Squad[squad] = scene = GD.Load<PackedScene>($"res://assets/characters/squad/{squad}.glb");
-        var root = (scene ?? Figure).Instantiate<Node3D>();
+        var root = scene.Instantiate<Node3D>();
         if (root.FindChild("Skeleton3D", true, false) is not Skeleton3D skel)
         {
             root.Free();
@@ -61,51 +49,28 @@ public partial class Soldier
         // The model looks towards +Z and stands in a T-pose: turn him round and let the arms hang
         var facing = new Quaternion(Vector3.Up, Mathf.Pi);
         root.Quaternion = facing;
-        if (squad != null) root.Scale = Vector3.One * (_scale = SquadScale);
+        root.Scale = Vector3.One * (_scale = SquadScale);
 
         Quaternion Rest(int i)
         {
             if (i < 0) return facing;
-            string name = skel.GetBoneName(i);
-            float down = squad != null ? ArmDown(skel, name)
-                : name.EndsWith("LeftArm") || name.EndsWith("LeftForeArm") ? -82
-                : name.EndsWith("RightArm") || name.EndsWith("RightForeArm") ? 82 : 0;
+            float down = ArmDown(skel, skel.GetBoneName(i));
             return facing * new Quaternion(Vector3.Back, Mathf.DegToRad(down)) * skel.GetBoneGlobalRest(i).Basis.GetRotationQuaternion();
         }
 
-        _bones = new RigBone[JointBones.Length];
-        for (int j = 0; j < JointBones.Length; j++)
+        _bones = new RigBone[Bones.Length];
+        for (int j = 0; j < Bones.Length; j++)
         {
-            int i = skel.FindBone(squad != null ? SquadBones[j] : "mixamorig_" + JointBones[j]);
+            int i = skel.FindBone(Bones[j]);
             _bones[j] = new RigBone(i, Rest(skel.GetBoneParent(i)).Inverse(), Rest(i));
         }
         _hipsLift = skel.GetBoneGlobalRest(_bones[(int)Joint.Hips].Index).Origin.Y * _scale - 0.96f;
         _torsoLift = skel.GetBoneGlobalRest(_bones[(int)Joint.Torso].Index).Origin.Y * _scale - 0.96f;
 
-        bool builder = outfit == Outfit.Builder;
         var mats = look.Materials(team);
-        foreach (var child in squad != null ? new Godot.Collections.Array<Node>() : skel.GetChildren()) // squad figures come painted
-        {
-            if (child is not MeshInstance3D mi) continue;
-            string piece = mi.Name;
-            if (piece == "Gloves" && !look.Gloves
-                || piece == "Eyewear" && !(look.Glasses || !builder && look.Headgear == Headgear.HelmetGoggles))
-            {
-                mi.Free();
-                continue;
-            }
-            // The model keeps its own textures; the uniform takes the player's camouflage or the builder's colours
-            if (piece is "Tops" or "Bottoms")
-            {
-                var cloth = ForRig(mats[ClothOf(outfit)]);
-                mi.SetSurfaceOverrideMaterial(0, piece == "Tops" && builder ? Vest(cloth) : cloth);
-            }
-            else if (piece == "Hats" && builder)
-                mi.SetSurfaceOverrideMaterial(0, OrangeHelmet(mi.Mesh.SurfaceGetMaterial(0)));
-        }
 
         // Team colour: a band round the left upper arm
-        RigBoneMesh(Joint.UpperArmL, new CylinderMesh { TopRadius = squad != null ? 0.105f : 0.078f, BottomRadius = squad != null ? 0.1f : 0.074f, Height = 0.07f, RadialSegments = 12, Rings = 1 },
+        RigBoneMesh(Joint.UpperArmL, new CylinderMesh { TopRadius = 0.105f, BottomRadius = 0.1f, Height = 0.07f, RadialSegments = 12, Rings = 1 },
             new Vector3(0, -0.13f, 0)).MaterialOverride = mats["cloth"];
 
         switch (outfit)
@@ -132,28 +97,6 @@ public partial class Soldier
         string side = bone[^2..];
         var d = skel.GetBoneGlobalRest(skel.FindBone("Forearm" + side)).Origin - skel.GetBoneGlobalRest(skel.FindBone("UpperArm" + side)).Origin;
         return (side == ".L" ? 8 : -8) - Mathf.RadToDeg(Mathf.Atan2(d.X, -d.Y));
-    }
-
-    private static Material? _orange, _vest;
-
-    /// <summary>The builders' jacket with the orange vest on it.</summary>
-    private static Material Vest(Material jacket)
-    {
-        if (_vest != null) return _vest;
-        var m = (ShaderMaterial)jacket.Duplicate();
-        m.SetShaderParameter("vest", true);
-        return _vest = m;
-    }
-
-    /// <summary>The model's helmet painted: its own surface relief, no camouflage.</summary>
-    private static Material OrangeHelmet(Material source)
-    {
-        if (_orange != null) return _orange;
-        var m = (StandardMaterial3D)source.Duplicate();
-        m.AlbedoTexture = null;
-        m.AlbedoColor = new Color(1.0f, 0.42f, 0.02f);
-        m.Roughness = 0.45f;
-        return _orange = m;
     }
 
     /// <summary>Hangs a prop on a bone. Offsets are in the procedural joint's frame (no rest rotation).</summary>
@@ -201,19 +144,5 @@ public partial class Soldier
         var b = _bones[(int)j];
         var e = Quaternion.FromEuler(new Vector3(Mathf.DegToRad(xDeg), Mathf.DegToRad(yDeg), Mathf.DegToRad(zDeg)));
         _skel!.SetBonePoseRotation(b.Index, b.ParentInv * e * b.Rest);
-    }
-
-    private static readonly Dictionary<Material, Material> RigMats = new();
-
-    /// <summary>Figure shaders read their pattern position from UVs on skinned meshes.</summary>
-    private static Material ForRig(Material m)
-    {
-        if (m is not ShaderMaterial sm || sm.Shader is not { } sh
-            || !(sh.ResourcePath.EndsWith("fabric.gdshader") || sh.ResourcePath.EndsWith("skin.gdshader"))) return m;
-        if (RigMats.TryGetValue(m, out var r)) return r;
-        var d = (ShaderMaterial)sm.Duplicate();
-        d.SetShaderParameter("use_uv_pos", true);
-        RigMats[m] = d;
-        return d;
     }
 }

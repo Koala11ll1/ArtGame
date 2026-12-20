@@ -235,6 +235,17 @@ public class NetTests
     }
 
     [Fact]
+    public void ARemovedCharacterSavedEarlierBecomesTheGunner()
+    {
+        var bytes = default(PlayerLook).ToBytes();
+        bytes[7] = 4;
+        Assert.True(PlayerLook.TryRead(bytes, out var look));
+        Assert.Equal(CharacterStyle.Gunner, look.Character);
+        bytes[7] = 5;
+        Assert.False(PlayerLook.TryRead(bytes, out _));
+    }
+
+    [Fact]
     public void ProfileReachesEveryoneAndNamesStayUnique()
     {
         var net = new Net(fillTo: 2);

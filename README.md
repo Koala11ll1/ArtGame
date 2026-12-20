@@ -94,7 +94,6 @@ src/Artillery.Core        game rules, no Godot dependency
 src/Artillery.Core.Tests  xUnit
 src/Artillery.Sim         console bot match
 game/                     Godot project (client; server wrapper in scripts/Server)
-tools/soldier/convert.gd  builds game/assets/characters/soldier.glb (dev only)
 tools/sculta/             builds game/assets/weapons/{mortar,howitzer,rockets}.glb (dev only)
 docs/HANDOFF.md           state of the project and next steps for a new session
 tools/textures/           generates the tileable terrain textures (dev only)
@@ -104,10 +103,8 @@ Everything visual is procedural: terrain chunks come from `Terrain.HeightAt`, ca
 are built by `MeshBuilder`, materials are shaders in `game/assets/shaders` (masonry, roof tiles,
 planks, worn paint, night sky with moon and stars, fireballs, smoke).
 
-People are the exception: gun crews, sentries and builders are one rigged model, "Soldier" by doctortex
-(CC BY 4.0 — the credit in `CREDITS.md` and the main menu must stay). `tools/soldier/convert.gd` explains how
-`game/assets/characters/soldier.glb` is made from the downloaded files. The game turns its bones from its own poses,
-puts the camouflage or the builders' overalls and orange vest on the uniform and paints the builders' helmets.
+People are the exception: gun crews, sentries and builders are the rigged figures in `game/assets/characters/squad`
+(Gunner, Scout, Medic, Commander; builders are the Engineer). The game turns their bones from its own poses.
 
 The guns (one mortar model for both calibres, the howitzer and the rocket launcher) are text in `tools/sculta/`,
 built with [Sculta](https://github.com/wrong-nebula/sculta) 0.4.7: one mesh per moving part, already in the frame of
