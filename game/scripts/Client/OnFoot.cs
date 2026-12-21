@@ -98,6 +98,38 @@ public static class CastleWalk
         return (from, floor);
     }
 
+    /// <summary>
+    /// Which solid the camera point (castle space) is in: 0 open air, otherwise an id for the ground, wall ring, a tower
+    /// or a building. The on-foot camera stops in front of any solid the head is not itself inside.
+    /// </summary>
+    public static int SolidAt(Vector3 p)
+    {
+        const float Clear = 0.3f; // keep the lens off the stone
+        if (p.Y < 0.15f) return 1;
+        float ax = Mathf.Abs(p.X), az = Mathf.Abs(p.Z);
+        var corner = new Vector2(Mathf.Sign(p.X) * CastleModel.Half, Mathf.Sign(p.Z) * CastleModel.Half);
+        if (new Vector2(p.X, p.Z).DistanceTo(corner) < CastleModel.TowerR + Clear)
+        {
+            float top = Ruins != null && Ruins.TopAt(p.X, p.Z) is var t && t < CastleModel.TowerH ? (float)t : CastleModel.TowerH + 2;
+            return p.Y < top ? 10 + (p.X < 0 ? 0 : 1) + (p.Z < 0 ? 0 : 2) : 0;
+        }
+        float ring = Mathf.Max(ax, az);
+        if (ring > CastleModel.Half - CastleModel.WallT / 2 - Clear && ring < CastleModel.Half + CastleModel.WallT / 2 + Clear)
+        {
+            var wall = ax > az ? p.X < 0 ? CastlePart.West : CastlePart.East : p.Z < 0 ? CastlePart.North : CastlePart.South;
+            float top = Ruins != null ? (float)Ruins.WallTop(wall, ax > az ? p.Z : p.X) : Walk;
+            // A standing wall has a parapet above the walk; the camera may hang over a broken one
+            if (top >= Walk - 0.7f) top = Walk + 1.3f;
+            if (p.Y < top) return 2;
+        }
+        bool In(float cx, float cz, float hx, float hz, float h) =>
+            Mathf.Abs(p.X - cx) < hx + Clear && Mathf.Abs(p.Z - cz) < hz + Clear && p.Y < h;
+        if (In(-10.5f, -10.5f, 5.9f, 5.9f, 17f)) return 3; // keep
+        if (In(0, CastleModel.Half - 1, 6.8f, 2.5f, 12f)) return 4; // gatehouse
+        if (In(11f, -11.5f, 4.3f, 3.6f, 6.5f)) return 5; // hall
+        return 0;
+    }
+
     /// <summary>Where the player appears on leaving the gun: just south of the sandbags.</summary>
     public static readonly Vector2 Start = new(0, 7.4f);
 }
@@ -220,12 +252,23 @@ public partial class OnFootWalker : Node3D
         var head = _man.GlobalPosition + Vector3.Up * 1.6f;
         var look = new Vector3(Mathf.Sin(Yaw) * Mathf.Cos(Pitch), Mathf.Sin(Pitch), -Mathf.Cos(Yaw) * Mathf.Cos(Pitch));
         var from = head - look * Distance + Vector3.Up * 0.5f;
+        var origin = BaseOrigin();
         if (_floor < -0.5f)
         {
             // Under the yard the camera must not leave through a wall
-            var origin = BaseOrigin();
             for (float k = 0.05f; k <= 1; k += 0.05f)
                 if (!DepotModel.Open(head.Lerp(from, k) - origin)) { from = head.Lerp(from, k - 0.05f); break; }
+        }
+        else
+        {
+            // Above ground it stops in front of walls, towers and buildings instead of looking through them
+            int inside = CastleWalk.SolidAt(head - origin);
+            for (float k = 0.05f; k <= 1; k += 0.05f)
+                if (CastleWalk.SolidAt(head.Lerp(from, k) - origin) is var solid && solid != 0 && solid != inside)
+                {
+                    from = head.Lerp(from, Mathf.Max(0.1f, k - 0.05f));
+                    break;
+                }
         }
         return (from, head + look * 6);
     }
