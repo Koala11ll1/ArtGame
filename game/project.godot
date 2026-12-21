@@ -9,6 +9,7 @@ config/description="Multiplayer night artillery game"
 run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.8", "C#", "Forward Plus")
 boot_splash/bg_color=Color(0.02, 0.025, 0.04, 1)
+run/flush_stdout_on_print=true
 
 [debug]
 

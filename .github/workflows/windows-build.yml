@@ -29,7 +29,7 @@ jobs:
           curl -sSL -o templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_mono_export_templates.tpz"
           dir="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable.mono"
           mkdir -p "$dir"
-          unzip -q -j templates.tpz "templates/version.txt" "templates/windows_release_x86_64*" "templates/windows_debug_x86_64*" -d "$dir"
+          unzip -q -j templates.tpz "templates/version.txt" "templates/windows_release_x86_64*" "templates/windows_debug_x86_64*" "templates/linux_release.x86_64" -d "$dir"
           rm templates.tpz
       - name: Test Artillery.Core
         run: dotnet test src/Artillery.Core.Tests --configuration Release
@@ -44,8 +44,20 @@ jobs:
           godot --headless --path game --export-release "Windows Desktop" ../build/windows/NightArtillery.exe
           test -f build/windows/NightArtillery.exe
           cp docs/PLAY_ONLINE.md build/windows/README.txt
-          cp CREDITS.md build/windows/CREDITS.txt
+          cp game/CREDITS.md build/windows/CREDITS.txt
           cd build && zip -qr NightArtillery-windows.zip windows
+      - name: Export Linux server
+        run: |
+          mkdir -p build/server
+          godot --headless --path game --export-release "Linux Server" ../build/server/NightArtillery.x86_64
+          test -f build/server/NightArtillery.x86_64
+          cp docs/SERVER.md build/server/README.md
+          cp game/CREDITS.md build/server/CREDITS.txt
+          cd build/server && zip -qr ../NightArtillery-server-linux.zip .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NightArtillery-server-linux
+          path: build/NightArtillery-server-linux.zip
       - uses: actions/upload-artifact@v4
         with:
           name: NightArtillery-windows
@@ -55,4 +67,4 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
-        run: gh release create "$GITHUB_REF_NAME" build/NightArtillery-windows.zip --repo Koala11ll1/NightArtillery-releases --latest --title "$GITHUB_REF_NAME" --notes "Unzip and run NightArtillery.exe."
+        run: gh release create "$GITHUB_REF_NAME" build/NightArtillery-windows.zip build/NightArtillery-server-linux.zip --repo Koala11ll1/NightArtillery-releases --latest --title "$GITHUB_REF_NAME" --notes "Unzip and run NightArtillery.exe."

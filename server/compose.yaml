@@ -1,0 +1,16 @@
+# docker compose -f server/compose.yaml up -d --build   (after exporting into build/server, see server/Dockerfile)
+services:
+  night-artillery:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    image: night-artillery-server
+    restart: unless-stopped
+    ports:
+      - "7777:7777/udp"
+    # Uncomment to list the server publicly; put the machine's public address here.
+    # command: ["--server", "--port", "7777", "--fill", "6", "--name", "My room", "--public", "203.0.113.5:7777"]
+    volumes:
+      - logs:/home/app/.local/share/godot/app_userdata/Night Artillery/logs
+volumes:
+  logs:
