@@ -58,6 +58,14 @@ public static class Updater
             await using (var from = await http.GetStreamAsync(found.Url))
             await using (var to = File.Create(zip))
                 await from.CopyToAsync(to);
+            if (Update.SigningEnabled)
+            {
+                // A release that is not signed with our key is never installed, whoever uploaded it
+                var signature = await http.GetByteArrayAsync(found.Url + ".sig");
+                await using var check = File.OpenRead(zip);
+                if (!Update.Verify(check, signature, Update.PublicKey)) throw new InvalidDataException("The update's signature does not match.");
+            }
+            else GD.Print("Update: release signing is off (Update.PublicKey is empty), installing unchecked.");
             var unpacked = Path.Combine(temp, "new");
             await Task.Run(() => ZipFile.ExtractToDirectory(zip, unpacked));
             var source = Path.Combine(unpacked, "windows");

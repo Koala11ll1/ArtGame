@@ -62,9 +62,23 @@ jobs:
         with:
           name: NightArtillery-windows
           path: build/NightArtillery-windows.zip
+      # The game installs only updates signed with this key once Update.PublicKey is set (tools/release/make_signing_key.sh)
+      - name: Sign
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          if [ -z "$RELEASE_SIGNING_KEY" ]; then
+            # once the game checks signatures, an unsigned release would never reach anyone
+            if ! grep -q 'PublicKey = "";' src/Artillery.Core/Update.cs; then echo "::error::Update.PublicKey is set but the RELEASE_SIGNING_KEY secret is missing"; exit 1; fi
+            echo "No RELEASE_SIGNING_KEY secret: releasing unsigned"; exit 0
+          fi
+          umask 077
+          printf '%s\n' "$RELEASE_SIGNING_KEY" > "$RUNNER_TEMP/sign.pem"
+          openssl dgst -sha256 -sign "$RUNNER_TEMP/sign.pem" -out build/NightArtillery-windows.zip.sig build/NightArtillery-windows.zip
+          rm "$RUNNER_TEMP/sign.pem"
       # the game updates itself from this public repo; this one stays private
       - name: Release
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
-        run: gh release create "$GITHUB_REF_NAME" build/NightArtillery-windows.zip build/NightArtillery-server-linux.zip --repo Koala11ll1/NightArtillery-releases --latest --title "$GITHUB_REF_NAME" --notes "Unzip and run NightArtillery.exe."
+        run: gh release create "$GITHUB_REF_NAME" build/NightArtillery-windows.zip build/NightArtillery-server-linux.zip $(ls build/*.sig 2>/dev/null) --repo Koala11ll1/NightArtillery-releases --latest --title "$GITHUB_REF_NAME" --notes "Unzip and run NightArtillery.exe."
