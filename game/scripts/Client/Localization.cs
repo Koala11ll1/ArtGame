@@ -219,7 +219,7 @@ public static class Localization
         ["mp.host_title"] = ("СТВОРИТИ СЕРВЕР", "HOST A SERVER"),
         ["mp.join_title"] = ("СЕРВЕРИ", "SERVERS"),
         ["mp.public"] = ("Публічний", "Public"),
-        ["mp.public_hint"] = ("видно всім у списку (потрібен відкритий порт)", "listed for everyone (needs an open port)"),
+        ["mp.public_hint"] = ("видно всім у списку разом з твоєю IP-адресою (потрібен відкритий порт)", "listed for everyone together with your IP address (needs an open port)"),
         ["mp.public_list"] = ("Публічні сервери", "Public servers"),
         ["mp.public_loading"] = ("Шукаю…", "Looking…"),
         ["mp.public_off"] = ("Список серверів недоступний", "The server list cannot be reached"),
