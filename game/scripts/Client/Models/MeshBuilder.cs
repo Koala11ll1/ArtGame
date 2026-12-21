@@ -58,12 +58,13 @@ public sealed class MeshBuilder
             var v = (Vector3[])a[(int)Mesh.ArrayType.Vertex];
             var n = (Vector3[])a[(int)Mesh.ArrayType.Normal];
             var uv = (Vector2[])a[(int)Mesh.ArrayType.TexUV];
+            var colors = a[(int)Mesh.ArrayType.Color].AsColorArray();
             for (int k = 0; k < v.Length; k++)
             {
                 s.V.Add(xform * v[k]);
                 s.N.Add((turn * n[k]).Normalized());
                 s.UV.Add(uv[k]);
-                s.C.Add(VertexColor);
+                s.C.Add(colors.Length == 0 ? VertexColor : colors[k] * VertexColor);
             }
             foreach (int k in (int[])a[(int)Mesh.ArrayType.Index]) s.I.Add(start + k);
         }

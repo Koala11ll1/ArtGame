@@ -70,6 +70,12 @@ public partial class MatchAudio : Node3D
                 }
                 break;
             }
+            case ShellIntercepted burst:
+            {
+                var pos = burst.Position.ToGd();
+                Sfx.At(this, SoundBank.BoomNear, pos, 36, delay: DelayTo(pos) + Models.AirDefenseRig.BurstDelay, pitchJitter: .12f);
+                break;
+            }
             case ShellImpact hit:
             {
                 var pos = hit.Position.ToGd();

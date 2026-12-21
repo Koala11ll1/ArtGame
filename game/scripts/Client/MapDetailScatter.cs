@@ -18,6 +18,7 @@ internal sealed class MapDetailScatter(GameMap map, TerrainRenderer terrain, Map
         new(Mathf.FloorToInt((p.X + Half) / size), Mathf.FloorToInt((p.Y + Half) / size));
 
     private readonly List<(float X, float Z, float Radius)> _grid = new();
+    private readonly List<Vector3> _camps = new();
 
     // Reserve trenches first. Grid neighbours may overlap one another, but not earthworks.
     public bool TryGrid(float x, float z, float radius)
@@ -93,6 +94,7 @@ internal sealed class MapDetailScatter(GameMap map, TerrainRenderer terrain, Map
 
     public void Build(Vegetation owner, float treeDensity)
     {
+        foreach (var at in _camps) Models.Hearth.Camp(owner, at);
         foreach (var (x, z, radius) in _grid) Reserve(x, z, radius);
         switch (map.Style.Biome)
         {
@@ -427,6 +429,22 @@ internal sealed class MapDetailScatter(GameMap map, TerrainRenderer terrain, Map
             }
             if (row.Count != n) continue;
             foreach (var (name, transform) in row) Place(name, transform, 2);
+            if (!natural && map.Style.Time != DayTime.Day && placed[sector] < 2)
+            {
+                // Use public plateau centres only. Leave room for every possible castle offset.
+                var endPoint = row[^1].Transform;
+                var at = endPoint.Origin + endPoint.Basis.X * 4;
+                Vector2 site = new(at.X, at.Z);
+                bool clear = Free(site, 1.2f) && SurfaceNormal(site, 1).Y > .99f;
+                foreach (var spot in map.Spots)
+                    if (site.DistanceTo(new((float)spot.Position.X, (float)spot.Position.Z)) < Balance.CircleMaxOffset + 50)
+                        clear = false;
+                if (clear)
+                {
+                    _camps.Add(new(at.X, Ground(site), at.Z));
+                    Reserve(at.X, at.Z, 1.2f);
+                }
+            }
             placed[sector]++;
             left--;
         }

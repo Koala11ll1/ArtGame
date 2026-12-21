@@ -100,7 +100,7 @@ public partial class ShellView : Node3D
             OmniRange = v.IsRocket ? 40f : 14f,
             Position = new Vector3(0, 0, 1),
         });
-        v.Trail = Trail.Create(v.IsRocket ? new Color(1f, 0.6f, 0.3f) : glowColor, v.IsRocket ? 2.5f : 1.1f, v.IsRocket ? 1.4f : 0.5f);
+        v.Trail = Trail.Create(v.IsRocket ? new Color(1f, 0.6f, 0.3f) : glowColor, v.IsRocket ? 4f : 2.3f, v.IsRocket ? 1.6f : 0.72f);
         v.AddChild(v.Trail);
         return v;
     }
@@ -161,7 +161,7 @@ public partial class MuzzleFlash : Node3D
     public static MuzzleFlash Create(float scale)
     {
         var f = new MuzzleFlash();
-        f._light = new OmniLight3D { LightColor = new Color(1f, 0.7f, 0.35f), LightEnergy = 10f * scale, OmniRange = 30f * scale };
+        f._light = new OmniLight3D { LightColor = new Color(1f, 0.7f, 0.35f), LightEnergy = 22f * scale, OmniRange = 30f * scale };
         f.AddChild(f._light);
         f._ball = new MeshInstance3D
         {
@@ -178,7 +178,7 @@ public partial class MuzzleFlash : Node3D
     {
         _t += (float)delta;
         float k = Mathf.Max(0, 1 - _t / 0.18f);
-        _light.LightEnergy *= 0.75f;
+        _light.LightEnergy *= Mathf.Exp(-21f * (float)delta);
         _ball.Scale = Vector3.One * (0.5f + _t * 4f);
         _ball.Visible = k > 0;
         if (_t > 4.5f) QueueFree();
@@ -194,15 +194,16 @@ public partial class Explosion : Node3D
     private OmniLight3D _flash = null!;
     private MeshInstance3D _fireball = null!;
     private MeshInstance3D _shock = null!;
+    private bool _airborne;
     private float _size;
     private float _flashEnergy;
     private ShaderMaterial _fireMat = null!;
 
     private static Texture2D? _craterTex;
 
-    public static Explosion Create(float blastRadius, bool big = false)
+    public static Explosion Create(float blastRadius, bool big = false, bool airborne = false)
     {
-        var e = new Explosion { _size = blastRadius / 30f * (big ? 2.2f : 1f) };
+        var e = new Explosion { _airborne = airborne, _size = blastRadius / 30f * (big ? 2.2f : 1f) };
         float s = e._size;
         e._flashEnergy = 22f * s;
         e._flash = new OmniLight3D
@@ -238,6 +239,7 @@ public partial class Explosion : Node3D
         e.AddChild(Smoke(28, 7f * s, 9f * s, new Color(0.30f, 0.27f, 0.24f), 9f));
         e.AddChild(Smoke(10, 4f * s, 3f * s, new Color(1.0f, 0.55f, 0.25f), 1.4f, emission: 4f));
         e.AddChild(Sparks(s));
+        if (airborne) return e;
         e.AddChild(Dirt(s));
 
         var decal = new Decal
@@ -269,9 +271,10 @@ public partial class Explosion : Node3D
         float shock = Mathf.Clamp(_t / 0.35f, 0, 1);
         _shock.Scale = new Vector3(1, 0.15f, 1) * (2 + 26f * s * Mathf.Sqrt(shock));
         _shock.Visible = shock < 1;
-        ((ShaderMaterial)_shock.MaterialOverride).SetShaderParameter("intensity", 0.9f * (1 - shock) * (1 - shock));
+        ((ShaderMaterial)_shock.MaterialOverride).SetShaderParameter("intensity", 2.4f * (1 - shock) * (1 - shock));
         if (_t > 30f)
         {
+            if (_airborne) { QueueFree(); return; }
             // Keep the decal (crater) but drop everything else
             foreach (var c in GetChildren())
                 if (c is not Decal) c.QueueFree();
@@ -338,11 +341,11 @@ public partial class Explosion : Node3D
             ScaleMin = 0.5f,
             ScaleMax = 1.4f,
         };
-        var mesh = new BoxMesh { Size = new Vector3(0.12f, 0.12f, 0.9f), Material = Materials.Fx(new Color(1f, 0.7f, 0.3f), 8f) };
+        var mesh = new BoxMesh { Size = new Vector3(0.14f, 1.45f, 0.14f), Material = Materials.Fx(new Color(1f, 0.7f, 0.3f), 8f) };
         pm.ParticleFlagAlignY = true;
         return new GpuParticles3D
         {
-            Amount = 40,
+            Amount = Graphics.Current == GraphicsQuality.High ? 84 : 40,
             Lifetime = 1.6f,
             OneShot = true,
             Explosiveness = 1f,

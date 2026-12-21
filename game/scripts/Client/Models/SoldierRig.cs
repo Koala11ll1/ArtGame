@@ -32,10 +32,10 @@ public partial class Soldier
     // How much higher the model's hips and waist are than the joints the poses were made for
     private float _hipsLift, _torsoLift;
 
-    private bool BuildRig(Color team, Outfit outfit, FigureLook look, CharacterStyle character)
+    private bool BuildRig(Color team, Outfit outfit, FigureLook look, PlayerLook picked)
     {
         if (!UseRig) return false;
-        string squad = outfit == Outfit.Builder ? "Engineer" : character.ToString();
+        string squad = outfit == Outfit.Builder ? "Engineer" : picked.Character.ToString();
         if (!Squad.TryGetValue(squad, out var scene))
             Squad[squad] = scene = GD.Load<PackedScene>($"res://assets/characters/squad/{squad}.glb");
         var root = scene.Instantiate<Node3D>();
@@ -69,6 +69,8 @@ public partial class Soldier
 
         var mats = look.Materials(team);
 
+        if (outfit != Outfit.Builder) Dress(root, picked, look, mats);
+
         // Team colour: a band round the left upper arm
         RigBoneMesh(Joint.UpperArmL, new CylinderMesh { TopRadius = 0.105f, BottomRadius = 0.1f, Height = 0.07f, RadialSegments = 12, Rings = 1 },
             new Vector3(0, -0.13f, 0)).MaterialOverride = mats["cloth"];
@@ -88,6 +90,93 @@ public partial class Soldier
                 break;
         }
         return true;
+    }
+
+    // Accessories are authored in the standing model space, facing -Z after the root turn.
+    private void Dress(Node3D root, PlayerLook pick, FigureLook look, IReadOnlyDictionary<string, Material> mats)
+    {
+        var uniform = (ShaderMaterial)mats["uniform"].Duplicate();
+        uniform.SetShaderParameter("pattern", pick.Weave switch { WeaveStyle.Plain => 0, WeaveStyle.Digital => 5, _ => 1 });
+        foreach (MeshInstance3D body in root.FindChildren("*", "MeshInstance3D", true, false))
+        {
+            // Squad GLBs share the first surface (fatigues) and second (dark equipment).
+            if (body.Skin == null || body.Mesh.GetSurfaceCount() < 2) continue;
+            body.SetSurfaceOverrideMaterial(0, uniform);
+            if (pick.Trim != TrimStyle.Standard)
+                body.SetSurfaceOverrideMaterial(1, mats[pick.Trim == TrimStyle.Snow ? "eye_white" : "leather"]);
+        }
+
+        void Attach(Joint joint, MeshBuilder b)
+        {
+            var origin = _skel!.GetBoneGlobalRest(_bones[(int)joint].Index).Origin;
+            RigBoneMesh(joint, b.Build(mats), new Vector3(origin.X, -origin.Y, origin.Z));
+        }
+
+        var head = new MeshBuilder();
+        switch (look.Headgear)
+        {
+            case Headgear.HelmetGoggles:
+                head.Box("glove", new(0, 1.8f, -.24f), new(.39f, .13f, .09f), bottom: true);
+                foreach (int side in new[] { -1, 1 })
+                    head.Box("lens", new(.093f * side, 1.8f, -.29f), new(.145f, .085f, .03f));
+                break;
+            case Headgear.HelmetHeadset:
+                foreach (int side in new[] { -1, 1 })
+                    head.Box("glove", new(.245f * side, 1.66f, 0), new(.105f, .24f, .2f), bottom: true);
+                head.Tube("metal_dark", new(.27f, 1.62f, 0), new(.12f, 1.55f, -.32f), .015f, .015f, 6);
+                head.Box("lens", new(.1f, 1.55f, -.32f), new(.09f, .045f, .045f));
+                break;
+            case Headgear.Beanie:
+                head.Cylinder("beanie", new(0, 1.74f, 0), .35f, .34f, .105f, 12);
+                head.Cylinder("beanie", new(0, 1.845f, 0), .33f, .19f, .17f, 12);
+                break;
+            case Headgear.Boonie:
+                head.Cylinder("boonie", new(0, 1.76f, 0), .42f, .32f, .07f, 14);
+                head.Cylinder("boonie", new(0, 1.83f, 0), .32f, .26f, .15f, 14);
+                break;
+        }
+        if (look.Glasses)
+        {
+            head.Box("glove", new(0, 1.66f, -.265f), new(.44f, .115f, .105f), bottom: true);
+            foreach (int side in new[] { -1, 1 })
+                head.Box("lens", new(.105f * side, 1.66f, -.32f), new(.18f, .085f, .025f));
+        }
+        if (look.Scarf)
+            head.Cylinder("shemagh", new(0, 1.415f, 0), .28f, .31f, .18f, 10);
+        Attach(Joint.Head, head);
+
+        var chest = new MeshBuilder();
+        if (pick.Pack == PackStyle.Roll)
+        {
+            chest.Tube("shemagh", new(-.29f, 1.43f, .34f), new(.29f, 1.43f, .34f), .11f, .11f, 10);
+            foreach (float x in new[] { -.18f, .18f })
+                chest.Tube("leather", new(x, 1.43f, .34f), new(x+.045f, 1.43f, .34f), .115f, .115f, 10);
+        }
+        if (pick.Pack == PackStyle.Radio)
+        {
+            chest.Box("gear", new(0, 1.28f, .37f), new(.39f, .47f, .21f), bottom: true);
+            chest.Box("lens", new(0, 1.39f, .48f), new(.3f, .12f, .03f));
+            chest.Tube("metal_dark", new(.19f, 1.45f, .41f), new(.31f, 1.97f, .41f), .018f, .01f, 6);
+        }
+        if (pick.Armour == ArmourStyle.Plates)
+            for (int i = 0; i < 3; i++)
+                chest.Box("metal_dark", new(0, 1.15f + i*.11f, -.255f), new(.39f + .025f*i, .098f, .1f), bottom: true);
+        if (pick.Armour == ArmourStyle.Rig)
+            for (int i = -1; i <= 1; i++)
+            {
+                chest.Box("gear", new(i*.15f, 1.2f, -.27f), new(.135f, .23f, .12f), bottom: true);
+                chest.Box("leather", new(i*.15f, 1.27f, -.335f), new(.14f, .075f, .03f));
+            }
+        if (pick.Pack != PackStyle.Standard || pick.Armour != ArmourStyle.Standard) Attach(Joint.Torso, chest);
+
+        var badge = new MeshBuilder();
+        badge.Box("cloth", new(0, -.13f, 0), new(.235f, .145f, .26f), bottom: true);
+        if (pick.Patch == PatchStyle.Bars)
+            foreach (float y in new[] { -.1f, -.16f })
+                badge.Box("eye_white", new(0, y, 0), new(.24f, .025f, .265f), bottom: true);
+        if (pick.Patch == PatchStyle.Diamond)
+            badge.BoxRotated("eye_white", new(0, -.13f, 0), new(.204f, .07f, .204f), Mathf.Pi/4, bottom: true);
+        RigBoneMesh(Joint.UpperArmR, badge.Build(mats), Vector3.Zero);
     }
 
     /// <summary>How far to turn an arm of the rest pose so that it hangs 8° out from the body.</summary>

@@ -184,6 +184,12 @@ public static class Balance
     public static int WaveSize(int wave, int defenders) => (wave * defenders + 2) / 3;
     public static double WaveReward(int wave) => 150 + 50 * wave;
 
+    public static readonly int[] AirDefensePrices = [300, 550, 900, 1500];
+    public static readonly double[] AirDefenseChance = [0, .075, .15, .25, .45];
+    public static int MaxAirDefense => AirDefensePrices.Length;
+    public const double InterceptLead = .18;
+    public const int AirDefenseLoss = 1;
+
     // Builders: repair the base between hits and build fortifications. Not in the prototype.
     public const int MaxBuilders = 3;
     public static readonly int[] BuilderPrices = { 300, 500, 750 };

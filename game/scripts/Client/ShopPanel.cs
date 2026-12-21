@@ -68,8 +68,8 @@ public partial class ShopPanel : PanelContainer
         var me = _host.Match.Player(_me);
         string Can(IEnumerable<int> prices) => string.Concat(prices.Select(p => me.Coins >= p ? '1' : '0'));
         var affordable = Can(Balance.Weapons.Select(w => w.Price)) + Can(Balance.UpgradePrices) + Can(Balance.CrewPrices)
-            + Can(Balance.BuilderPrices) + Can(Balance.FortPrices);
-        return $"{me.Weapon}|{me.Crew}|{me.Builders}|{me.FortLevel}|{me.BuildingLevel}|{me.Alive}|" +
+            + Can(Balance.BuilderPrices) + Can(Balance.FortPrices) + Can(Balance.AirDefensePrices);
+        return $"{me.Weapon}|{me.Crew}|{me.Builders}|{me.FortLevel}|{me.AirDefense}|{me.BuildingLevel}|{me.Alive}|" +
                $"{string.Join(",", me.OwnedWeapons.OrderBy(w => w))}|{string.Join(",", me.UpgradeLevels)}|{affordable}";
     }
 
@@ -162,6 +162,17 @@ public partial class ShopPanel : PanelContainer
                 : BuyButton(T("shop.buy", Balance.BuilderPrices[me.Builders]), me.Coins < Balance.BuilderPrices[me.Builders], () => Act(() => m.BuyBuilder(_me)));
             _right.AddChild(Row(full ? T("shop.builders_full") : T("shop.builders_next"),
                 T("shop.builders_desc", rate.ToString("0"), Balance.BuilderShelterTime.ToString("0")), me.Builders, Balance.MaxBuilders, btn));
+        }
+        _right.AddChild(new HSeparator());
+        {
+            int level = me.AirDefense;
+            bool full = level >= Balance.MaxAirDefense;
+            int next = full ? level : level + 1;
+            var btn = full ? BuyButton(T("shop.max"), true, () => { })
+                : BuyButton(T("shop.buy", Balance.AirDefensePrices[level]), !me.Alive || me.Coins < Balance.AirDefensePrices[level],
+                    () => Act(() => m.BuyAirDefense(_me)));
+            _right.AddChild(Row(T("ad.title", next), T("ad.desc", (Balance.AirDefenseChance[next] * 100).ToString("0.#")),
+                level, Balance.MaxAirDefense, btn));
         }
         _right.AddChild(new HSeparator());
         _right.AddChild(UiStyle.Label(T("shop.fort"), 20, UiStyle.Dim));

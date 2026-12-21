@@ -11,6 +11,9 @@ public enum GraphicsQuality { Low, Medium, High }
 /// </summary>
 public static class Graphics
 {
+    // Rebuilt lobby castles and newly spawned effects inherit the active preset.
+    internal static GraphicsQuality Current { get; private set; } = GraphicsQuality.Medium;
+
     /// <summary>Fog and tree density a preset suggests when the player picks it.</summary>
     public static (bool Fog, float Trees) Suggested(GraphicsQuality q) => q switch
     {
@@ -22,6 +25,7 @@ public static class Graphics
     /// <summary>Applies the preset to the window's viewport and to every environment and directional light under root.</summary>
     public static void Apply(Node root, GraphicsQuality q)
     {
+        Current = q;
         var vp = root.GetTree()?.Root;
         if (vp != null)
         {
@@ -33,8 +37,20 @@ public static class Graphics
         }
         if (DisplayServer.GetName() != "headless")
             RenderingServer.DirectionalShadowAtlasSetSize(q switch { GraphicsQuality.Low => 2048, GraphicsQuality.Medium => 4096, _ => 8192 }, true);
+        foreach (var light in All<OmniLight3D>(root))
+            if (light is Models.FireLight fire) fire.SetQuality(q);
+        foreach (var mesh in All<MeshInstance3D>(root))
+            if (mesh is Models.Hearth hearth) hearth.SetQuality(q);
         foreach (var n in All<WorldEnvironment>(root))
-            if (n.Environment != null) n.Environment.SsaoEnabled = q == GraphicsQuality.High;
+            if (n.Environment is { } env)
+            {
+                env.SsaoEnabled = q == GraphicsQuality.High;
+                env.SsilEnabled = q == GraphicsQuality.High;
+                env.SsilRadius = 3f;
+                env.SsilIntensity = .7f;
+                env.SsrEnabled = q == GraphicsQuality.High;
+                env.SsrMaxSteps = 32;
+            }
         foreach (var l in All<DirectionalLight3D>(root))
         {
             if (!l.ShadowEnabled) continue;

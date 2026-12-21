@@ -25,6 +25,7 @@ public partial class WallView : Node3D
     private IReadOnlyDictionary<string, Material> _mats = null!;
     private readonly MeshInstance3D[] _walls = new MeshInstance3D[4];
     private readonly int[]?[] _tops = new int[4][];
+    private readonly Node3D?[,] _sconces = new Node3D?[4, 2];
     private int _version = -1;
     private float _wait;
     private bool _galleries;
@@ -146,13 +147,27 @@ public partial class WallView : Node3D
             foreach (int k in new[] { -9, 9 })
                 if (Stands(k - 0.8f, k + 0.8f, 4)) Block("stone_dark", k - 0.8f, k + 0.8f, -1, 4, T, T + 1.1f);
             foreach (float k in new[] { -16.5f, -11f, -5.5f, 5.5f, 11f, 16.5f })
-                if (Stands(k - 0.2f, k + 0.2f, 5.4f)) Block("dark", k - 0.12f, k + 0.12f, 3.8f, 5.2f, T, T + 0.03f);
+                if (Stands(k - 0.2f, k + 0.2f, 5.4f)) Block("window", k - 0.12f, k + 0.12f, 3.8f, 5.2f, T, T + 0.03f);
         }
         for (int k = 0; k < 14; k++)
         {
             float t = -Run + 2 + Noise((int)side, k, 7) * (Run * 2 - 4), y = 2.5f + (int)(Noise((int)side, k, 8) * 3) * 1.7f;
             if (!(south && Mathf.Abs(t) < 7.5f) && Stands(t - 0.2f, t + 0.2f, y + 0.2f))
                 Block("dark", t - 0.11f, t + 0.11f, y - 0.11f, y + 0.11f, T, T + 0.015f);
+        }
+
+        // Reuse the fixtures as the supporting wall columns fall and are rebuilt.
+        for (int i = 0; i < 2; i++)
+        {
+            float t = (i == 0 ? -1 : 1) * (south ? 11 : 9);
+            ref var mount = ref _sconces[(int)side, i];
+            if (mount == null)
+            {
+                mount = new Node3D();
+                AddChild(mount);
+                Hearth.Sconce(mount, along * t + outward * (Half + T) + Vector3.Up * 4.35f, outward);
+            }
+            mount.Visible = Stands(t - .35f, t + .35f, 4.5f);
         }
 
         // Banners in the team colour hang on the outer face

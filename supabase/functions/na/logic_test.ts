@@ -15,6 +15,17 @@ function open(): Db {
   };
 }
 
+Deno.test("crash reports", async () => {
+  const db = open();
+  const mail: Mail = () => Promise.resolve();
+  const send = (body: object) => handle(db, "report", body, "", "2.2.2.2", mail);
+  assert.deepEqual(await send({ version: "0.5.4", os: "Windows", text: "boom" }), [200, {}]);
+  assert.equal((await db("select body from na_reports"))[0].body, "boom");
+  assert.equal((await send({ version: "0.5.4", os: "Windows", text: "x".repeat(20001) }))[0], 400);
+  for (let i = 0; i < 3; i++) await send({ version: "", os: "", text: "" });
+  assert.deepEqual(await send({ version: "", os: "", text: "" }), [400, { error: "too_many" }]);
+});
+
 Deno.test("accounts", async () => {
   const db = open();
   const sent: string[] = [];
@@ -129,7 +140,13 @@ Deno.test("server list", async () => {
   const db = open();
   const good = { name: "x".repeat(99), address: "1.2.3.4:7777", players: 3, inMatch: false, protocol: 9, extra: 1 };
   assert.ok(await announce(db, good));
-  assert.deepEqual(await servers(db), [{ name: "x".repeat(40), address: "1.2.3.4:7777", players: 3, inMatch: false, protocol: 9 }]);
+  assert.deepEqual(await servers(db), [{ name: "x".repeat(40), address: "1.2.3.4:7777", players: 3, inMatch: false, protocol: 9, official: false }]);
+  const real = { ...good, address: "5.6.7.8:7777", name: "Home" };
+  assert.ok(await announce(db, { ...real, token: "wrong" }, "secret"));
+  assert.equal((await servers(db)).some((s) => s.official), false);
+  assert.ok(await announce(db, { ...real, token: "secret" }, "secret"));
+  assert.ok(await announce(db, { ...real, name: "Fake" }, "secret"));
+  assert.deepEqual((await servers(db))[0], { name: "Home", address: "5.6.7.8:7777", players: 3, inMatch: false, protocol: 9, official: true });
   for (const junk of [undefined, [], {}, { name: 1 }, { ...good, players: "many" }]) assert.ok(!await announce(db, junk));
   await db("update na_servers set seen = 0");
   assert.deepEqual(await servers(db), []);

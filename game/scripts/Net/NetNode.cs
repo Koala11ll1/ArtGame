@@ -150,7 +150,8 @@ public partial class NetNode : Node
             _announceIn = address == null ? 2 : 30; // the router takes a few seconds to answer
             if (address != null)
                 _ = PublicList.Announce(new PublicServer(Server.ServerName, address, Server.HumanCount,
-                    Server.Current == ServerSession.Phase.Match, NetCodec.Protocol));
+                    Server.Current == ServerSession.Phase.Match, NetCodec.Protocol,
+                    Token: System.Environment.GetEnvironmentVariable("NA_OFFICIAL_TOKEN")));
         }
         if (Server != null)
         {

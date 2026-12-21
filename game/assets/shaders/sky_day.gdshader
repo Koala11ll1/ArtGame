@@ -15,8 +15,8 @@ void sky() {
 	vec3 d = normalize(EYEDIR);
 	float up = d.y;
 	float h = clamp(up, 0.0, 1.0);
-	vec3 col = mix(horizon_color, zenith_color, pow(h, 0.5));
-	col = mix(col, ground_color, smoothstep(0.0, -0.15, up));
+	vec3 col = mix(horizon_color, zenith_color, pow(h, 0.32));
+	col = mix(ground_color, col, smoothstep(-0.15, 0.0, up));
 
 	vec3 to_sun = normalize(LIGHT0_DIRECTION);
 	float sd = max(dot(d, to_sun), 0.0);
@@ -25,15 +25,16 @@ void sky() {
 
 	if (up > 0.0) {
 		// Clouds projected onto a flat layer, thinning towards the horizon
-		vec2 uv = d.xz / (up + 0.12) * 1.4 + vec2(TIME * 0.004, TIME * 0.0015);
+		vec2 uv = d.xz / (up + 0.16) * 1.05 + vec2(TIME * 0.004, TIME * 0.0015);
 		float n = fbm2(uv * 1.3) * 0.65 + fbm2(uv * 4.1 + 3.0) * 0.35;
-		float cloud = smoothstep(1.0 - cloud_cover, 1.0 - cloud_cover + 0.28, n) * smoothstep(0.0, 0.25, up);
-		float lit = 0.75 + 0.35 * pow(sd, 3.0) + 0.15 * (n - 0.5);
-		vec3 cc = mix(cloud_color * 0.62, cloud_color, clamp(lit, 0.0, 1.0));
+		float cloud = smoothstep(0.95 - cloud_cover, 1.15 - cloud_cover, n) * smoothstep(0.0, 0.16, up);
+		float silver = 4.0 * cloud * (1.0 - cloud) * pow(sd, 5.0);
+		vec3 cc = mix(cloud_color * 1.65, vec3(0.36, 0.49, 0.74), cloud * (0.75 - 0.45 * sd));
+		cc += sun_color * silver * 1.4;
 		col = mix(col, cc, cloud * 0.9);
 	}
 
 	float ang = acos(clamp(dot(d, to_sun), -1.0, 1.0));
-	col = mix(col, sun_color * 20.0, smoothstep(sun_size, sun_size * 0.8, ang));
+	col = mix(sun_color * 20.0, col, smoothstep(sun_size * 0.8, sun_size, ang));
 	COLOR = col;
 }

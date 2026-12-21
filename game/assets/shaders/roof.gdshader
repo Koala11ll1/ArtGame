@@ -17,7 +17,10 @@ void fragment() {
 	float gap = smoothstep(0.80, 0.92, round_edge) + (1.0 - smoothstep(0.0, 0.12, f.y)) * 0.6;
 	vec3 col = tile_color * (0.7 + 0.55 * id) * (0.85 + 0.3 * fbm2(UV * 2.5));
 	col = mix(col, col * 0.35, clamp(gap, 0.0, 1.0));
-	NORMAL_MAP = normalize(vec3(0.5 + (f.x - 0.5) * 0.25, 0.5 + (f.y - 0.5) * 0.45, 1.0));
+	float detail = 1.0 - smoothstep(0.15, 0.65, length(fwidth(UV / tile_size)));
+	NORMAL_MAP = vec3(0.5 + (f - 0.5) * vec2(0.18, 0.24) * detail, 1.0);
 	ALBEDO = col;
-	ROUGHNESS = 0.8;
+	RIM = 0.22;
+	RIM_TINT = 0.45;
+	ROUGHNESS = mix(0.64, mix(0.27, 0.51, id), detail * (1.0 - clamp(gap, 0.0, 1.0)));
 }

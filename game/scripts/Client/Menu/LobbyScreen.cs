@@ -147,6 +147,7 @@ public partial class LobbyScreen : Node
         _profile.Visible = false;
         Fill(_profile, 0);
         _root.AddChild(_profile);
+        _profile.PageChanged += page => _backdrop.ProfilePage = page;
         _profile.Closed += () => ShowProfile(false);
         _customize.Disabled = false;
         var shown = (_profile.Team, _profile.Look);
@@ -167,6 +168,7 @@ public partial class LobbyScreen : Node
     public void ShowProfile(bool on)
     {
         if (_profile == null) return;
+        _backdrop.ProfilePage = on ? _profile.Page : -1;
         _profile.Visible = on;
         _page.Visible = !on;
     }
@@ -241,7 +243,7 @@ public partial class LobbyScreen : Node
         _fill.Visible = lobby.Mode == GameMode.Battle && lobby.FillTo > lobby.Castles.Count();
         _map.Text = MapPicker.ModeName(lobby.Mode) + "  ·  " + T("lobby.map", MapPicker.Describe(lobby.Style)) + "  ·  " + T("lobby.bot_skill", MapPicker.SkillName(lobby.BotSkill));
 
-        string key = string.Join("|", lobby.Players.Select(p => $"{p.Name}{p.Ready}{p.IsLeader}{p.Team}{p.CrewOf}")) + lobby.You;
+        string key = string.Join("|", lobby.Players.Select(p => $"{p.Name}{p.Ready}{p.IsLeader}{p.Team}{p.CrewOf}{p.Look}")) + lobby.You;
         if (key != _shownPlayers)
         {
             _shownPlayers = key;
@@ -258,8 +260,11 @@ public partial class LobbyScreen : Node
         row.AddThemeConstantOverride("separation", 12);
         bool ok = p.Ready || p.IsLeader;
         row.AddChild(UiStyle.Label("●", 22, p.IsLeader ? UiStyle.Accent : ok ? UiStyle.Good : UiStyle.Danger));
+        row.AddChild(new TextureRect { Texture = Models.FlagArt.Texture(ProfilePanel.ColorFor(p.Team), p.Look),
+            CustomMinimumSize = new(46, 23), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize });
         var name = UiStyle.Label(p.Name, 21, you ? UiStyle.Accent : UiStyle.Text);
-        name.CustomMinimumSize = new Vector2(220, 0);
+        name.CustomMinimumSize = new Vector2(165, 0);
         row.AddChild(name);
         var team = UiStyle.Label(p.CrewOf.Length > 0 ? T("lobby.crew_of", p.CrewOf) : T($"team.{p.Team}"), 18, p.Team == Team.None ? UiStyle.Dim : Battlefield.ColorOf(p.Team).Lightened(0.3f));
         team.CustomMinimumSize = new Vector2(130, 0);

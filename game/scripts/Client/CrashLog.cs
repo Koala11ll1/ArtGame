@@ -1,4 +1,6 @@
 using System;
+using System.Threading.Tasks;
+using Artillery.Core;
 using Godot;
 
 namespace NightArtillery.Client;
@@ -38,6 +40,33 @@ public static class CrashLog
             f?.StoreString(text);
         }
         catch (Exception) { } // nothing more can be done while failing
+    }
+
+    private const string Seen = Folder + "/crash-seen";
+
+    /// <returns>The newest crash file the player has not been asked about yet, or null. Asking once is enough.</returns>
+    public static string? TakeUnsent()
+    {
+        if (!DirAccess.DirExistsAbsolute(Folder)) return null;
+        string newest = "";
+        foreach (string file in DirAccess.GetFilesAt(Folder))
+            if (file.StartsWith("crash-") && file.EndsWith(".txt") && string.CompareOrdinal(file, newest) > 0) newest = file;
+        if (newest == "" || newest == FileAccess.GetFileAsString(Seen)) return null;
+        using (var mark = FileAccess.Open(Seen, FileAccess.ModeFlags.Write)) mark?.StoreString(newest);
+        return FileAccess.GetFileAsString($"{Folder}/{newest}");
+    }
+
+    public static Task<AccountReply> Send(string report)
+    {
+        // Exception texts carry file paths, and those carry the Windows user name.
+        string home = System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile);
+        if (home != "") report = report.Replace(home, "~").Replace(home.Replace('\\', '/'), "~");
+        return AccountService.Call("report", new
+        {
+            version = Updater.Current.ToString(),
+            os = $"{OS.GetName()} {OS.GetVersion()} | {RenderingServer.GetVideoAdapterName()}",
+            text = report.Length > 20000 ? report[..20000] : report,
+        });
     }
 
     /// <summary>Opens the logs folder in the file manager, so a player can send the files with a bug report.</summary>

@@ -128,7 +128,7 @@ public sealed class ServerSession
                 var before = (p.Name, p.Team, p.Look);
                 p.Name = UniqueName(NetCodec.Name(s.Name), p);
                 p.Team = s.Team;
-                p.Look = s.Look;
+                p.Look = s.Look.Sanitized();
                 if (before != (p.Name, p.Team, p.Look)) BroadcastLobby();
                 break;
             case SetUpMatch s when p == Leader && Current == Phase.Lobby:
@@ -156,7 +156,7 @@ public sealed class ServerSession
             case WalkerMsg w when p.PlayerId >= 0 && Match != null:
                 var walker = w with
                 {
-                    Name = p.Name!, PlayerId = p.PlayerId, Character = p.Look.Character,
+                    Name = p.Name!, PlayerId = p.PlayerId, Look = p.Look,
                     X = Math.Clamp(w.X, -60, 60), Z = Math.Clamp(w.Z, -60, 60), Floor = Math.Clamp(w.Floor, -20, 40),
                 };
                 foreach (var x in _peers.Where(x => x != p && x.PlayerId >= 0 && Match.AreAllies(x.PlayerId, p.PlayerId))) Send(x, walker);

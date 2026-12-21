@@ -15,6 +15,7 @@ public sealed class ActiveShell
     public required double FlightTime { get; init; }
     /// <summary>Seconds until this shell of a salvo leaves the barrel.</summary>
     public double Delay { get; internal set; }
+    internal bool DefenseChecked { get; set; }
     public bool Launched => Delay <= 0;
 }
 
@@ -30,7 +31,7 @@ public sealed class MatchState
     private readonly List<Intent> _outbox = new();
     private readonly Dictionary<int, BotBrain> _bots = new();
     private readonly HashSet<(int observer, int target)> _revealed = new();
-    private readonly Rng _rng, _fireRng, _placeRng;
+    private readonly Rng _rng, _defenseRng, _fireRng, _placeRng;
     private int _nextShotId = 1;
     private double _accumulator;
 
@@ -79,6 +80,7 @@ public sealed class MatchState
         Map = map;
         Rng Stream(ulong salt) => secret != null ? new Rng(secret) : new Rng(Rng.Hash(map.Seed, salt));
         _rng = Stream(0x5E4E4);
+        _defenseRng = Stream(0xAD01);
         _fireRng = Stream(0xF14E);
         _placeRng = Stream(0x0FF5E7);
 
@@ -277,6 +279,19 @@ public sealed class MatchState
         if (Queue(new BuyCrewIntent())) return ShopResult.Ok;
         AddCoins(p, -price);
         p.Crew++;
+        return ShopResult.Ok;
+    }
+
+    public ShopResult BuyAirDefense(int playerId)
+    {
+        var p = _players[playerId];
+        if (!p.Alive) return ShopResult.Busy;
+        if (p.AirDefense >= Balance.MaxAirDefense) return ShopResult.MaxLevel;
+        int price = Balance.AirDefensePrices[p.AirDefense];
+        if (p.Coins < price) return ShopResult.NotEnoughCoins;
+        if (Queue(new BuyAirDefenseIntent())) return ShopResult.Ok;
+        AddCoins(p, -price);
+        p.AirDefense++;
         return ShopResult.Ok;
     }
 
@@ -500,6 +515,7 @@ public sealed class MatchState
         EquipWeaponIntent e => EquipWeapon(playerId, e.Weapon),
         BuyUpgradeIntent u => BuyUpgrade(playerId, u.Kind),
         BuyCrewIntent => BuyCrew(playerId),
+        BuyAirDefenseIntent => BuyAirDefense(playerId),
         BuyBuilderIntent => BuyBuilder(playerId),
         StartFortificationIntent => StartFortification(playerId),
         SetCrewHoldIntent h => Do(() => SetCrewHold(playerId, h.Hold)),
@@ -548,9 +564,12 @@ public sealed class MatchState
     }).ToArray(), Wave);
 
     /// <summary>Server: the event as this player's client may get it.</summary>
-    public GameEvent AsSeenBy(GameEvent e, int viewerId) => e is ShotFired s && !IsRevealed(viewerId, s.ShooterId)
-        ? s with { Azimuth = 0, Pitch = 0, Velocity = 0, Seed = 0, SpreadDeg = 0, Origin = default }
-        : e;
+    public GameEvent AsSeenBy(GameEvent e, int viewerId) => e switch
+    {
+        ShellIntercepted a when a.DefenderId != viewerId => a with { DefenderId = -1 },
+        ShotFired s when !IsRevealed(viewerId, s.ShooterId) => s with { Azimuth = 0, Pitch = 0, Velocity = 0, Seed = 0, SpreadDeg = 0, Origin = default },
+        _ => e,
+    };
 
     /// <summary>Replica: takes the server's view of every player.</summary>
     public void ApplySnapshot(MatchSnapshot s)
@@ -617,6 +636,9 @@ public sealed class MatchState
                 });
                 break;
             }
+            case ShellIntercepted burst:
+                _shells.RemoveAll(s => s.Shot.ShotId == burst.ShotId && s.ShellIndex == burst.ShellIndex);
+                break;
             case ShellImpact hit:
                 _shells.RemoveAll(s => s.Shot.ShotId == hit.ShotId && s.ShellIndex == hit.ShellIndex);
                 break;
@@ -639,6 +661,7 @@ public sealed class MatchState
                 t.Deaths++;
                 t.RespawnTimer = Balance.RespawnDelay;
                 t.Order = null;
+                t.AirDefense = Math.Max(0, t.AirDefense - Balance.AirDefenseLoss);
                 t.FortLevel = Math.Max(0, t.FortLevel - Balance.FortLevelsLostOnDestroy);
                 t.BuildingLevel = 0;
                 t.BuildProgress = 0;
@@ -802,6 +825,11 @@ public sealed class MatchState
                 _shells.RemoveAt(i);
                 Detonate(s);
             }
+            else if (!s.DefenseChecked && s.FlightTime - s.Sim.Time <= Balance.InterceptLead)
+            {
+                s.DefenseChecked = true;
+                if (Intercept(s)) _shells.RemoveAt(i);
+            }
             else if (rising && s.Sim.Velocity.Y <= 0) Sight(s);
         }
 
@@ -896,6 +924,21 @@ public sealed class MatchState
         if (_players.All(x => IsAttacker(x) || (!x.Alive && double.IsPositiveInfinity(x.RespawnTimer)))) EndMatch();
     }
 
+    private bool Intercept(ActiveShell shell)
+    {
+        int shooter = shell.Shot.ShooterId;
+        foreach (var target in _players)
+        {
+            if (!target.Alive || target.AirDefense == 0 || AreAllies(target.Id, shooter)) continue;
+            double distance = Vec3.HorizontalDistance(shell.PredictedImpact, SpotOf(target).Position);
+            if (DamageModel.At(distance, shell.Stats.Damage, shell.Stats.BlastRadius) <= 0) continue;
+            if (_defenseRng.NextDouble() >= Balance.AirDefenseChance[target.AirDefense]) continue;
+            _events.Add(new ShellIntercepted(shell.Shot.ShotId, shell.ShellIndex, shooter, target.Id, shell.Sim.Position));
+            return true;
+        }
+        return false;
+    }
+
     private void Detonate(ActiveShell s)
     {
         var at = s.Sim.Position;
@@ -972,6 +1015,7 @@ public sealed class MatchState
         target.Deaths++;
         target.RespawnTimer = Balance.RespawnDelay;
         target.Order = null; // the old aim means nothing from a new spot
+        target.AirDefense = Math.Max(0, target.AirDefense - Balance.AirDefenseLoss);
         target.FortLevel = Math.Max(0, target.FortLevel - Balance.FortLevelsLostOnDestroy);
         target.BuildingLevel = 0; // unfinished work is lost with the base
         target.BuildProgress = 0;

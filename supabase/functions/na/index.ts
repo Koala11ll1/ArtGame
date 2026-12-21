@@ -38,10 +38,10 @@ Deno.serve(async (request) => {
   if (request.method === "POST" && action) {
     const token = (request.headers.get("authorization") ?? "").replace(/^Bearer /, "");
     const ip = request.headers.get("cf-connecting-ip") ?? request.headers.get("x-forwarded-for")?.split(",")[0] ?? "";
-    const [status, answer] = await handle(db, action, await json(request, 8192), token, ip, mail);
+    const [status, answer] = await handle(db, action, await json(request, action === "report" ? 90_000 : 8192), token, ip, mail);
     return Response.json(answer, { status });
   }
   if (request.method === "GET") return Response.json(path.endsWith("/servers") ? await servers(db) : []);
-  const ok = request.method === "POST" && path.endsWith("/servers") && await announce(db, await json(request, 1024));
+  const ok = request.method === "POST" && path.endsWith("/servers") && await announce(db, await json(request, 1024), Deno.env.get("NA_OFFICIAL_TOKEN") ?? "");
   return Response.json({ ok }, { status: ok ? 200 : 400 });
 });

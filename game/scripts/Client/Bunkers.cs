@@ -9,8 +9,8 @@ namespace NightArtillery.Client;
 
 /// <summary>
 /// Old bunkers dug into earth hills, the same for everyone in a match (placed from the map seed). Scenery only. They
-/// keep clear of the public circles, so they say nothing about where a castle stands in one. The model is a scan of a
-/// front: its back and sides are open, so a mound of the same ground closes them and the door looks down the slope.
+/// keep clear of the public circles, so they say nothing about where a castle stands in one. The mound follows the roof rim
+/// and the door looks down the slope.
 /// </summary>
 public static class Bunkers
 {
@@ -56,20 +56,20 @@ public static class Bunkers
     {
         var root = new Node3D { Name = "Bunkers" };
         var mesh = PropModels.Get("bunker");
-        var scan = (Vector3[])mesh.SurfaceGetArrays(0)[(int)Mesh.ArrayType.Vertex];
+        var vertices = (Vector3[])mesh.SurfaceGetArrays(0)[(int)Mesh.ArrayType.Vertex];
         var all = Positions(map);
         foreach (var (at, yaw) in all)
         {
             PropModels.Place(root, "bunker", at, yaw, Size);
             var xform = new Transform3D(new Basis(Vector3.Up, yaw).Scaled(Vector3.One * Size), at);
-            root.AddChild(new MeshInstance3D { Mesh = Mound(map, ground, scan, mesh.GetAabb(), xform) });
+            root.AddChild(new MeshInstance3D { Mesh = Mound(map, ground, vertices, mesh.GetAabb(), xform) });
         }
         GD.Print($"Bunkers: {all.Count}");
         return root;
     }
 
-    /// <summary>Earth from the rim of the scan's sides and back down to the ground, and under its front edge.</summary>
-    private static ArrayMesh Mound(GameMap map, Material ground, Vector3[] scan, Aabb box, Transform3D xform)
+    /// <summary>Earth from the rim of the bunker's sides and back down to the ground, and under its front edge.</summary>
+    private static ArrayMesh Mound(GameMap map, Material ground, Vector3[] vertices, Aabb box, Transform3D xform)
     {
         const int steps = 12;
         const float strip = 2.5f;
@@ -99,8 +99,8 @@ public static class Bunkers
             for (int i = 0; i <= steps; i++)
             {
                 var p = from.Lerp(to, (float)i / steps);
-                // How high the scan reaches just inside this stretch of its edge
-                p.Y = scan.Where(v => Math.Abs((v - p).Dot(outward)) < strip && Math.Abs((v - p).Dot(outward.Cross(Vector3.Up))) < strip)
+                // How high the bunker reaches just inside this stretch of its edge
+                p.Y = vertices.Where(v => Math.Abs((v - p).Dot(outward)) < strip && Math.Abs((v - p).Dot(outward.Cross(Vector3.Up))) < strip)
                           .Select(v => v.Y).DefaultIfEmpty(0).Max();
                 // A corner belongs to two edges and leans out between them
                 var lean = outward;
@@ -120,7 +120,7 @@ public static class Bunkers
             var foot = Sunk(edge + dir * (height * 1.3f + 3), 1);
             var shoulder = edge + dir * (height * 0.55f + 1);
             shoulder.Y = Mathf.Lerp((float)map.Terrain.HeightAt(shoulder.X, shoulder.Z), edge.Y, 0.65f);
-            // The first point dips under the scan, so no slit shows between them
+            // The first point dips under the bunker, so no slit shows between them
             var tuck = edge - dir * 1.5f + Vector3.Down * 2;
             return (Out: dir, Points: new[] { tuck, edge, shoulder, foot });
         }).ToArray();
@@ -128,7 +128,7 @@ public static class Bunkers
         for (int i = 0; i + 1 < columns.Length; i++)
             for (int k = 0; k < 3; k++)
             {
-                // The dipping strip faces in under the scan, the rest faces out
+                // The dipping strip faces in under the bunker, the rest faces out
                 var facing = Vector3.Up + columns[i].Out * (k == 0 ? -1 : 1);
                 var (a, b) = (columns[i].Points[k], columns[i + 1].Points[k]);
                 var (c, d) = (columns[i].Points[k + 1], columns[i + 1].Points[k + 1]);
@@ -136,7 +136,7 @@ public static class Bunkers
                 Tri(b, c, d, facing);
             }
 
-        // In front the earth runs out in a gentle slope from under the scan's front edge
+        // In front the earth runs out in a gentle slope from under the bunker's front edge
         var front = (xform.Basis * Vector3.Back).Normalized();
         var apron = front + Vector3.Up;
         Vector3 Toe(Vector3 p) => Sunk(p + front * (Math.Max(0, p.Y - (float)map.Terrain.HeightAt(p.X, p.Z)) * 2 + 1), 1);
@@ -144,7 +144,7 @@ public static class Bunkers
         for (int i = 0; i < lip.Length; i++)
         {
             float x = Mathf.Lerp(min.X, max.X, i / (steps * 2f));
-            float y = scan.Where(v => v.Z > max.Z - strip && Math.Abs(v.X - x) < strip / 2).Select(v => v.Y).DefaultIfEmpty(0).Min();
+            float y = vertices.Where(v => v.Z > max.Z - strip && Math.Abs(v.X - x) < strip / 2).Select(v => v.Y).DefaultIfEmpty(0).Min();
             lip[i] = xform * new Vector3(x, y + 0.1f, max.Z - 0.3f);
         }
         // Its ends rise to the top of the sides' mound, so no upright wall is left at the corners

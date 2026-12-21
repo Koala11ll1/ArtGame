@@ -22,7 +22,8 @@ void vertex() {
 void fragment() {
 	vec3 col = c0;
 	vec3 p = lpos * scale;
-	if (pattern == 1) {
+	if (pattern == 1 || pattern == 5) {
+		if (pattern == 5) p = floor(p * 2.5) / 2.5;
 		float a = vnoise3(p) + 0.45 * vnoise3(p * 2.7 + 7.0);
 		float b = vnoise3(p * 1.4 + 31.0) + 0.4 * vnoise3(p * 3.3 + 3.0);
 		float c = vnoise3(p * 2.2 + 57.0) + 0.3 * vnoise3(p * 5.0 + 1.0);
@@ -49,5 +50,6 @@ void fragment() {
 	ALBEDO = col;
 	ROUGHNESS = rough;
 	RIM = rim;
+	EMISSION = vec3(0.044, 0.068, 0.10) * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
 	RIM_TINT = 0.25;
 }

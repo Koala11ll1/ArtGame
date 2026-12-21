@@ -235,6 +235,12 @@ public partial class Hud : Control
                 AddFeed(T("hud.killfeed", m.Player(d.AttackerId).Name, m.Player(d.TargetId).Name),
                     m.AreAllies(d.AttackerId, _me) ? UiStyle.Good : m.AreAllies(d.TargetId, _me) ? UiStyle.Danger : UiStyle.Text);
                 break;
+            case ShellIntercepted burst when burst.DefenderId == _me:
+                AddFeed(T("ad.saved"), UiStyle.Good);
+                break;
+            case ShellIntercepted burst when burst.ShooterId == _me:
+                AddFeed(T("ad.lost"), UiStyle.Danger);
+                break;
             case BaseDamaged dmg when dmg.AttackerId == _me:
                 AddFeed(T("hud.hit", Mathf.RoundToInt((float)dmg.Damage)), UiStyle.Accent);
                 break;
@@ -307,6 +313,7 @@ public partial class Hud : Control
     private static string WorkStatus(MatchState m, PlayerState me)
     {
         var lines = new System.Collections.Generic.List<string>();
+        if (me.AirDefense > 0) lines.Add(T("ad.title", me.AirDefense));
         if (me.FortLevel > 0) lines.Add(T("work.fort_level", me.FortLevel, Balance.MaxFortLevel));
         string? b = m.ActivityOf(me.Id) switch
         {

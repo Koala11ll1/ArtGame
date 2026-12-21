@@ -20,5 +20,8 @@ void fragment() {
 	vec3 metal = vec3(0.32, 0.31, 0.30);
 	ALBEDO = mix(paint, metal, bare);
 	METALLIC = mix(0.2, 0.9, bare);
-	ROUGHNESS = mix(0.65, 0.35, bare);
+	// Broad highlights on enamel, a tighter reflection along exposed steel.
+	ROUGHNESS = mix(0.56, 0.22, bare);
+	RIM = 0.24 + 0.21 * bare;
+	RIM_TINT = 0.35;
 }

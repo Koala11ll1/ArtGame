@@ -110,7 +110,13 @@ public sealed class BotBrain
         if (Wants(WeaponId.Mortar120) || Wants(WeaponId.Howitzer152)) return;
         if (me.Builders == 0) { match.BuyBuilder(me.Id); return; }
         if (me.FortLevel == 0 && !me.IsBuilding) { match.StartFortification(me.Id); return; }
+        if (me.AirDefense == 0) { match.BuyAirDefense(me.Id); return; }
         if (Wants(WeaponId.RocketLauncher)) return;
+        if (me.AirDefense < Balance.MaxAirDefense && me.Upgrades.Sum() >= me.AirDefense)
+        {
+            match.BuyAirDefense(me.Id);
+            return;
+        }
         match.BuyUpgrade(me.Id, (UpgradeKind)_rng.NextInt(4));
 
         bool Wants(WeaponId id)

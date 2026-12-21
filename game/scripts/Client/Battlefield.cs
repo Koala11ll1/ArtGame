@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Artillery.Core;
+using System;
 using Godot;
 using NightArtillery.Client.Models;
 
@@ -9,6 +10,7 @@ namespace NightArtillery.Client;
 /// <summary>Castle + weapon of one player. Visible to the local player only if it is theirs or revealed.</summary>
 public partial class BaseView : Node3D
 {
+    public AirDefenseRig? Defense;
     public int PlayerId;
     public WeaponRig Weapon = null!;
     public RuinModel Castle = null!;
@@ -30,10 +32,10 @@ public partial class BaseView : Node3D
     private WeaponId _weaponId;
 
     /// <param name="seed">The match's, so castles differ from match to match and look the same to everyone.</param>
-    public static BaseView Create(int playerId, Color team, WeaponId weapon, PlayerLook look = default, string nick = "", ulong seed = 0)
+    public static BaseView Create(int playerId, Color team, WeaponId weapon, PlayerLook look = default, string nick = "", ulong seed = 0, bool night = true)
     {
         var v = new BaseView { PlayerId = playerId, Name = $"Base_{playerId}", _team = team, _look = look };
-        v.Castle = CastleModel.Build(team, Rng.Hash(seed, (ulong)(playerId * 7919 + 13)), look);
+        v.Castle = CastleModel.Build(team, Rng.Hash(seed, (ulong)(playerId * 7919 + 13)), look, night);
         v.AddChild(v.Castle);
         v.AddChild(v.Walls = WallView.Create(v.Ruins, team, look));
         v.AddChild(SentryView.Create(team, (ulong)(playerId * 31 + 5), v.Ruins, look));
@@ -209,14 +211,14 @@ public partial class Battlefield : Node3D
         var b = new Battlefield { Name = "Battlefield", _match = match, _localId = localId };
         foreach (var p in match.Players)
         {
-            var v = BaseView.Create(p.Id, ColorOf(match, p), p.Weapon, p.Look, p.Name, match.Seed);
+            var v = BaseView.Create(p.Id, ColorOf(match, p), p.Weapon, p.Look, p.Name, match.Seed, match.Map.Style.Time == DayTime.Night);
             b._bases[p.Id] = v;
             b.AddChild(v);
         }
         // A work lamp at the own gun, or it drowns in the dark yard.
         b._bases[localId].AddChild(new OmniLight3D
         {
-            Position = new Vector3(0, 5.5f, 0), LightColor = new Color(1f, 0.82f, 0.6f), LightEnergy = 3f, OmniRange = 28,
+            Position = new Vector3(0, 5.5f, 0), LightColor = new Color(1f, 0.82f, 0.6f), LightEnergy = 7f, OmniRange = 19,
         });
         b.SyncBases();
         return b;
@@ -237,6 +239,20 @@ public partial class Battlefield : Node3D
             v.SetWeapon(p.Weapon);
         }
         Ground?.SetHoles(_bases.Values.Where(b => b.Visible).Select(b => b.Position));
+    }
+
+    /// <summary>A killed man topples over, lies for a few seconds and is gone. Looks only.</summary>
+    private void Fallen(Node3D castle, Color colour, Models.Outfit outfit, Vector3 at)
+    {
+        var man = Models.Soldier.Create(colour, outfit, Random.Shared.NextSingle() * 10);
+        castle.AddChild(man);
+        man.Position = at + Vector3.Up * 0.06f;
+        man.Rotation = new Vector3(0, Random.Shared.NextSingle() * Mathf.Tau, 0);
+        var fall = man.CreateTween();
+        fall.TweenProperty(man, "rotation:x", -Mathf.Pi / 2, 0.5f).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.In);
+        fall.Parallel().TweenProperty(man, "position:y", 0.3f, 0.5f);
+        fall.TweenInterval(8);
+        fall.TweenCallback(Callable.From(man.QueueFree));
     }
 
     public void OnEvent(GameEvent e)
@@ -272,6 +288,31 @@ public partial class Battlefield : Node3D
                         GetTree().CreateTimer(5).Timeout += dust.QueueFree;
                     }
                 }
+                break;
+            }
+            case MenKilled men when _bases[men.TargetId].Visible:
+            {
+                var colour = ColorOf(_match, _match.Player(men.TargetId));
+                // Gunners fall by the gun, builders by the walls they were working on
+                for (int i = 0; i < men.CrewKilled; i++)
+                    Fallen(_bases[men.TargetId], colour, Models.Outfit.Gunner, new Vector3(1.8f - 1.4f * i, 0, 2.2f));
+                for (int i = 0; i < men.BuildersKilled; i++)
+                    Fallen(_bases[men.TargetId], colour, Models.Outfit.Builder, new Vector3(-18.5f, 0, -5f + 2f * i));
+                break;
+            }
+            case ShellIntercepted burst:
+            {
+                if (_shells.Remove((burst.ShotId, burst.ShellIndex), out var shell)) shell.QueueFree();
+                var point = burst.Position.ToGd();
+                if (burst.DefenderId == _localId) _bases[_localId].Defense?.Fire(point);
+                var tween = CreateTween();
+                tween.TweenInterval(AirDefenseRig.BurstDelay);
+                tween.TweenCallback(Callable.From(() =>
+                {
+                    var fx = Explosion.Create(18, airborne: true);
+                    AddChild(fx);
+                    fx.GlobalPosition = point;
+                }));
                 break;
             }
             case ShellImpact hit:
@@ -316,6 +357,12 @@ public partial class Battlefield : Node3D
         foreach (var p in _match.Players)
         {
             var b = _bases[p.Id];
+            if (p.Id == _localId && (b.Defense?.Level ?? 0) != p.AirDefense)
+            {
+                b.Defense?.QueueFree();
+                b.Defense = p.AirDefense > 0 ? AirDefenseRig.Create(p.AirDefense) : null;
+                if (b.Defense != null) b.AddChild(b.Defense);
+            }
             int men = p.InCover ? 0 : (p.Id == _localId ? LocalMen : 1) + p.Crew;
             b.SetDamage(p.Hp / p.MaxHp, p.Fire > 0);
             float? trip = p.RestockTimer > 0 && !p.InCover ? 1 - (float)(p.RestockTimer / Balance.RestockTime) : null;

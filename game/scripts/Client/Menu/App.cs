@@ -68,7 +68,22 @@ public partial class App : Node
             heartbeat.Timeout += () => _ = Account.Sync();
             _ = Account.Sync();
             _ = Updater.Run(this, () => _current is MainMenu);
+            OfferCrashReport();
         }
+    }
+
+    /// <summary>After a crash, asks once whether to send its file; nothing leaves the computer without a yes.</summary>
+    private void OfferCrashReport()
+    {
+        if (CrashLog.TakeUnsent() is not { } report) return;
+        var ask = new ConfirmationDialog
+        {
+            Title = T("crash.title"), DialogText = T("crash.ask"), DialogAutowrap = true,
+            OkButtonText = T("crash.send"), CancelButtonText = T("crash.no"),
+        };
+        ask.Confirmed += () => _ = CrashLog.Send(report);
+        AddChild(ask);
+        ask.PopupCentered(new Vector2I(520, 200));
     }
 
     public Account Account { get; private set; } = null!;
