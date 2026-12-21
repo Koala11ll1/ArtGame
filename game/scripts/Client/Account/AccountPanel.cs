@@ -172,7 +172,7 @@ public partial class AccountPanel : PanelContainer
         }
         go = UiStyle.Button(T("acc.delete_confirm"), () => _ = Delete(), 220);
         row.AddChild(go);
-        password.TextSubmitted += _ => _ = Delete();
+        password.TextSubmitted += text => _ = Delete();
         confirm.AddChild(status);
         open.Pressed += () =>
         {
