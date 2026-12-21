@@ -198,6 +198,8 @@ public static class Localization
         ["settings.quality_medium"] = ("Середня", "Medium"),
         ["settings.quality_high"] = ("Висока", "High"),
         ["settings.fps"] = ("Показувати FPS", "Show FPS"),
+        ["settings.logs"] = ("Відкрити папку логів", "Open logs folder"),
+        ["settings.logs_hint"] = ("Якщо гра вилетіла чи глючить, надішли розробнику файли звідси", "If the game crashed or misbehaves, send the files from here to the developer"),
         ["settings.mouse"] = ("Чутливість миші", "Mouse sensitivity"),
         ["settings.vol_master"] = ("Гучність: загальна", "Volume: master"),
         ["settings.vol_sfx"] = ("Гучність: бій", "Volume: battle"),

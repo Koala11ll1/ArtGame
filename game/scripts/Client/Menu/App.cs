@@ -24,6 +24,7 @@ public partial class App : Node
 
     public override void _Ready()
     {
+        CrashLog.Install();
         Settings = Settings.Load();
         Account = new Account(Settings);
         // An expired session only drops back to playing without an account; the menu shows "Sign in" again.

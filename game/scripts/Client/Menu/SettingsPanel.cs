@@ -109,6 +109,10 @@ public partial class SettingsPanel : PanelContainer
         Vol("settings.vol_ambient", _s.AmbientVolume, v => _s.AmbientVolume = v);
 
         col.AddChild(UiStyle.Label(T("settings.next_match"), 14, UiStyle.Dim));
+        var logs = UiStyle.Button(T("settings.logs"), CrashLog.OpenFolder, 260);
+        logs.TooltipText = T("settings.logs_hint");
+        logs.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        col.AddChild(logs);
         var back = UiStyle.Button(T("menu.back"), () => { _s.Save(); Closed?.Invoke(); }, 200);
         back.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
         col.AddChild(back);
