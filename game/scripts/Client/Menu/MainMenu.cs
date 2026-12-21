@@ -12,7 +12,7 @@ public partial class MainMenu : Node
     private App _app = null!;
     private Control _root = null!;
     private Control? _side;
-    private enum Side { None, NewGame, Multiplayer, Settings, Achievements, Account }
+    private enum Side { None, NewGame, Multiplayer, Settings, Achievements, Account, Credits }
     private string? _notice;
     private Side _open = Side.None;
 
@@ -66,6 +66,7 @@ public partial class MainMenu : Node
         MenuButton(col, "menu.multiplayer", () => Toggle(Side.Multiplayer));
         MenuButton(col, "menu.achievements", () => Toggle(Side.Achievements));
         MenuButton(col, "menu.settings", () => Toggle(Side.Settings));
+        MenuButton(col, "menu.credits", () => Toggle(Side.Credits));
         MenuButton(col, "menu.quit", _app.Quit);
 
         var foot = UiStyle.Label($"v{Updater.Current} · " + T("menu.version"), 15, UiStyle.Dim);
@@ -143,11 +144,37 @@ public partial class MainMenu : Node
             Side.Multiplayer => MultiplayerPanel(),
             Side.Achievements => AchievementsPanel(),
             Side.Account => AccountPanel.Create(_app, () => Toggle(Side.Achievements)),
+            Side.Credits => CreditsPanel(),
             _ => SettingsForm(),
         };
-        panel.Position = side switch { Side.Multiplayer => new Vector2(780, 110), Side.Achievements => new Vector2(780, 90), Side.Account => new Vector2(1180, 90), _ => new Vector2(600, 330) };
+        panel.Position = side switch { Side.Multiplayer => new Vector2(780, 110), Side.Achievements or Side.Credits => new Vector2(780, 90), Side.Account => new Vector2(1180, 90), _ => new Vector2(600, 330) };
         _root.AddChild(panel);
         _side = panel;
+    }
+
+    /// <summary>Authors and licences of everything the game did not make itself, plus the privacy policy.</summary>
+    private Control CreditsPanel()
+    {
+        var panel = new PanelContainer { CustomMinimumSize = new Vector2(900, 0) };
+        panel.AddThemeStyleboxOverride("panel", UiStyle.Box(new Color(0.03f, 0.04f, 0.06f, 0.92f), 1, 6, 26));
+        var col = new VBoxContainer();
+        col.AddThemeConstantOverride("separation", 12);
+        panel.AddChild(col);
+        col.AddChild(UiStyle.Label(T("menu.credits").ToUpperInvariant(), 28, UiStyle.Accent));
+        var text = new RichTextLabel
+        {
+            BbcodeEnabled = true,
+            Text = Legal.CreditsBbCode(),
+            CustomMinimumSize = new Vector2(0, 760),
+            SelectionEnabled = true,
+            FitContent = false,
+        };
+        text.AddThemeFontSizeOverride("normal_font_size", 16);
+        text.AddThemeFontSizeOverride("bold_font_size", 19);
+        text.MetaClicked += meta => OS.ShellOpen(meta.AsString());
+        col.AddChild(text);
+        col.AddChild(UiStyle.Button(T("acc.privacy_open"), () => OS.ShellOpen(Legal.PrivacyUrl), 320));
+        return panel;
     }
 
     private Control AchievementsPanel()

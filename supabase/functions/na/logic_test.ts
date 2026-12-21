@@ -94,6 +94,37 @@ Deno.test("accounts", async () => {
   assert.equal((await call("sync", b.token))[0], 401);
 });
 
+Deno.test("deleting an account erases it everywhere", async () => {
+  const db = open();
+  const sent: string[] = [];
+  const mail: Mail = (_to, _subject, text) => (sent.push(text), Promise.resolve());
+  const call = async (action: string, token = "", body: object = {}) =>
+    await handle(db, action, body, token, "1.1.1.1", mail) as [number, any];
+  const signUp = async (email: string, nick: string) => {
+    const reg = { email, nick, password: "12345678" };
+    await call("register", "", reg);
+    return (await call("register", "", { ...reg, code: sent.at(-1)!.split(/\s+/)[1] }))[1];
+  };
+  const a = await signUp("a@x.com", "Olena"), b = await signUp("b@x.com", "Petro");
+  await call("friend", a.token, { nick: "Petro" });
+  await call("friend", b.token, { nick: "Olena" });
+  await call("chat", a.token, { id: b.me.id, text: "hi" });
+  await call("chat", b.token, { id: a.me.id, text: "hey" });
+
+  assert.equal((await call("delete", a.token, { password: "wrong" }))[1].error, "wrong_login");
+  assert.equal((await call("sync", a.token))[0], 200);
+  assert.deepEqual(await call("delete", a.token, { password: "12345678" }), [200, { deleted: true }]);
+
+  assert.equal((await call("sync", a.token))[0], 401);
+  assert.equal((await call("login", "", { email: "a@x.com", password: "12345678" }))[1].error, "wrong_login");
+  for (const table of ["na_users where email = 'a@x.com'", "na_messages", "na_friends"]) {
+    assert.equal(Number((await db(`select count(*) as n from ${table}`))[0].n), 0, table);
+  }
+  assert.deepEqual((await call("sync", b.token))[1].me.friends, []);
+  // the address and the nick are free again
+  assert.ok((await signUp("a@x.com", "Olena")).token);
+});
+
 Deno.test("server list", async () => {
   const db = open();
   const good = { name: "x".repeat(99), address: "1.2.3.4:7777", players: 3, inMatch: false, protocol: 9, extra: 1 };

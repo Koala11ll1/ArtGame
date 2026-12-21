@@ -47,6 +47,16 @@ public sealed class Account
         _settings.Save();
     }
 
+    /// <summary>Erases the account on the service and forgets it here. Null when done, else the error key.</summary>
+    public async Task<string?> Delete(string password)
+    {
+        var reply = await AccountService.Call("delete", new { password }, _settings.Token);
+        if (reply.Error != null) return reply.Error;
+        Forget();
+        _settings.Save();
+        return null;
+    }
+
     /// <summary>Sends hours and achievements, gets friends back; also tells friends this player is online.</summary>
     public async Task Sync()
     {

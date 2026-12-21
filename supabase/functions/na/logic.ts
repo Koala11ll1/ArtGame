@@ -212,11 +212,27 @@ async function chat(db: Db, userId: number, body: Body) {
   return { messages: rows.reverse().map((r) => ({ mine: Number(r.sender) === userId, text: r.text, at: Math.trunc(r.at) })) };
 }
 
+/** Erases the account and everything tied to it: sessions, friends, messages both ways, codes. Asks for the password again. */
+async function deleteAccount(db: Db, userId: number, body: Body) {
+  const password = textOf(body, "password");
+  await limit(db, "delete", userId, 5, 900);
+  const [u] = await db("select email, salt, hash from na_users where id = $1", [userId]);
+  if (!u || !timingSafeEqual(Buffer.from(u.hash, "hex"), Buffer.from(scrypt(password, u.salt), "hex"))) {
+    throw new Refused("wrong_login");
+  }
+  await db("delete from na_messages where sender = $1 or receiver = $1", [userId]);
+  await db("delete from na_friends where a = $1 or b = $1", [userId]);
+  await db("delete from na_sessions where user_id = $1", [userId]);
+  await db("delete from na_codes where email = $1", [u.email]);
+  await db("delete from na_users where id = $1", [userId]);
+  return { deleted: true };
+}
+
 const OPEN: Record<string, (db: Db, body: Body, ip: string, mail: Mail) => Promise<object>> = {
   register, login, reset: resetRequest, newpass: resetConfirm,
 };
 const SIGNED: Record<string, (db: Db, userId: number, body: Body) => Promise<object>> = {
-  sync, friend: befriend, unfriend, chat,
+  sync, friend: befriend, unfriend, chat, delete: deleteAccount,
 };
 
 /** [status, answer] for POST /api/<action>. */

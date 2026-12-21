@@ -50,6 +50,7 @@ public partial class AccountPanel : PanelContainer
         _col.AddChild(buttons);
         buttons.AddChild(UiStyle.Button(T("menu.achievements"), _achievements, 280));
         buttons.AddChild(UiStyle.Button(T("acc.sign_out"), () => _ = _app.SignOut(), 280));
+        _col.AddChild(DeleteRow());
 
         _col.AddChild(new HSeparator());
         _col.AddChild(UiStyle.Label(T("acc.friends"), 22, UiStyle.Accent));
@@ -137,6 +138,48 @@ public partial class AccountPanel : PanelContainer
         cam.RotationDegrees = new Vector3(-2, 180, 0);
         ShowFigure();
         return view;
+    }
+
+    /// <summary>"Delete account": asks for the password, then erases the account on the service.</summary>
+    private Control DeleteRow()
+    {
+        var box = new VBoxContainer();
+        var open = UiStyle.Button(T("acc.delete"), () => { }, 280);
+        box.AddChild(open);
+        var confirm = new VBoxContainer { Visible = false };
+        confirm.AddThemeConstantOverride("separation", 8);
+        box.AddChild(confirm);
+        var warn = UiStyle.Label(T("acc.delete_warn"), 16, UiStyle.Danger);
+        warn.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        warn.CustomMinimumSize = new Vector2(560, 0);
+        confirm.AddChild(warn);
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 12);
+        confirm.AddChild(row);
+        var password = new LineEdit { PlaceholderText = T("acc.password"), Secret = true, MaxLength = 100, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        row.AddChild(password);
+        var status = UiStyle.Label("", 16, UiStyle.Danger);
+        Button go = null!;
+        async Task Delete()
+        {
+            if (password.Text == "") return;
+            go.Disabled = true;
+            status.Text = T("acc.wait");
+            var error = await _app.DeleteAccount(password.Text);
+            if (!IsInstanceValid(this)) return;
+            go.Disabled = false;
+            status.Text = error == null ? "" : T($"acc.err.{error}");
+        }
+        go = UiStyle.Button(T("acc.delete_confirm"), () => _ = Delete(), 220);
+        row.AddChild(go);
+        password.TextSubmitted += _ => _ = Delete();
+        confirm.AddChild(status);
+        open.Pressed += () =>
+        {
+            confirm.Visible = !confirm.Visible;
+            if (confirm.Visible) password.GrabFocus();
+        };
+        return box;
     }
 
     private void ShowFigure()

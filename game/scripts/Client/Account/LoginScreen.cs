@@ -6,7 +6,7 @@ using static NightArtillery.Client.Localization;
 
 namespace NightArtillery.Client;
 
-/// <summary>Covers the main menu until the player signs in: sign in, register, or a new password by mail.</summary>
+/// <summary>Sign in, register, or a new password by mail. Opened from the menu; closing it keeps playing without an account.</summary>
 public partial class LoginScreen : CanvasLayer
 {
     private enum Form { SignIn, Register, Confirm, Forgot, NewPassword }
@@ -157,8 +157,16 @@ public partial class LoginScreen : CanvasLayer
         if (form == Form.SignIn) { Link(Form.Register); Link(Form.Forgot); }
         else if (form == Form.Confirm) Link(Form.Register); // a wrong address, or another code
         else Link(Form.SignIn);
-        // Only when the service cannot be reached: nobody should be locked out of the game by it
-        if (_offline) _col.AddChild(UiStyle.Button(T("acc.offline_play"), QueueFree, 460));
+        if (form == Form.Register)
+        {
+            var terms = UiStyle.Label(T("acc.privacy_note"), 15, UiStyle.Dim);
+            terms.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            terms.CustomMinimumSize = new Vector2(460, 0);
+            _col.AddChild(terms);
+            _col.AddChild(UiStyle.Button(T("acc.privacy_open"), () => OS.ShellOpen(Legal.PrivacyUrl), 460));
+        }
+        // An account is only for friends, chat and keeping achievements online: the game itself never needs one
+        _col.AddChild(UiStyle.Button(T("acc.offline_play"), QueueFree, 460));
         (code != null && form == Form.Confirm ? code : email).CallDeferred(Control.MethodName.GrabFocus);
     }
 }

@@ -26,7 +26,8 @@ public partial class App : Node
     {
         Settings = Settings.Load();
         Account = new Account(Settings);
-        Account.Expired += () => { if (_current is MainMenu) AskToSignIn(); };
+        // An expired session only drops back to playing without an account; the menu shows "Sign in" again.
+        Account.Expired += () => { if (_current is MainMenu) ShowMenu(); };
         _cli = GameArgs.Parse(OS.GetCmdlineUserArgs(), Settings);
         Localization.Install(_cli.Locale);
         UiStyle.InstallTheme();
@@ -58,8 +59,8 @@ public partial class App : Node
         else if (_cli.StartsMatch) StartMatch(_cli);
         else
         {
+            // The game is playable without an account (bots, LAN, join by address); signing in is offered in the menu.
             ShowMenu();
-            if (!Account.SignedIn) AskToSignIn();
             // Keeps friends informed that this player is in the game, and saves hours and achievements
             var heartbeat = new Godot.Timer { WaitTime = 20, Autostart = true };
             AddChild(heartbeat);
@@ -85,7 +86,14 @@ public partial class App : Node
     {
         await Account.SignOut();
         ShowMenu();
-        AskToSignIn();
+    }
+
+    /// <returns>Null when the account is gone, else the error key.</returns>
+    public async System.Threading.Tasks.Task<string?> DeleteAccount(string password)
+    {
+        var error = await Account.Delete(password);
+        if (error == null) ShowMenu(T("acc.deleted"));
+        return error;
     }
 
     public override void _Process(double delta)
