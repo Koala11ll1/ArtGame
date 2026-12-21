@@ -18,6 +18,8 @@ public sealed class Settings
     public Vector2I Resolution = new(1920, 1080);
     public float TreeDensity = 1f;
     public bool VolumetricFog = true;
+    public GraphicsQuality Quality = GraphicsQuality.High;
+    public bool ShowFps;
     public float MouseSensitivity = 1f;
     /// <summary>Side of the minimap in pixels; 0 = none.</summary>
     public int MinimapSize = 260;
@@ -62,6 +64,8 @@ public sealed class Settings
         s.Resolution = (Vector2I)cfg.GetValue("display", "resolution", s.Resolution);
         s.TreeDensity = Math.Clamp((float)cfg.GetValue("graphics", "trees", s.TreeDensity), 0f, 2f);
         s.VolumetricFog = (bool)cfg.GetValue("graphics", "volumetric_fog", s.VolumetricFog);
+        if (Enum.TryParse<GraphicsQuality>((string)cfg.GetValue("graphics", "quality", s.Quality.ToString()), out var quality) && Enum.IsDefined(quality)) s.Quality = quality;
+        s.ShowFps = (bool)cfg.GetValue("graphics", "show_fps", false);
         s.MouseSensitivity = Math.Clamp((float)cfg.GetValue("input", "mouse_sensitivity", s.MouseSensitivity), 0.25f, 3f);
         float Vol(string key, float def) => Math.Clamp((float)cfg.GetValue("audio", key, def), 0f, 1f);
         s.MasterVolume = Vol("master", s.MasterVolume);
@@ -106,6 +110,8 @@ public sealed class Settings
         cfg.SetValue("display", "resolution", Resolution);
         cfg.SetValue("graphics", "trees", TreeDensity);
         cfg.SetValue("graphics", "volumetric_fog", VolumetricFog);
+        cfg.SetValue("graphics", "quality", Quality.ToString());
+        cfg.SetValue("graphics", "show_fps", ShowFps);
         cfg.SetValue("input", "mouse_sensitivity", MouseSensitivity);
         cfg.SetValue("game", "minimap", MinimapSize);
         cfg.SetValue("audio", "master", MasterVolume);

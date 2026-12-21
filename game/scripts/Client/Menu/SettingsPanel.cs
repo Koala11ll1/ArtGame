@@ -70,7 +70,23 @@ public partial class SettingsPanel : PanelContainer
         AddRow(grid, "settings.fullscreen", full);
         AddRow(grid, "settings.resolution", res);
 
-        // Graphics
+        // Graphics: a preset sets the costly effects at once and suggests fog and trees, which stay adjustable
+        var quality = new OptionButton();
+        foreach (var q in Enum.GetValues<GraphicsQuality>()) quality.AddItem(T($"settings.quality_{q.ToString().ToLowerInvariant()}"));
+        quality.Selected = (int)_s.Quality;
+        quality.ItemSelected += i =>
+        {
+            _s.Quality = (GraphicsQuality)(int)i;
+            (_s.VolumetricFog, _s.TreeDensity) = Graphics.Suggested(_s.Quality);
+            Graphics.Apply(this, _s.Quality);
+            ApplyFogLive(_s.VolumetricFog);
+            Commit(false);
+            Callable.From(Build).CallDeferred();
+        };
+        AddRow(grid, "settings.quality", quality);
+        var fps = new CheckBox { ButtonPressed = _s.ShowFps };
+        fps.Toggled += on => { _s.ShowFps = on; Commit(false); };
+        AddRow(grid, "settings.fps", fps);
         var fog = new CheckBox { ButtonPressed = _s.VolumetricFog };
         fog.Toggled += on =>
         {

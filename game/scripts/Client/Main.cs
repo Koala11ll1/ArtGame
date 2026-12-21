@@ -29,6 +29,9 @@ public sealed class GameArgs
     public string Locale = "uk";
     public bool VolumetricFog = true;
     public float TreeDensity = 1f;
+    public GraphicsQuality Quality = GraphicsQuality.High;
+    /// <summary>Dev and players: run the fixed benchmark, write the result to this file and quit.</summary>
+    public string? BenchmarkFile;
     public string? ScreenshotDir;
     public string? PreviewDir;
     /// <summary>Dev: render the menus to PNG files and quit.</summary>
@@ -56,7 +59,7 @@ public sealed class GameArgs
 
     public static GameArgs FromSettings(Settings s) => new()
     {
-        Name = s.Name, Bots = s.Bots, Locale = s.Locale, VolumetricFog = s.VolumetricFog, TreeDensity = s.TreeDensity,
+        Name = s.Name, Bots = s.Bots, Locale = s.Locale, VolumetricFog = s.VolumetricFog, TreeDensity = s.TreeDensity, Quality = s.Quality,
         RandomSeed = s.RandomSeed, Seed = s.RandomSeed ? NewSeed() : s.Seed, Style = s.Style, BotSkill = s.BotSkill, Mode = s.Mode, Look = s.Look,
     };
 
@@ -87,6 +90,11 @@ public sealed class GameArgs
                 case "--lang": g.Locale = Next(); break;
                 case "--no-volumetric": g.VolumetricFog = false; break;
                 case "--trees": g.TreeDensity = Math.Clamp(float.Parse(Next(), System.Globalization.CultureInfo.InvariantCulture), 0f, 4f); break;
+                case "--quality": if (Enum.TryParse<GraphicsQuality>(Next(), true, out var q) && Enum.IsDefined(q)) g.Quality = q; break;
+                case "--benchmark":
+                    g.BenchmarkFile = i + 1 < a.Length && !a[i + 1].StartsWith("--") ? Next() : "user://benchmark.txt";
+                    (g.StartsMatch, g.Seed, g.Bots, g.Mode, g.BotSkill) = (true, 2024, 9, GameMode.Battle, BotSkill.Normal);
+                    break;
                 case "--screenshots": g.ScreenshotDir = Next(); g.StartsMatch = true; break;
                 case "--preview": g.PreviewDir = Next(); g.StartsMatch = true; break;
                 case "--ui-shots": g.UiShotsDir = Next(); break;
@@ -229,7 +237,7 @@ public partial class Main : Node3D
             _online.Marked += OnMark;
             _online.Walked += OnWalker;
         }
-        if (Args.ScreenshotDir == null && !_app.Cli.AutoReady && !_app.Settings.TutorialDone && _online is not { Crew.Mates.Length: > 1 })
+        if (Args.ScreenshotDir == null && Args.BenchmarkFile == null && !_app.Cli.AutoReady && !_app.Settings.TutorialDone && _online is not { Crew.Mates.Length: > 1 })
         {
             _tutorial = Tutorial.Create(this, () =>
             {
@@ -247,7 +255,7 @@ public partial class Main : Node3D
         AddChild(audio);
 
         // Screenshot runs are bots playing: they must not earn the player anything
-        _achievements = _app.Scripted ? null : new Achievements(_app.Settings.Achievements);
+        _achievements = _app.Scripted || Args.BenchmarkFile != null ? null : new Achievements(_app.Settings.Achievements);
 
         Host.EventRaised += e =>
         {
@@ -265,6 +273,9 @@ public partial class Main : Node3D
             if (e is BaseMoved b && b.PlayerId == LocalId) Aim.AimAt(new Vec2(0, 0));
         };
 
+        Graphics.Apply(this, Args.BenchmarkFile != null ? Args.Quality : _app.Settings.Quality);
+        ui.AddChild(FpsCounter.Create(() => Args.BenchmarkFile != null || _app.Settings.ShowFps));
+        if (Args.BenchmarkFile != null) AddChild(Benchmark.Create(this, Args.BenchmarkFile, Args.Quality));
         if (Args.ScreenshotDir != null)
         {
             Host.AutoRun = false;

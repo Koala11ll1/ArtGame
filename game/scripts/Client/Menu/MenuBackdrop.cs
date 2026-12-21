@@ -26,8 +26,13 @@ public partial class MenuBackdrop : Node3D
         return b;
     }
 
+    private GraphicsQuality _quality;
+
+    public override void _Ready() => Graphics.Apply(this, _quality);
+
     private void Build(Settings s)
     {
+        _quality = s.Quality;
         Night = NightEnvironment.Create(s.VolumetricFog);
         AddChild(Night);
         var map = GameMap.Generate(Seed);
