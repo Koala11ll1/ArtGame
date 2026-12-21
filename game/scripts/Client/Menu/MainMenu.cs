@@ -362,7 +362,7 @@ public partial class MainMenu : Node
             foreach (var f in found ?? new())
             {
                 bool old = f.Protocol != NetCodec.Protocol;
-                var b = UiStyle.Button(T("mp.lan_entry", f.Name, f.Players) + (f.InMatch ? $"  ·  {T("mp.lan_busy")}" : "")
+                var b = UiStyle.Button((f.Official ? $"★ {T("mp.official")}  ·  " : "") + T("mp.lan_entry", f.Name, f.Players) + (f.InMatch ? $"  ·  {T("mp.lan_busy")}" : "")
                     + (old ? $"  ·  {T("mp.public_old")}" : ""), () => Join(f.Address));
                 b.Alignment = HorizontalAlignment.Left;
                 b.Disabled = f.InMatch || old;

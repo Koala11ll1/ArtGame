@@ -12,6 +12,8 @@ public partial class MenuBackdrop : Node3D
     /// <summary>How far left of the castle the camera aims: 26 puts it in the right half of the screen, 0 in the middle.</summary>
     private float _aside = 26;
     private Vector3 _center;
+    public int ProfilePage = -1;
+    private (Color Team, PlayerLook Look) _shown;
     private float _t;
     private float _reload;
     private float _nextBoom = 3f;
@@ -55,6 +57,18 @@ public partial class MenuBackdrop : Node3D
     /// <summary>Rebuilds the castle in this color and look.</summary>
     public void Show(Color team, PlayerLook look)
     {
+        // Edits to the cloth need only a new texture on this castle's material.
+        var previous = _shown;
+        _shown = (team, look);
+        if (previous.Team == team && previous.Look == (look with
+            {
+                Banner = previous.Look.Banner, Field = previous.Look.Field, Accent = previous.Look.Accent,
+                Crest = previous.Look.Crest, Symbol = previous.Look.Symbol,
+            }) && _base?.Castle.FindChild("Banner", true, false) is MeshInstance3D { MaterialOverride: ShaderMaterial cloth })
+        {
+            cloth.SetShaderParameter("design", Models.FlagArt.Texture(team, look));
+            return;
+        }
         _base?.QueueFree();
         _base = BaseView.Create(0, team, WeaponId.Howitzer152, look);
         _base.Position = _center;
@@ -96,6 +110,20 @@ public partial class MenuBackdrop : Node3D
 
     private void Place(float t)
     {
+        if (ProfilePage == 2)
+        {
+            // Frame the keep flag to the right of the editor controls.
+            var target = _center + new Vector3(-8.5f, 18.4f, -10.5f);
+            _cam.LookAtFromPosition(target + new Vector3(-2, .7f, 8), target - Vector3.Right * 2.7f, Vector3.Up);
+            return;
+        }
+        if (ProfilePage == 1)
+        {
+            var offset = new Vector3(Mathf.Sin(t * .17f) * 28, 38, 70);
+            var rightAxis = Vector3.Up.Cross(offset).Normalized();
+            _cam.LookAtFromPosition(_center + offset, _center + Vector3.Up * 6 - rightAxis * 24, Vector3.Up);
+            return;
+        }
         float a = 0.6f + t * 0.035f;
         var eye = _center + new Vector3(Mathf.Sin(a) * 62, 24 + Mathf.Sin(t * 0.21f) * 3, Mathf.Cos(a) * 62);
         var dir = (_center - eye).Normalized();

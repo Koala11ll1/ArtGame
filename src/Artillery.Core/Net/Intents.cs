@@ -9,6 +9,7 @@ public sealed record EquipWeaponIntent(WeaponId Weapon) : Intent;
 public sealed record BuyUpgradeIntent(UpgradeKind Kind) : Intent;
 public sealed record BuyCrewIntent : Intent;
 public sealed record SetCrewHoldIntent(bool Hold) : Intent;
+public sealed record BuyAirDefenseIntent : Intent;
 public sealed record BuyBuilderIntent : Intent;
 public sealed record StartFortificationIntent : Intent;
 /// <param name="Progress">Reload progress on the client's screen when the key went down.</param>

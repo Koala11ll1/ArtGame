@@ -31,7 +31,7 @@ public enum Station : byte { Gunner, Loader, Spotter }
 
 /// <summary>A person on foot in their castle: sent by the walker, passed on to their side with name, castle and figure
 /// filled in by the server. Position is relative to the castle. Out = false once they are back at the gun.</summary>
-public sealed record WalkerMsg(string Name, int PlayerId, CharacterStyle Character, double X, double Z, double Floor, double Yaw,
+public sealed record WalkerMsg(string Name, int PlayerId, PlayerLook Look, double X, double Z, double Floor, double Yaw,
     bool Out, bool Carrying) : NetMessage;
 
 // Server → client

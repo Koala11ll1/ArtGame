@@ -9,6 +9,8 @@ uniform vec3 stone_color : source_color = vec3(0.40, 0.38, 0.35);
 uniform vec3 mortar_color : source_color = vec3(0.16, 0.15, 0.14);
 uniform vec2 block_size = vec2(1.3, 0.62);
 uniform float mortar_width = 0.07;
+uniform bool paving = false;
+uniform bool wet = false;
 uniform float moss = 0.35;
 // 0 = regular blocks (concrete slabs), 1 = rough hand-cut stones.
 uniform float irregular = 1.0;
@@ -45,7 +47,7 @@ void fragment() {
 	float grain = fbm2(UV * 3.0 + id * 7.0);
 	float fine = vnoise(UV * 22.0);
 	// Each stone has its own shade and a slight warm/cool cast.
-	vec3 tint = mix(vec3(1.04, 1.0, 0.94), vec3(0.94, 0.98, 1.05), hash12(vec2(id, 5.1)));
+	vec3 tint = mix(vec3(1.22, 1.02, 0.79), vec3(0.78, 0.95, 1.26), hash12(vec2(id, 5.1)));
 	vec3 col = stone_color * tint * (0.7 + 0.5 * id) * (0.78 + 0.35 * grain + 0.1 * fine);
 	// A few darker, sooty stones.
 	col *= mix(1.0, 0.62, step(0.9, hash12(vec2(id, 9.7))) * irregular);
@@ -71,12 +73,23 @@ void fragment() {
 	float b = 1.0 - smoothstep(mortar_width, mortar_width * (2.6 + 1.0 * irregular), m);
 	vec2 bump = vec2(vnoise(UV * 14.0 + 3.0), vnoise(UV * 14.0 - 5.0)) - 0.5;
 	vec2 tilt = bevel * b * 0.32 + bump * 0.14 * stone_mask;
-	NORMAL_MAP = normalize(vec3(0.5 + tilt.x, 0.5 + tilt.y, 1.0));
-	NORMAL_MAP_DEPTH = 1.0;
+	// MeshBuilder supplies no tangents. Use the same axes as the UVs on each masonry face.
+	vec3 world_n = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
+	vec3 u_axis = abs(world_n.y) > 0.9 ? vec3(1,0,0) : normalize(cross(vec3(0,1,0), world_n));
+	vec3 v_axis = cross(world_n, u_axis);
+	float detail = 1.0 - smoothstep(0.08, 0.42, length(fwidth(UV)));
+	world_n = normalize(world_n + (u_axis * tilt.x + v_axis * tilt.y) * detail);
+	NORMAL = (VIEW_MATRIX * vec4(world_n, 0.0)).xyz;
 
 	ALBEDO = col;
 	ROUGHNESS = mix(0.97, 0.85, stone_mask) - moss_w * 0.15;
-	SPECULAR = 0.25;
+	SPECULAR = 0.32;
+	if (paving) {
+		float sheen = wet ? smoothstep(0.25, 0.64, streak * 0.55 + grain * 0.45) : 0.0;
+		ALBEDO *= 1.0 - 0.25 * sheen;
+		ROUGHNESS = mix(0.87, 0.58 - 0.36 * sheen + 0.08 * id, stone_mask);
+		SPECULAR = 0.45 + 0.27 * sheen;
+	}
 	AO = 1.0 - recess * 0.5;
 	AO_LIGHT_AFFECT = 0.3;
 }

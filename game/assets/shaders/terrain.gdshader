@@ -49,7 +49,8 @@ void vertex() {
 }
 
 float height_detail(vec2 p) {
-	return fbm2(p * 0.35) * 0.6 + vnoise(p * 2.1) * 0.25;
+	// Two octaves suffice for the three finite-difference samples below.
+	return vnoise(p * 0.48) * 0.48 + vnoise(p * 2.1) * 0.29;
 }
 
 // Two rotated scales of the same texture hide the repeat.
@@ -82,15 +83,15 @@ void fragment() {
 	float n_fine = vnoise(p * 0.9);
 	float slope = 1.0 - clamp(wnrm.y, 0.0, 1.0);
 
-	vec3 grass = mix(vec3(0.075, 0.115, 0.050), vec3(0.135, 0.165, 0.065), n_large);
-	grass = mix(grass, vec3(0.165, 0.150, 0.080), smoothstep(0.55, 0.85, n_mid) * 0.6);
+	vec3 grass = mix(vec3(0.025, 0.094, 0.047), vec3(0.18, 0.29, 0.055), smoothstep(0.25, 0.76, n_large + (n_mid - 0.5) * 0.42));
+	grass = mix(grass, vec3(0.32, 0.22, 0.052), smoothstep(0.56, 0.78, n_mid) * 0.82);
 	grass *= 0.82 + 0.36 * n_fine;
 
 	vec3 forest = mix(vec3(0.045, 0.060, 0.035), vec3(0.075, 0.065, 0.040), n_mid);
 	vec3 dirt = mix(vec3(0.150, 0.115, 0.080), vec3(0.225, 0.180, 0.130), n_mid) * (0.85 + 0.3 * n_fine);
 	float strata = fbm2(vec2(p.x * 0.02 + wpos.y * 0.25, p.y * 0.02 - wpos.y * 0.2));
 	vec3 rock = mix(vec3(0.200, 0.200, 0.205), vec3(0.330, 0.320, 0.300), strata) * (0.8 + 0.4 * n_fine);
-	vec3 snow = snow_color * (0.92 + 0.12 * n_fine) * mix(vec3(1.0), vec3(0.93, 0.96, 1.04), n_mid);
+	vec3 snow = snow_color * (0.92 + 0.12 * n_fine) * mix(vec3(1.0), vec3(0.61, 0.78, 1.08), n_mid);
 
 	float dist = length(wpos - CAMERA_POSITION_WORLD);
 	float far = smoothstep(40.0, 450.0, dist);
@@ -120,7 +121,7 @@ void fragment() {
 		detail(cliff_albedo, rock_p, 11.0, far), cliff_w);
 
 	float forest_w = clamp(COLOR.g, 0.0, 1.0);
-	float dirt_w = COLOR.r * COLOR.r * (0.25 + 0.55 * n_mid);
+	float dirt_w = COLOR.r * COLOR.r * (0.12 + 0.77 * smoothstep(0.32, 0.72, n_mid));
 	vec3 c = mix(grass, forest, forest_w);
 	c = mix(c, dirt, dirt_w);
 	float rock_w = smoothstep(rock_slope, rock_slope + 0.18, slope + (n_mid - 0.5) * 0.18);
@@ -132,6 +133,9 @@ void fragment() {
 	// Let patches of textured ground show through on exposed base plateaus.
 	snow_w *= 1.0 - COLOR.r * (0.35 + 0.55 * n_mid);
 	c = mix(c, snow, snow_w);
+	// Broad pools of skylight across valleys, using the existing noise samples.
+	c *= mix(vec3(0.56, 0.68, 0.86), vec3(1.12, 1.08, 1.0),
+		smoothstep(0.25, 0.67, n_large * 0.8 + strata * 0.2));
 	c = mix(c, vec3(0.03, 0.025, 0.02), clamp(COLOR.b, 0.0, 1.0));
 
 	// Small-scale bump from procedural detail, converted back to view space.

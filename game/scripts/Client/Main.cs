@@ -209,15 +209,15 @@ public partial class Main : Node3D
         Field.Camera = Cam;
 
         // At a shared gun the castle carries the commander's name and figure; on foot this is me
-        var look = _online == null ? match.Player(LocalId).Look : match.Player(LocalId).Look with { Character = _app.Settings.Look.Character };
+        var look = _online == null ? match.Player(LocalId).Look : _app.Settings.Look;
         string nick = _online?.Crew is { } c && c.Mates[c.You].Name.Length > 0 ? c.Mates[c.You].Name : match.Player(LocalId).Name;
         _foot = OnFootWalker.Create(Battlefield.ColorOf(match, match.Player(LocalId)), look);
         _foot.BaseOrigin = () => Field.BaseOf(LocalId).GlobalPosition;
-        _foot.InputBlocked = () => Shop.Visible || Map.Visible || _end != null || Typing || _pause.Visible;
+        _foot.InputBlocked = () => Shop.Visible || Map.Visible || _end != null || Typing || _pause.Visible || _photo != null;
         _foot.AddNameTag(nick, Battlefield.ColorOf(match, match.Player(LocalId)));
         AddChild(_foot);
 
-        var ui = new CanvasLayer { Name = "UI" };
+        var ui = _ui = new CanvasLayer { Name = "UI" };
         AddChild(ui);
         Hud = Hud.Create(Host, LocalId, Aim, Cam, _online);
         ui.AddChild(Hud);
@@ -311,6 +311,8 @@ public partial class Main : Node3D
     }
 
     private TacticalMap _minimap = null!;
+    private CanvasLayer _ui = null!;
+    private PhotoCamera? _photo;
     private readonly Dictionary<string, RemoteWalker> _walkers = new();
     private double _walkSentAt;
     private bool _walkSent;
@@ -326,7 +328,7 @@ public partial class Main : Node3D
         if (!_walkers.TryGetValue(w.Name, out var man))
         {
             var owner = Host.Match.Player(w.PlayerId);
-            _walkers[w.Name] = man = RemoteWalker.Create(w.Name, w.PlayerId, Battlefield.ColorOf(Host.Match, owner), owner.Look with { Character = w.Character });
+            _walkers[w.Name] = man = RemoteWalker.Create(w.Name, w.PlayerId, Battlefield.ColorOf(Host.Match, owner), w.Look);
             AddChild(man);
         }
         man.Hear(Field.BaseOf(w.PlayerId).GlobalPosition + new Vector3((float)w.X, (float)w.Floor + 0.06f, (float)w.Z), (float)w.Yaw, w.Carrying);
@@ -377,7 +379,8 @@ public partial class Main : Node3D
             GD.Print($"[net-test] t={m.Time:0} me={m.Player(LocalId).Name} shells={m.Shells.Count} " +
                      string.Join(" ", m.Players.Select(p => $"{p.Name}[{p.Team}]:{p.Hp:0}hp/{p.Kills}k/{p.Coins:0}c")));
         }
-        CaptureMouse(OnFoot && !Shop.Visible && !Map.Visible && !Typing && !_pause.Visible && _end == null);
+        if (_photo != null && _end != null) _photo.Close();
+        CaptureMouse(_photo != null || (OnFoot && !Shop.Visible && !Map.Visible && !Typing && !_pause.Visible && _end == null));
         var me = Host.Match.Player(LocalId);
         int away = _walkers.Values.Count(w => w.PlayerId == LocalId);
         Field.LocalMen = Math.Max(0, (OnFoot ? 0 : 1) + (_online?.Crew.Mates.Length ?? 1) - 1 - away);
@@ -412,7 +415,7 @@ public partial class Main : Node3D
 
         Hud.ScoreboardVisible = Input.IsKeyPressed(Key.Tab);
         // Online the battle goes on behind the pause menu, so the keys must not move the gun there.
-        if (Args.ScreenshotDir != null || Shop.Visible || _end != null || OnFoot || Typing || _pause.Visible || !Serves(Station.Gunner)) return;
+        if (Args.ScreenshotDir != null || Shop.Visible || _end != null || OnFoot || Typing || _pause.Visible || _photo != null || !Serves(Station.Gunner)) return;
         float dt = (float)delta;
         float fast = Input.IsKeyPressed(Key.Shift) ? 4f : 1f;
         if (Input.IsKeyPressed(Key.A)) Aim.Azimuth -= dt * 0.35 * fast;
@@ -466,6 +469,10 @@ public partial class Main : Node3D
                         CaptureMouse(false); // the battle stops under the pause menu, so _Process won't do it
                         _pause.Open();
                     }
+                    break;
+                case Key.P when !_pause.Visible && !Typing:
+                    _photo = PhotoCamera.Create(_ui, GetViewport().GetCamera3D(), pauses: _online == null, () => _photo = null);
+                    AddChild(_photo); // last child, so it sees input before the match does
                     break;
                 case Key.F12: SaveScreenshot($"user://screenshot_{Time.GetUnixTimeFromSystem():0}.png"); break;
             }

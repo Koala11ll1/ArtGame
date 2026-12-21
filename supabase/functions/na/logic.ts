@@ -228,8 +228,17 @@ async function deleteAccount(db: Db, userId: number, body: Body) {
   return { deleted: true };
 }
 
+// A crash report the player agreed to send: no account, no address kept with it.
+async function report(db: Db, body: Body, ip: string) {
+  await limit(db, "report", ip, 5, 3600);
+  await db("insert into na_reports(version, os, body, at) values($1, $2, $3, $4)",
+    [textOf(body, "version", 40), textOf(body, "os", 200), textOf(body, "text", 20000), now()]);
+  await db("delete from na_reports where id not in (select id from na_reports order by id desc limit 500)");
+  return {};
+}
+
 const OPEN: Record<string, (db: Db, body: Body, ip: string, mail: Mail) => Promise<object>> = {
-  register, login, reset: resetRequest, newpass: resetConfirm,
+  register, login, reset: resetRequest, newpass: resetConfirm, report,
 };
 const SIGNED: Record<string, (db: Db, userId: number, body: Body) => Promise<object>> = {
   sync, friend: befriend, unfriend, chat, delete: deleteAccount,
@@ -259,24 +268,27 @@ export async function handle(db: Db, action: string, body: unknown, token: strin
 }
 
 export async function servers(db: Db) {
-  const rows = await db("select * from na_servers where seen > $1 order by seen desc limit 100", [now() - TTL]);
+  const rows = await db("select * from na_servers where seen > $1 order by official desc, seen desc limit 100", [now() - TTL]);
   return rows.map((r) => ({
-    name: r.name, address: r.address, players: r.players, inMatch: !!r.in_match, protocol: r.protocol,
+    name: r.name, address: r.address, players: r.players, inMatch: !!r.in_match, protocol: r.protocol, official: !!r.official,
   }));
 }
 
 /** Keeps only the known fields, cut to size; false for junk or a full list. */
-export async function announce(db: Db, body: any): Promise<boolean> {
-  const { name, address, players, inMatch, protocol } = body ?? {};
+export async function announce(db: Db, body: any, officialToken = ""): Promise<boolean> {
+  const { name, address, players, inMatch, protocol, token } = body ?? {};
   if (typeof name !== "string" || typeof address !== "string" || !address || typeof inMatch !== "boolean" ||
     !Number.isInteger(players) || !Number.isInteger(protocol) || Math.abs(protocol) > 1e6) return false;
   const at = address.slice(0, 80);
   await db("delete from na_servers where seen <= $1", [now() - TTL]);
   const [{ n }] = await db("select count(*) as n from na_servers where address <> $1", [at]);
   if (Number(n) >= MAX_SERVERS) return false;
-  await db(`insert into na_servers(address, name, players, in_match, protocol, seen) values($1, $2, $3, $4, $5, $6)
+  const official = officialToken !== "" && typeof token === "string" && sha(token) === sha(officialToken) ? 1 : 0;
+  // Nobody without the token may rename or unmark an official entry by announcing its address
+  await db(`insert into na_servers(address, name, players, in_match, protocol, seen, official) values($1, $2, $3, $4, $5, $6, $7)
     on conflict(address) do update set name = excluded.name, players = excluded.players,
-      in_match = excluded.in_match, protocol = excluded.protocol, seen = excluded.seen`,
-    [at, name.slice(0, 40), Math.max(0, Math.min(players, 100)), inMatch ? 1 : 0, protocol, now()]);
+      in_match = excluded.in_match, protocol = excluded.protocol, seen = excluded.seen, official = excluded.official
+      where na_servers.official = 0 or excluded.official = 1`,
+    [at, name.slice(0, 40), Math.max(0, Math.min(players, 100)), inMatch ? 1 : 0, protocol, now(), official]);
   return true;
 }

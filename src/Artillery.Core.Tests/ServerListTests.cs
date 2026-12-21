@@ -10,6 +10,14 @@ public class ServerListTests
     }
 
     [Fact]
+    public void OfficialServersComeFirst()
+    {
+        var mine = new PublicServer("A", "1.1.1.1:7777", 0, false, 9);
+        var official = new PublicServer("B", "2.2.2.2:7777", 0, false, 9, Official: true);
+        Assert.Equal([official, mine], ServerList.Read($"[{ServerList.Write(mine)},{ServerList.Write(official)}]"));
+    }
+
+    [Fact]
     public void JunkIsDropped()
     {
         Assert.Empty(ServerList.Read("<html>waking up</html>"));

@@ -31,9 +31,10 @@ public partial class NightEnvironment : Node3D
             Biome.Mountains => (new Color(0.1f, 0.26f, 0.6f), new Color(0.6f, 0.72f, 0.86f), new Color(0.62f, 0.72f, 0.84f), new Color(1f, 0.97f, 0.92f), 0.5f),
             _ => (new Color(0.16f, 0.34f, 0.66f), new Color(0.64f, 0.73f, 0.82f), new Color(0.6f, 0.68f, 0.76f), new Color(1f, 0.95f, 0.85f), 0.42f),
         };
-        skyMat.SetShaderParameter("zenith_color", zenith);
+        skyMat.SetShaderParameter("zenith_color", zenith * new Color(.52f, .9f, 1.18f));
         skyMat.SetShaderParameter("horizon_color", horizon);
         skyMat.SetShaderParameter("cloud_cover", clouds);
+        skyMat.SetShaderParameter("sun_color", sunColor);
         var sky = new Sky { SkyMaterial = skyMat, RadianceSize = Sky.RadianceSizeEnum.Size256 };
 
         var env = new Godot.Environment
@@ -41,24 +42,26 @@ public partial class NightEnvironment : Node3D
             BackgroundMode = Godot.Environment.BGMode.Sky,
             Sky = sky,
             AmbientLightSource = Godot.Environment.AmbientSource.Sky,
-            AmbientLightEnergy = 0.9f,
+            AmbientLightSkyContribution = .45f,
+            AmbientLightColor = new Color(.55f, .71f, .98f),
+            AmbientLightEnergy = .92f,
             ReflectedLightSource = Godot.Environment.ReflectionSource.Sky,
             TonemapMode = Godot.Environment.ToneMapper.Agx,
             TonemapExposure = 1.0f,
             TonemapWhite = 8f,
 
             GlowEnabled = true,
-            GlowIntensity = 0.4f,
+            GlowIntensity = .72f,
             GlowStrength = 0.9f,
             GlowBloom = 0.02f,
-            GlowBlendMode = Godot.Environment.GlowBlendModeEnum.Softlight,
-            GlowHdrThreshold = 1.4f,
+            GlowBlendMode = Godot.Environment.GlowBlendModeEnum.Additive,
+            GlowHdrThreshold = 1.25f,
 
             FogEnabled = true,
             FogMode = Godot.Environment.FogModeEnum.Exponential,
             FogLightColor = haze,
             FogLightEnergy = 1.0f,
-            FogDensity = biome == Biome.Desert ? 0.00032f : 0.00022f,
+            FogDensity = biome == Biome.Desert ? 0.00032f : 0.00016f,
             FogSkyAffect = 0.0f,
             FogHeight = 60f,
             FogHeightDensity = 0.0008f,
@@ -70,8 +73,8 @@ public partial class NightEnvironment : Node3D
             SsaoIntensity = 1.4f,
 
             AdjustmentEnabled = true,
-            AdjustmentSaturation = biome == Biome.Desert ? 1.0f : 1.05f,
-            AdjustmentContrast = 1.05f,
+            AdjustmentSaturation = biome == Biome.Desert ? 1.2f : 1.36f,
+            AdjustmentContrast = 1.09f,
         };
         env.VolumetricFogEnabled = volumetricFog;
         env.VolumetricFogDensity = 0.0003f;
@@ -86,22 +89,24 @@ public partial class NightEnvironment : Node3D
         Moon = new DirectionalLight3D
         {
             Name = "Sun",
-            LightColor = sunColor,
-            LightEnergy = biome == Biome.Desert ? 1.5f : 1.3f,
+            LightColor = sunColor * new Color(1f, .94f, .86f),
+            LightEnergy = biome == Biome.Desert ? 2.05f : 2.45f,
+            LightSpecular = 1.25f,
             ShadowEnabled = true,
             DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel4Splits,
             DirectionalShadowMaxDistance = 900f,
             ShadowBlur = 1.0f,
             LightAngularDistance = 0.5f,
         };
-        // Afternoon sun from the south-west, high enough for short shadows
-        Moon.RotationDegrees = new Vector3(-48, -140, 0);
+        // Afternoon sun from the south-west, raking across the stonework
+        Moon.RotationDegrees = new Vector3(-37, -140, 0);
         AddChild(Moon);
     }
 
     private void Build(bool volumetricFog, Biome biome)
     {
         var skyMat = new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shaders/sky.gdshader") };
+        skyMat.SetShaderParameter("aurora", biome == Biome.Mountains);
         if (biome == Biome.Desert)
         {
             // Warmer, dustier horizon over the sand
@@ -114,23 +119,23 @@ public partial class NightEnvironment : Node3D
             BackgroundMode = Godot.Environment.BGMode.Sky,
             Sky = sky,
             AmbientLightSource = Godot.Environment.AmbientSource.Color,
-            AmbientLightColor = biome == Biome.Desert ? new Color(0.26f, 0.26f, 0.38f) : new Color(0.20f, 0.26f, 0.42f),
-            AmbientLightEnergy = 0.55f,
+            AmbientLightColor = biome == Biome.Desert ? new Color(0.43f, 0.44f, 0.59f) : new Color(0.36f, 0.47f, 0.69f),
+            AmbientLightEnergy = .86f,
             ReflectedLightSource = Godot.Environment.ReflectionSource.Sky,
             TonemapMode = Godot.Environment.ToneMapper.Agx,
             TonemapExposure = 1.35f,
             TonemapWhite = 6f,
 
             GlowEnabled = true,
-            GlowIntensity = 0.9f,
+            GlowIntensity = 1.24f,
             GlowStrength = 1.1f,
-            GlowBloom = 0.04f,
+            GlowBloom = 0.018f,
             GlowBlendMode = Godot.Environment.GlowBlendModeEnum.Additive,
-            GlowHdrThreshold = 1.1f,
+            GlowHdrThreshold = .76f,
 
             FogEnabled = true,
             FogMode = Godot.Environment.FogModeEnum.Exponential,
-            FogLightColor = biome == Biome.Desert ? new Color(0.06f, 0.06f, 0.09f) : new Color(0.045f, 0.06f, 0.10f),
+            FogLightColor = biome == Biome.Desert ? new Color(0.06f, 0.06f, 0.09f) : new Color(0.105f, 0.17f, 0.29f),
             FogLightEnergy = 1.0f,
             FogDensity = 0.00042f,
             FogSkyAffect = 0.1f,
@@ -144,8 +149,8 @@ public partial class NightEnvironment : Node3D
             SsaoIntensity = 1.6f,
 
             AdjustmentEnabled = true,
-            AdjustmentSaturation = 0.9f,
-            AdjustmentContrast = 1.08f,
+            AdjustmentSaturation = 1.14f,
+            AdjustmentContrast = 1.01f,
         };
         // Fog parameters are always set so the settings menu can switch it on and off live.
         {
@@ -163,8 +168,8 @@ public partial class NightEnvironment : Node3D
         Moon = new DirectionalLight3D
         {
             Name = "Moon",
-            LightColor = new Color(0.62f, 0.72f, 1.0f),
-            LightEnergy = 0.9f,
+            LightColor = new Color(0.52f, 0.74f, 1.0f),
+            LightEnergy = 1.36f,
             ShadowEnabled = true,
             DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel4Splits,
             DirectionalShadowMaxDistance = 900f,

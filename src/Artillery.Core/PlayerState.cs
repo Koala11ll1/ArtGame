@@ -56,6 +56,7 @@ public sealed class PlayerState
     public bool GunLeft => RestockTimer > 0 && Crew == 0;
     internal double LastDouse = double.NegativeInfinity;
 
+    public int AirDefense { get; internal set; }
     public int Builders { get; internal set; }
     public int FortLevel { get; internal set; }
     /// <summary>Fortification level under construction, 0 if none.</summary>

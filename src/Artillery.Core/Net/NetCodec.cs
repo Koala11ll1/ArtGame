@@ -9,14 +9,14 @@ namespace Artillery.Core;
 public static class NetCodec
 {
     /// <summary>Bump on any change to the messages or the rules, so old builds can't join.</summary>
-    public const int Protocol = 11;
+    public const int Protocol = 13;
 
     public const int MaxNameLength = 16;
     public const int MaxChatLength = 200;
 
     private enum M : byte { Hello = 1, SetReady, Intent, Rejected, Lobby, Start, Event, Snapshot, Profile, SetUp, StartRequest, Say, Chat, JoinCrew, Station, Aim, Mark, Crew, Walker }
-    private enum E : byte { Shot = 1, Impact, Damaged, Destroyed, Revealed, Repaired, FortStarted, FortDone, Coins, Respawned, Ended, MenKilled, Loaded, Fire, Moved, Spot, WaveStart, WaveEnd, Sighted }
-    private enum I : byte { Fire = 1, BuyWeapon, Equip, Upgrade, Crew, Hold, Builder, Fort, Load, Cover, Douse, Move, Restock, TakeCrate, PlaceCrate }
+    private enum E : byte { Shot = 1, Impact, Damaged, Destroyed, Revealed, Repaired, FortStarted, FortDone, Coins, Respawned, Ended, MenKilled, Loaded, Fire, Moved, Spot, WaveStart, WaveEnd, Sighted, Intercept }
+    private enum I : byte { Fire = 1, BuyWeapon, Equip, Upgrade, Crew, Hold, Builder, Fort, Load, Cover, Douse, Move, Restock, TakeCrate, PlaceCrate, AirDefense }
 
     public static byte[] Encode(NetMessage m)
     {
@@ -33,7 +33,7 @@ public static class NetCodec
             case SetStation s: w.Write((byte)M.Station); w.Write((byte)s.Station); break;
             case AimMsg a: w.Write((byte)M.Aim); w.Write(a.Azimuth); w.Write(a.Distance); break;
             case WalkerMsg f:
-                w.Write((byte)M.Walker); w.Write(f.Name); w.Write(f.PlayerId); w.Write((byte)f.Character);
+                w.Write((byte)M.Walker); w.Write(f.Name); w.Write(f.PlayerId); w.Write(f.Look.ToBytes());
                 w.Write(f.X); w.Write(f.Z); w.Write(f.Floor); w.Write(f.Yaw); w.Write(f.Out); w.Write(f.Carrying);
                 break;
             case MarkMsg k: w.Write((byte)M.Mark); w.Write(k.From); w.Write(k.X); w.Write(k.Z); break;
@@ -80,14 +80,14 @@ public static class NetCodec
             {
                 M.Hello => ReadHello(r),
                 M.SetReady => new SetReady(r.ReadBoolean()),
-                M.Profile => new SetProfile(Name(r.ReadString()), ReadTeam(r), ReadLook(r)),
+                M.Profile => new SetProfile(Name(r.ReadString()), ReadTeam(r), ReadLook(r, profile: true)),
                 M.SetUp => new SetUpMatch(ReadStyle(r), ReadSkill(r), ReadMode(r)),
                 M.JoinCrew => new JoinCrew(Clean(r.ReadString(), MaxNameLength)),
                 M.Station => new SetStation(ReadStation(r)),
                 M.Aim => new AimMsg(Finite(r.ReadDouble()), Finite(r.ReadDouble())),
                 M.Mark => new MarkMsg(r.ReadString(), Finite(r.ReadDouble()), Finite(r.ReadDouble())),
                 M.Crew => ReadCrew(r),
-                M.Walker => new WalkerMsg(r.ReadString(), r.ReadInt32(), (CharacterStyle)r.ReadByte(),
+                M.Walker => new WalkerMsg(r.ReadString(), r.ReadInt32(), ReadLook(r),
                     Finite(r.ReadDouble()), Finite(r.ReadDouble()), Finite(r.ReadDouble()), Finite(r.ReadDouble()), r.ReadBoolean(), r.ReadBoolean()),
                 M.StartRequest => new StartRequest(),
                 M.Say => new Say(Chat(r.ReadString()), r.ReadBoolean()),
@@ -131,8 +131,14 @@ public static class NetCodec
         return Enum.IsDefined(t) ? t : throw new InvalidDataException("Bad team");
     }
 
-    private static PlayerLook ReadLook(BinaryReader r) =>
-        PlayerLook.TryRead(r.ReadBytes(PlayerLook.Size), out var look) ? look : throw new InvalidDataException("Bad look");
+    private static PlayerLook ReadLook(BinaryReader r, bool profile = false)
+    {
+        var bytes = r.ReadBytes(PlayerLook.Size);
+        if (bytes.Length != PlayerLook.Size) throw new InvalidDataException("Short look");
+        if (profile) return PlayerLook.Read(bytes).Sanitized();
+        if (PlayerLook.TryRead(bytes, out var look)) return look;
+        throw new InvalidDataException("Bad look");
+    }
 
     private static BotSkill ReadSkill(BinaryReader r)
     {
@@ -225,6 +231,7 @@ public static class NetCodec
             case BuyUpgradeIntent u: w.Write((byte)I.Upgrade); w.Write((byte)u.Kind); break;
             case BuyCrewIntent: w.Write((byte)I.Crew); break;
             case SetCrewHoldIntent h: w.Write((byte)I.Hold); w.Write(h.Hold); break;
+            case BuyAirDefenseIntent: w.Write((byte)I.AirDefense); break;
             case BuyBuilderIntent: w.Write((byte)I.Builder); break;
             case StartFortificationIntent: w.Write((byte)I.Fort); break;
             case LoadStepIntent l: w.Write((byte)I.Load); w.Write(l.Progress); break;
@@ -246,6 +253,7 @@ public static class NetCodec
         I.Upgrade => new BuyUpgradeIntent(r.ReadByte() is var k && k < 4 ? (UpgradeKind)k : throw new InvalidDataException("Bad upgrade")),
         I.Crew => new BuyCrewIntent(),
         I.Hold => new SetCrewHoldIntent(r.ReadBoolean()),
+        I.AirDefense => new BuyAirDefenseIntent(),
         I.Builder => new BuyBuilderIntent(),
         I.Load => new LoadStepIntent(Finite(r.ReadDouble())),
         I.Cover => new SetCoverIntent(r.ReadBoolean()),
@@ -285,6 +293,10 @@ public static class NetCodec
                 w.Write((byte)E.Sighted); w.Write(g.ShotId); w.Write(g.ShellIndex); w.Write(g.ShooterId); w.Write((byte)g.Weapon);
                 Write(w, g.Position); Write(w, g.Velocity); w.Write(g.Wind.X); w.Write(g.Wind.Z); w.Write(g.Time);
                 break;
+            case ShellIntercepted a:
+                w.Write((byte)E.Intercept); w.Write(a.ShotId); w.Write(a.ShellIndex);
+                w.Write(a.ShooterId); w.Write(a.DefenderId); Write(w, a.Position);
+                break;
             case ShellImpact i:
                 w.Write((byte)E.Impact); w.Write(i.ShotId); w.Write(i.ShellIndex); w.Write(i.ShooterId); w.Write((byte)i.Weapon);
                 Write(w, i.Position); w.Write(i.BlastRadius);
@@ -317,6 +329,7 @@ public static class NetCodec
         E.Shot => new ShotFired(r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), Weapon(r), r.ReadDouble(), r.ReadDouble(), r.ReadDouble(),
             new Vec2(r.ReadDouble(), r.ReadDouble()), r.ReadUInt64(), r.ReadInt32(), r.ReadDouble(), r.ReadDouble(), r.ReadBoolean(), Vec3(r)),
         E.Sighted => new ShellSighted(r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), Weapon(r), Vec3(r), Vec3(r), new Vec2(r.ReadDouble(), r.ReadDouble()), r.ReadDouble()),
+        E.Intercept => new ShellIntercepted(r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), Vec3(r)),
         E.Impact => new ShellImpact(r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), Weapon(r), Vec3(r), r.ReadDouble()),
         E.Damaged => new BaseDamaged(r.ReadInt32(), r.ReadInt32(), r.ReadDouble(), r.ReadDouble(), r.ReadDouble()),
         E.Destroyed => new BaseDestroyed(r.ReadInt32(), r.ReadInt32()),
@@ -358,7 +371,7 @@ public static class NetCodec
             w.Write(p.LoadStage); w.Write(p.InCover); w.Write(p.Fire); w.Write(p.MoveTimer);
             w.Write(p.Ammo?.Length ?? 0);
             foreach (int n in p.Ammo ?? []) w.Write(n);
-            w.Write(p.RestockTimer); w.Write(p.Carrying); w.Write(p.Offset.X); w.Write(p.Offset.Z);
+            w.Write(p.RestockTimer); w.Write(p.Carrying); w.Write(p.Offset.X); w.Write(p.Offset.Z); w.Write(p.AirDefense);
         }
     }
 
@@ -394,7 +407,7 @@ public static class NetCodec
             for (int k = 0; k < ups.Length; k++) ups[k] = r.ReadInt32();
             players[i] = new PlayerSnapshot(spot, hp, wall, coins, alive, bot, respawn, reload, ready, weapon, kills, deaths, dmg, crew, hold,
                 order, builders, fort, building, progress, lastDamaged, owned, ups,
-                r.ReadInt32(), r.ReadBoolean(), r.ReadDouble(), r.ReadDouble(), ReadAmmo(r), r.ReadDouble(), r.ReadBoolean(), new Vec2(Finite(r.ReadDouble()), Finite(r.ReadDouble())));
+                r.ReadInt32(), r.ReadBoolean(), r.ReadDouble(), r.ReadDouble(), ReadAmmo(r), r.ReadDouble(), r.ReadBoolean(), new Vec2(Finite(r.ReadDouble()), Finite(r.ReadDouble())), Count(r, Balance.MaxAirDefense));
         }
         return new MatchSnapshot(time, players, wave);
     }

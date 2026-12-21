@@ -16,6 +16,7 @@ public sealed record ShotFired(
 /// it starts in the middle of the shooter's circle.</summary>
 public sealed record ShellSighted(int ShotId, int ShellIndex, int ShooterId, WeaponId Weapon, Vec3 Position, Vec3 Velocity, Vec2 Wind, double Time) : GameEvent;
 
+public sealed record ShellIntercepted(int ShotId, int ShellIndex, int ShooterId, int DefenderId, Vec3 Position) : GameEvent;
 public sealed record ShellImpact(int ShotId, int ShellIndex, int ShooterId, WeaponId Weapon, Vec3 Position, double BlastRadius) : GameEvent;
 
 /// <summary>Damage is the total; HpLeft is the keep, WallHpLeft the walls.</summary>

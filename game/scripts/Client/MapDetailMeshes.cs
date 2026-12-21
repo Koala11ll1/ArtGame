@@ -11,6 +11,8 @@ internal sealed class MapDetailMeshes
     private readonly StandardMaterial3D _plain = Matte();
     private readonly StandardMaterial3D _bark = Matte();
 
+    private readonly ShaderMaterial _grass = new() { Shader = GD.Load<Shader>("res://assets/shaders/grass.gdshader") };
+
     private static StandardMaterial3D Matte() => new()
     {
         VertexColorUseAsAlbedo = true,
@@ -35,7 +37,7 @@ internal sealed class MapDetailMeshes
             {
                 mesh = (Mesh)source.Duplicate();
                 if (tree) _bark.AlbedoTexture ??= GD.Load<Texture2D>("res://assets/trees/bark_albedo.png");
-                mesh.SurfaceSetMaterial(0, tree ? _bark : _plain);
+                mesh.SurfaceSetMaterial(0, name.StartsWith("grass_", StringComparison.Ordinal) ? _grass : tree ? _bark : _plain);
                 mesh.ResourceName = name;
             }
             root.Free();

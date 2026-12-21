@@ -1,8 +1,11 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Artillery.Core;
 
-public sealed record PublicServer(string Name, string Address, int Players, bool InMatch, int Protocol);
+/// <param name="Official">Set by the list itself, for a server that sent the right <paramref name="Token"/>.</param>
+public sealed record PublicServer(string Name, string Address, int Players, bool InMatch, int Protocol,
+    bool Official = false, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Token = null);
 
 /// <summary>The public server list (supabase/functions/na): what a server sends there and what games read back.</summary>
 public static class ServerList
@@ -21,6 +24,7 @@ public static class ServerList
                 .OfType<PublicServer>()
                 .Where(s => s.Name != null && s.Address != null && LanDiscovery.ParseAddress(s.Address) != null)
                 .Select(s => s with { Name = NetCodec.Name(s.Name), Players = Math.Clamp(s.Players, 0, Balance.MaxPlayers) })
+                .OrderByDescending(s => s.Official) // stable: the list's own order within each group
                 .Take(50).ToList();
         }
         catch (JsonException) { return []; }

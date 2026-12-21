@@ -89,6 +89,104 @@ public class MatchTests
         }
     }
 
+    [Fact]
+    public void DefenseIsSequentialAndPrivate()
+    {
+        var m = TwoPlayers();
+        Assert.Equal(ShopResult.NotEnoughCoins, m.Execute(0, new BuyAirDefenseIntent()));
+        Assert.Equal(new double[] { 0, .075, .15, .25, .45 }, Balance.AirDefenseChance);
+        int level = 0;
+        foreach (int cost in new[] { 300, 550, 900, 1500 })
+        {
+            m.SetCoins(0, cost);
+            Assert.Equal(ShopResult.Ok, m.Execute(0, new BuyAirDefenseIntent()));
+            Assert.Equal(0, m.Player(0).Coins);
+            var msg = (SnapshotMsg)NetCodec.Decode(NetCodec.Encode(new SnapshotMsg(m.TakeSnapshot(0))));
+            Assert.Equal(++level, msg.State.Players[0].AirDefense);
+            Assert.Equal(0, m.TakeSnapshot(1).Players[0].AirDefense);
+        }
+        Assert.Equal(ShopResult.MaxLevel, m.BuyAirDefense(0));
+    }
+
+    [Fact]
+    public void DefenseRollsOncePerThreatAndCancelsImpact()
+    {
+        int stopped = 0, landed = 0;
+        for (ulong seed = 1; seed <= 40; seed++)
+        {
+            var m = TwoPlayers(seed);
+            var target = m.Player(1);
+            target.AirDefense = 4;
+            m.Fire(0, 0, 400);
+            var shell = m.Shells.Single();
+            var delta = shell.PredictedImpact - m.SpotOf(target).Position;
+            target.Offset += new Vec2(delta.X, delta.Z);
+            while (m.Shells.Count > 0) m.Tick();
+            if (m.Events.OfType<ShellIntercepted>().SingleOrDefault() is { } burst)
+            {
+                stopped++;
+                Assert.True(burst.Position.Y > shell.PredictedImpact.Y + 10);
+                Assert.Equal(-1, Assert.IsType<ShellIntercepted>(m.AsSeenBy(burst, 0)).DefenderId);
+                Assert.False(m.IsRevealed(0, 1));
+                Assert.DoesNotContain(m.Events, e => e is ShellImpact or BaseDamaged or BaseRevealed or MenKilled or FireStarted or CoinsChanged { Delta: > 1 });
+                Assert.Equal(0, m.Player(0).DamageDealt);
+            }
+            else
+            {
+                landed++;
+                Assert.Single(m.Events.OfType<ShellImpact>());
+            }
+        }
+        Assert.InRange(stopped, 8, 29);
+        Assert.Equal(40, stopped + landed);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void RocketDefenseChecksEachThreatIndependently(bool friendly, bool miss)
+    {
+        var m = new MatchState(11, new[] { new PlayerSlot("A", false, Team.Blue),
+            new PlayerSlot("B", false, friendly ? Team.Blue : Team.Red) });
+        var defender = m.Player(1);
+        defender.AirDefense = 4;
+        m.Player(0).AirDefense = 4;
+        m.SetCoins(0, 2000);
+        m.BuyWeapon(0, WeaponId.RocketLauncher);
+        m.Fire(0, 1, 200);
+        var shells = m.Shells.ToArray();
+        var delta = shells[0].PredictedImpact - m.SpotOf(defender).Position;
+        defender.Offset += new Vec2(delta.X + (miss ? 400 : 0), delta.Z);
+        // Move the shooter beneath the salvo as well. Own shells must never be intercepted.
+        var shift = shells[0].PredictedImpact - m.SpotOf(m.Player(0)).Position;
+        m.Player(0).Offset += new Vec2(shift.X, shift.Z);
+        m.Advance(30);
+        var stopped = m.Events.OfType<ShellIntercepted>().ToArray();
+        var hits = m.Events.OfType<ShellImpact>().ToArray();
+        Assert.Equal(Enumerable.Range(0, 6), hits.Select(h => h.ShellIndex).Concat(stopped.Select(h => h.ShellIndex)).Order());
+        if (friendly || miss) Assert.Empty(stopped);
+        else
+        {
+            Assert.NotEmpty(stopped);
+            Assert.NotEmpty(hits);
+            Assert.All(stopped, h => Assert.Equal(1, h.DefenderId));
+        }
+    }
+
+    [Fact]
+    public void BotsBuyDefenseAfterWeapons()
+    {
+        var m = TwoPlayers();
+        m.SetCoins(0, 10000);
+        m.SetBot(0, true);
+        m.Advance(5);
+        Assert.Equal(0, m.Player(0).AirDefense);
+        m.Advance(75);
+        Assert.Contains(WeaponId.Howitzer152, m.Player(0).OwnedWeapons);
+        Assert.True(m.Player(0).AirDefense > 0);
+    }
+
     private static MatchState CloseDuel()
     {
         // Find a seed where the first two spots are within mortar range.
@@ -174,6 +272,7 @@ public class MatchTests
         var m = CloseDuel();
         var v = m.Player(1);
         v.Builders = 1;
+        v.AirDefense = 2;
         v.FortLevel = 2;
         v.Hp = v.MaxHp;
         m.SetCoins(1, Balance.FortPrices[2]);
@@ -185,6 +284,7 @@ public class MatchTests
             m.ClearEvents();
             return !m.Player(1).Alive;
         });
+        Assert.Equal(1, v.AirDefense);
         Assert.Equal(1, v.FortLevel);
         Assert.False(v.IsBuilding);
         for (int i = 0; i < Balance.RespawnDelay * 60 + 2; i++) m.Tick();

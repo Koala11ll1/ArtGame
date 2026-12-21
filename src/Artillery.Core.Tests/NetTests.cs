@@ -23,6 +23,7 @@ public class NetTests
         Assert.True(m.Events.Count > 3);
         foreach (var e in m.Events) RoundTrip(new EventMsg(e));
         RoundTrip(new EventMsg(new BaseRevealed(0, 1, 3, new Vec3(1, 2, 3))));
+        RoundTrip(new EventMsg(new ShellIntercepted(4, 2, 1, -1, new Vec3(12, 45, 37))));
         RoundTrip(new EventMsg(new MatchEnded(1)));
         var men = (EventMsg)NetCodec.Decode(RoundTrip(new EventMsg(new MenKilled(1, 0, 1, 1, 2, 0))));
         Assert.Equal(new MenKilled(1, 0, 1, 1, 2, 0), men.Event);
@@ -36,8 +37,8 @@ public class NetTests
         RoundTrip(new Say("привіт", true));
         RoundTrip(new ChatMsg("Влад", Team.Red, true, "привіт"));
         var bad = NetCodec.Encode(new SetProfile("x", Team.None, default));
-        bad[^1] = 200; // no such banner
-        Assert.Throws<InvalidDataException>(() => NetCodec.Decode(bad));
+        bad[^1] = 200;
+        Assert.Equal(default, Assert.IsType<SetProfile>(NetCodec.Decode(bad)).Look);
         RoundTrip(new SetReady(true));
         RoundTrip(new Rejected(RejectReason.Full));
         RoundTrip(new LobbyInfo("srv", 6, new[] { new LobbyPlayer("A", true, true), new LobbyPlayer("Б", false, false) }, 1));
@@ -52,7 +53,7 @@ public class NetTests
         foreach (var i in new Intent[]
                  {
                      new FireIntent(1.5, 800), new BuyWeaponIntent(WeaponId.Howitzer152), new EquipWeaponIntent(WeaponId.Mortar82),
-                     new BuyUpgradeIntent(UpgradeKind.Radius), new BuyCrewIntent(), new SetCrewHoldIntent(true), new BuyBuilderIntent(),
+                     new BuyUpgradeIntent(UpgradeKind.Radius), new BuyCrewIntent(), new SetCrewHoldIntent(true), new BuyBuilderIntent(), new BuyAirDefenseIntent(),
                      new StartFortificationIntent(),
                  })
             RoundTrip(new IntentMsg(i));
@@ -232,6 +233,36 @@ public class NetTests
         b.Send(new StartRequest());
         net.Pump();
         Assert.Equal(ClientSession.State.Match, b.Current);
+    }
+
+    [Fact]
+    public void ExtendedLookRoundTripsAndInvalidProfilesFallBack()
+    {
+        var look = new PlayerLook(CamoStyle.Night, HatStyle.Headset, KitStyle.Glasses, StoneStyle.Basalt,
+            RoofStyle.Copper, TowerStyle.Flat, BannerStyle.Border, CharacterStyle.Scout,
+            PackStyle.Radio, ArmourStyle.Rig, WeaveStyle.Digital, TrimStyle.Snow, PatchStyle.Bars,
+            HallStyle.Chapel, GateStyle.Parade, LampStyle.Ice, DrapeStyle.Twin,
+            DyeStyle.Gold, DyeStyle.Red, CrestStyle.Crown, DyeStyle.Ink, YardStyle.Festival);
+        var profile = new SetProfile("A", Team.Blue, look);
+        var packet = NetCodec.Encode(profile);
+        Assert.Equal(profile, NetCodec.Decode(packet));
+        for (int i = 1; i <= PlayerLook.Size; i++)
+        {
+            var junk = packet.ToArray();
+            junk[^i] = 255;
+            var result = Assert.IsType<SetProfile>(NetCodec.Decode(junk));
+            var expected = look.ToBytes();
+            expected[^i] = 0;
+            Assert.Equal(expected, result.Look.ToBytes());
+        }
+        Assert.Throws<InvalidDataException>(() => NetCodec.Decode(packet[..^8]));
+        foreach (int length in new[] { 7, 8 })
+        {
+            Assert.True(PlayerLook.TryRead(look.ToBytes()[..length], out var old));
+            Assert.Equal(look.Hat, old.Hat);
+            Assert.Equal(length == 7 ? CharacterStyle.Gunner : look.Character, old.Character);
+            Assert.Equal(default, old.Crest);
+        }
     }
 
     [Fact]

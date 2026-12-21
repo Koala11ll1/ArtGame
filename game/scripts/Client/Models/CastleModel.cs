@@ -5,10 +5,9 @@ using Godot;
 namespace NightArtillery.Client.Models;
 
 /// <summary>
-/// The castle without its curtain walls (<see cref="WallView"/>): corner towers, gatehouse and keep cut from a model
-/// (tools/props/castle.gd), the hall and the yard built here.
+/// The castle without its curtain walls (<see cref="WallView"/>): corner towers, gatehouse and keep from tools/base_props.py, the hall and the yard built here.
 /// Origin = base center on the ground; the weapon pit sits in the middle of the courtyard.
-/// Footprint ≈ 57 m, inside the 30 m damage radius visually.
+/// Footprint Р Р†РІР‚В°РІвЂљВ¬ 57 m, inside the 30 m damage radius visually.
 /// </summary>
 public static partial class CastleModel
 {
@@ -17,30 +16,78 @@ public static partial class CastleModel
     public const float WallT = 2.4f;
     public const float TowerR = 4.2f;
     public const float TowerH = 13f;
+    public const float DefenseHeight = TowerH + .45f;
 
-    public static RuinModel Build(Color team, ulong variantSeed = 0, PlayerLook look = default)
+    public static RuinModel Build(Color team, ulong variantSeed = 0, PlayerLook look = default, bool night = true)
     {
-        var mats = Materials.ForCastle(team, look);
+        var mats = Materials.ForCastle(team, look, night);
         var b = new MeshBuilder();
         var rng = new Random((int)(variantSeed % int.MaxValue));
         // What this castle looks like, within the same footprints: ruins and walking do not depend on it.
         int hall = rng.Next(3);
+        hall = look.Hall switch { HallStyle.Chapel => 1, HallStyle.Lodge => 0, HallStyle.Barracks => 2, _ => hall };
 
         foreach (var (sx, sz) in new[] { (-1, -1), (1, -1), (1, 1), (-1, 1) })
         {
             bool roofed = rng.NextDouble() < 0.4;
             if (look.Towers != TowerStyle.Mixed) roofed = look.Towers != TowerStyle.Flat;
+            // The south-east tower always has an open gun platform above its crenellations.
+            if (sx == 1 && sz == 1) roofed = false;
             BuildTower(b, new Vector3(sx * Half, 0, sz * Half), roofed, look.Towers == TowerStyle.Spire ? 13f : 7.5f);
         }
         b.Add(PropModels.Get("castle_gate"), new Transform3D(Basis.Identity, new Vector3(0, 0, Half)));
         b.Add(PropModels.Get("castle_keep"), new Transform3D(Basis.Identity, new Vector3(-10.5f, 0, -10.5f)));
+        if (look.Gate != GateStyle.Classic)
+        {
+            foreach (int side in new[] { -1, 1 })
+            {
+                var post = new Vector3(side * 4.57f, 5, Half + 6.42f);
+                if (look.Gate == GateStyle.Parade)
+                {
+                    b.Box("cloth", post, new(2, 7, .1f));
+                    b.Box("cloth2", post + new Vector3(0, -2.6f, .08f), new(2, .5f, .1f));
+                    b.Box("metal_dark", post + Vector3.Up * 3.5f, new(2.6f, .25f, .22f));
+                }
+                else
+                    for (int i = -1; i <= 1; i++)
+                        b.Box("metal_dark", post + Vector3.Right * i, new(.36f, 9.5f, .24f));
+            }
+        }
+        // Recessed window lights inside the black surrounds on the keep.
+        var keep = new Vector3(-10.5f, 0, -10.5f);
+        foreach (var dir in new[] { Vector3.Right, Vector3.Left, Vector3.Forward, Vector3.Back })
+        {
+            float yaw = Mathf.Atan2(dir.X, dir.Z);
+            var across = dir.Cross(Vector3.Up);
+            foreach (float x in new[] { -3.21f, 0, 3.21f })
+            {
+                var p = keep + dir * 5.24f + across * x;
+                b.BoxRotated("window", p + Vector3.Up * 8.22f, new(.38f, 1.18f, .04f), yaw);
+                if (x != 0)
+                    b.BoxRotated("window", p + Vector3.Up * 4.72f, new(.38f, 1.18f, .04f), yaw);
+            }
+        }
         BuildHall(b, new Vector3(11f, 0, -11.5f), hall);
-        BuildYard(b, rng);
-        BuildDecor(b, rng);
+        BuildYard(b, rng, look.Yard);
+        BuildDecor(b, rng, look.Drape);
         BuildHallDetails(b, hall);
         BuildFloors(b);
 
         var root = RuinModel.Create("Castle", b, mats, rubble: true);
+
+        // The emplacement has its own steel frame so a breach cannot leave the gun floating.
+        // Posts clear the 3.8 m walking disc, the wall ends and the outer concrete bastion.
+        var frame = new MeshBuilder();
+        var center = new Vector3(Half, 0, Half);
+        foreach (var offset in new[] { new Vector3(3.72f, 0, -1.32f), new Vector3(-1.32f, 0, 3.72f) })
+        {
+            var foot = center + offset;
+            frame.Cylinder("metal_dark", foot, .12f, .12f, 10.6f, 8);
+            frame.Tube("metal_dark", foot + Vector3.Up * 10.5f,
+                center + offset * .57f + Vector3.Up * 11.9f, .14f, .14f, 8);
+        }
+        frame.Cylinder("stone", center + Vector3.Up * 11.8f, 2.85f, 2.85f, DefenseHeight - 11.8f, 16);
+        root.AddChild(new MeshInstance3D { Mesh = frame.Build(mats) });
 
         // Fire light: braziers in the yard and torches at the gate.
         foreach (var p in new[] { new Vector3(-10, 0, 9), new Vector3(10, 0, 9), new Vector3(-4, 0, -6.5f), new Vector3(13, 0, 1), new Vector3(-18, 0, 12), new Vector3(17.5f, 0, -7.5f) })
@@ -55,16 +102,34 @@ public static partial class CastleModel
             var lantern = root.Prop(p);
             var lb = new MeshBuilder();
             lb.Box("window", p, new Vector3(0.3f, 0.42f, 0.3f), bottom: true);
-            lb.Box("metal_dark", p + Vector3.Up * 0.2f, new Vector3(0.34f, 0.08f, 0.34f), bottom: true);
-            lantern.AddChild(new MeshInstance3D { Mesh = lb.Build(Materials.All), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-            lantern.AddChild(new FireLight { Position = p, OmniRange = 14f, LightEnergy = 4f, LightVolumetricFogEnergy = 0.2f });
+            Cage(lb, p);
+            lantern.AddChild(new MeshInstance3D { Mesh = lb.Build(mats), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            lantern.AddChild(new FireLight { LightColor = Materials.LampColor(look.Lamp), Position = p, OmniRange = 14f, LightEnergy = 4f, LightVolumetricFogEnergy = 0.2f });
         }
 
+        foreach (int sx in new[] { -1, 1 })
+            foreach (int sz in new[] { -1, 1 })
+            {
+                var tower = new Vector3(sx * Half, WallH + 2.5f, sz * Half);
+                var inward = new Vector3(-sx, 0, -sz).Normalized();
+                var mount = tower - inward * Face - Vector3.Up * 6.4f;
+                Hearth.Sconce(root.Prop(mount), mount, -inward);
+                var p = tower + inward * (Face + .73f);
+                var bracket = root.Prop(tower + inward * Face);
+                var bLamp = new MeshBuilder();
+                bLamp.Tube("metal_dark", tower + inward * 3 + Vector3.Up * .64f,
+                    p + Vector3.Up * .64f, .055f, .055f, 6);
+                bLamp.Box("window", p, new(.3f, .42f, .3f), bottom: true);
+                Cage(bLamp, p);
+                bracket.AddChild(new MeshInstance3D { Mesh = bLamp.Build(mats), VisibilityRangeEnd = 180,
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+                bracket.AddChild(new FireLight { LightColor = Materials.LampColor(look.Lamp), Position = p, OmniRange = 9, LightEnergy = 2.6f, Accent = true });
+            }
         DepotModel.AddLights(root);
         AddStores(root);
         AddGarrison(root, mats);
         root.AddChild(new MeshInstance3D { Mesh = Pit(), Name = "Pit" });
-        AddBanner(root.Prop(new Vector3(-10.5f, 14, -10.5f)), new Vector3(-10.5f, 19.5f, -10.5f), mats, look.Banner);
+        AddBanner(root.Prop(new Vector3(-10.5f, 14, -10.5f)), new Vector3(-10.5f, 19.5f, -10.5f), mats, FlagArt.Texture(team, look));
         return root;
     }
 
@@ -78,7 +143,7 @@ public static partial class CastleModel
 
     private static void BuildTower(MeshBuilder b, Vector3 c, bool roofed, float roofH)
     {
-        // The model's tower has one open side (+X), turned to the yard; a stone core closes what still shows
+        // Turn the +X side towards the yard and add a core behind the masonry.
         var turn = new Basis(Vector3.Up, Mathf.Atan2(c.Z, -c.X));
         b.Add(PropModels.Get("castle_tower"), new Transform3D(turn, c));
         b.Cylinder("stone_dark", c + Vector3.Down, 3.3f, 3.3f, 12f, 16);
@@ -88,6 +153,13 @@ public static partial class CastleModel
         {
             var d = c + dir * (Face + 0.02f) + Vector3.Up * (WallH + 1.15f);
             b.Box("dark", d, dir.X != 0 ? new Vector3(0.08f, 2.3f, 1.3f) : new Vector3(1.3f, 2.3f, 0.08f));
+        }
+        for (int i = 0; i < 8; i++)
+        {
+            float yaw = i * Mathf.Tau / 8;
+            var dir = Vector3.Back.Rotated(Vector3.Up, yaw);
+            if (dir.Dot(c.Normalized()) < -.1f) continue;
+            b.BoxRotated("window", c + dir * 3.63f + Vector3.Up * 5.75f, new(.17f, 1.08f, .05f), yaw);
         }
         if (!roofed) return;
         b.Cylinder("roof_slate", c + Vector3.Up * (TowerH - 0.6f), TowerR, 0.0f, roofH, 18, capTop: false);
@@ -145,7 +217,7 @@ public static partial class CastleModel
         b.Tube("wood_dark", hall + new Vector3(-0.5f, 0, 4.2f), hall + new Vector3(-0.5f, 2.9f, 4.2f), 0.08f, 0.08f, 6);
     }
 
-    private static void BuildYard(MeshBuilder b, Random rng)
+    private static void BuildYard(MeshBuilder b, Random rng, YardStyle yard)
     {
         // Paved courtyard slightly above the terrain so it never z-fights, with the depot under it
         DepotModel.Build(b, Half - 0.5f);
@@ -157,13 +229,23 @@ public static partial class CastleModel
         for (int k = 0; k < 7; k++)
         {
             var p = new Vector3(-14 + (float)rng.NextDouble() * 4, 0, 10 + (float)rng.NextDouble() * 5);
-            b.Cylinder("wood", p, 0.42f, 0.42f, 1.1f, 10);
+            b.Cylinder(yard switch { YardStyle.Arsenal => "metal_dark", YardStyle.Festival => "cloth", _ => "wood" }, p, 0.42f, 0.42f, 1.1f, 10);
             b.Torus("metal_dark", p + Vector3.Up * 0.2f, 0.43f, 0.03f, 12, 4);
             b.Torus("metal_dark", p + Vector3.Up * 0.9f, 0.43f, 0.03f, 12, 4);
         }
         // Hay cart
         b.Box("wood", new Vector3(-12, 1.1f, -1), new Vector3(2.2f, 0.3f, 4.0f));
-        b.Box("sandbag", new Vector3(-12, 1.7f, -1), new Vector3(2.0f, 0.9f, 3.6f));
+        if (yard == YardStyle.Arsenal)
+        {
+            for (int i = -1; i <= 1; i++)
+            {
+                b.Box("wood_dark", new(-12, 1.65f, -1 + i * 1.2f), new(2, .8f, 1.1f));
+                foreach (float x in new[] { -12.65f, -11.35f })
+                    b.Box("metal_dark", new(x, 1.65f, -1 + i * 1.2f), new(.15f, .85f, 1.14f));
+            }
+        }
+        else
+            b.Box(yard == YardStyle.Festival ? "cloth" : "sandbag", new(-12, 1.7f, -1), new(2, .9f, 3.6f));
         foreach (int s in new[] { -1, 1 })
         {
             var saved = b.Xform;
@@ -175,7 +257,7 @@ public static partial class CastleModel
 
     private static ArrayMesh? _pit;
 
-    /// <summary>Sandbag ring around the weapon in the middle of the yard: the scanned wall bent round it.</summary>
+    /// <summary>Sandbag ring around the weapon in the middle of the yard: the straight wall bent round it.</summary>
     private static ArrayMesh Pit()
     {
         if (_pit != null) return _pit;
@@ -190,6 +272,7 @@ public static partial class CastleModel
         var v = (Vector3[])arrays[(int)Mesh.ArrayType.Vertex];
         var n = (Vector3[])arrays[(int)Mesh.ArrayType.Normal];
         var uv = (Vector2[])arrays[(int)Mesh.ArrayType.TexUV];
+        var colors = (Color[])arrays[(int)Mesh.ArrayType.Color];
         var index = (int[])arrays[(int)Mesh.ArrayType.Index];
         var st = new SurfaceTool();
         st.Begin(Mesh.PrimitiveType.Triangles);
@@ -198,6 +281,7 @@ public static partial class CastleModel
             {
                 float a = start + each * (piece + (v[i].X - box.Position.X) / box.Size.X);
                 var (outward, along) = (new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)), new Vector3(-Mathf.Sin(a), 0, Mathf.Cos(a)));
+                st.SetColor(colors[i]);
                 st.SetUV(uv[i]);
                 // (along, up, -outward) is a turn, not a mirror, so the faces stay the right way out
                 st.SetNormal(along * n[i].X + Vector3.Up * n[i].Y - outward * n[i].Z);
@@ -269,7 +353,7 @@ public static partial class CastleModel
     }
 
     /// <summary>What fills the yard between the old buildings and the walls, and the cloth that dresses the castle.</summary>
-    private static void BuildDecor(MeshBuilder b, Random rng)
+    private static void BuildDecor(MeshBuilder b, Random rng, DrapeStyle drape)
     {
         // Open stable along the south wall: posts, roof, hay and a trough
         var stable = new Vector3(-15, 0, 20.5f);
@@ -373,7 +457,12 @@ public static partial class CastleModel
             var face = c + out45 * (Face + 0.14f);
             b.BoxRotated("wood_dark", face + Vector3.Up * 10.6f, new Vector3(1.9f, 0.14f, 0.14f), yaw, bottom: true);
             b.BoxRotated("cloth", face + Vector3.Up * 8.6f, new Vector3(1.6f, 3.9f, 0.05f), yaw, bottom: true);
-            b.BoxRotated("cloth2", face + out45 * 0.02f + Vector3.Up * 8.9f, new Vector3(0.5f, 2.6f, 0.05f), yaw, bottom: true);
+            var stripe = face + out45 * .04f + Vector3.Up * 8.9f;
+            if (drape != DrapeStyle.Twin)
+                b.BoxRotated("cloth2", stripe, new(.42f, 2.6f, .05f), yaw, bottom: true);
+            if (drape != DrapeStyle.Line)
+                foreach (float dy in drape == DrapeStyle.Cross ? new[] { .45f } : new[] { -.95f, -.3f })
+                    b.BoxRotated("cloth2", stripe + Vector3.Up * dy + out45 * .01f, new(1.58f, .4f, .05f), yaw, bottom: true);
         }
 
         // Drawbridge in front of the gate
@@ -381,40 +470,50 @@ public static partial class CastleModel
             b.Box(k % 2 == 0 ? "wood" : "wood_dark", new Vector3(0, 0.08f, Half + 5.8f + k * 0.44f), new Vector3(4.3f, 0.16f, 0.4f));
     }
 
+    private static void Cage(MeshBuilder b, Vector3 p)
+    {
+        b.Box("metal_dark", p, new(.38f, .07f, .38f));
+        b.PyramidRoof("metal_dark", p + Vector3.Up * .42f, .26f, .26f, .2f);
+        foreach (float x in new[] { -.15f, .15f })
+            foreach (float z in new[] { -.15f, .15f })
+                b.Box("metal_dark", p + new Vector3(x, .21f, z), new(.04f, .42f, .04f));
+    }
+
     private static void AddBrazier(Node3D root, Vector3 p)
     {
         var b = new MeshBuilder();
         b.Cylinder("stone_dark", p, 0.45f, 0.35f, 1.3f, 8);
         b.Cylinder("metal_dark", p + Vector3.Up * 1.3f, 0.35f, 0.6f, 0.4f, 10, capTop: false, capBottom: true);
-        b.Sphere("flame", p + Vector3.Up * 1.75f, new Vector3(0.38f, 0.5f, 0.38f), 5, 8);
+        Hearth.Add(root, p + Vector3.Up * 1.62f, 1.38f);
         root.AddChild(new MeshInstance3D { Mesh = b.Build(Materials.All), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-        root.AddChild(new FireLight { Position = p + Vector3.Up * 2.6f, OmniRange = 16f, LightEnergy = 2.4f });
+        root.AddChild(new FireLight { Position = p + Vector3.Up * 2.6f, OmniRange = 16f, LightEnergy = 5.2f });
     }
 
     private static void AddTorch(Node3D root, Vector3 p)
     {
         var b = new MeshBuilder();
         b.Tube("wood_dark", p + new Vector3(0, -0.7f, -0.3f), p + new Vector3(0, 0.1f, 0.1f), 0.06f, 0.08f, 6);
-        b.Sphere("flame", p + new Vector3(0, 0.3f, 0.15f), new Vector3(0.16f, 0.3f, 0.16f), 4, 6);
+        Hearth.Add(root, p + new Vector3(0, .08f, .1f), .92f);
         root.AddChild(new MeshInstance3D { Mesh = b.Build(Materials.All), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-        root.AddChild(new FireLight { Position = p + new Vector3(0, 0.6f, 0.8f), OmniRange = 11f, LightEnergy = 1.8f });
+        root.AddChild(new FireLight { Position = p + new Vector3(0, 0.6f, 0.8f), OmniRange = 11f, LightEnergy = 4.5f });
     }
 
-    private static void AddBanner(Node3D root, Vector3 top, System.Collections.Generic.IReadOnlyDictionary<string, Material> mats, BannerStyle style)
+    private static void AddBanner(Node3D root, Vector3 top, System.Collections.Generic.IReadOnlyDictionary<string, Material> mats, Texture2D design)
     {
         var b = new MeshBuilder();
-        // Swallow-tail banner hanging from the pole
-        var a = top + new Vector3(0.05f, 0, 0);
-        b.Box("cloth", a + new Vector3(1.6f, -1.1f, 0), new Vector3(3.2f, 2.0f, 0.04f));
-        b.Box("cloth", a + new Vector3(3.6f, -0.65f, 0), new Vector3(0.8f, 1.1f, 0.04f));
-        // The pattern is slightly thicker than the flag, so it shows on both sides
-        if (style is BannerStyle.Stripe or BannerStyle.Cross)
-            b.Box("cloth2", a + new Vector3(1.6f, -1.1f, 0), new Vector3(3.2f, 0.45f, 0.06f));
-        if (style == BannerStyle.Cross)
-            b.Box("cloth2", a + new Vector3(1.2f, -1.1f, 0), new Vector3(0.45f, 2.0f, 0.06f));
-        if (style == BannerStyle.Halves)
-            b.Box("cloth2", a + new Vector3(1.6f, -1.6f, 0), new Vector3(3.2f, 1.0f, 0.06f));
-        var mesh = new MeshInstance3D { Mesh = b.Build(mats), Name = "Banner" };
+        // A single cloth surface keeps both sides of the pattern lined up as it waves.
+        const int strips = 20;
+        Vector3 Point(float u, float v) => new(.05f + 4 * u, -.1f - 2 * v, 0);
+        for (int i = 0; i < strips; i++)
+        {
+            float u = (float)i / strips, v = (float)(i + 1) / strips;
+            b.Quad("cloth", Point(u, 1), Point(v, 1), Point(v, 0), Point(u, 0),
+                new(u, 1), new(v, 1), new(v, 0), new(u, 0));
+        }
+        var cloth = new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shaders/banner.gdshader") };
+        cloth.SetShaderParameter("design", design);
+        var mesh = new MeshInstance3D { Mesh = b.Build(mats), Name = "Banner", Position = top,
+            ExtraCullMargin = 1, MaterialOverride = cloth };
         root.AddChild(mesh);
     }
 }
@@ -422,21 +521,42 @@ public static partial class CastleModel
 /// <summary>Warm flickering point light for torches and braziers.</summary>
 public partial class FireLight : OmniLight3D
 {
+    public bool Accent;
+    private float _elapsed;
+    private float _interval = .05f;
+
+    public void SetQuality(GraphicsQuality quality)
+    {
+        Visible = !Accent || quality != GraphicsQuality.Low;
+        DistanceFadeBegin = quality switch { GraphicsQuality.Low => 55, GraphicsQuality.Medium => 65, _ => 100 };
+        _interval = quality switch { GraphicsQuality.Low => .12f, GraphicsQuality.Medium => .066f, _ => .033f };
+    }
+
     private float _t;
     private float _base;
 
     public override void _Ready()
     {
-        LightColor = new Color(1.0f, 0.58f, 0.25f);
+        if (LightColor == Colors.White) LightColor = Materials.LampColor(LampStyle.Amber);
         ShadowEnabled = false;
-        OmniAttenuation = 1.4f;
+        OmniAttenuation = 1.22f;
+        DistanceFadeEnabled = true;
+        DistanceFadeLength = 30;
+        SetQuality(Graphics.Current);
+        LightVolumetricFogEnergy = Mathf.Min(.2f, LightVolumetricFogEnergy);
         _base = LightEnergy;
         _t = (float)GD.RandRange(0, 100);
     }
 
     public override void _Process(double delta)
     {
-        _t += (float)delta;
+        if (!IsVisibleInTree()) return;
+        _elapsed += (float)delta;
+        if (_elapsed < _interval) return;
+        _t += _elapsed;
+        _elapsed = 0;
+        if (GetViewport().GetCamera3D() is { } camera &&
+            camera.GlobalPosition.DistanceSquaredTo(GlobalPosition) > Mathf.Pow(DistanceFadeBegin + DistanceFadeLength, 2)) return;
         LightEnergy = _base * (0.85f + 0.1f * Mathf.Sin(_t * 13.1f) + 0.07f * Mathf.Sin(_t * 23.7f + 1.3f));
     }
 }

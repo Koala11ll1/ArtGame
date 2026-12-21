@@ -59,7 +59,7 @@ class Model:
             self.face(lo[[0,i+1,i]], cut or color)
             self.face(hi[[0,i,i+1]], cut or color, gain=1.25)
 
-    def save(self, name, budget, tree=False, height=None):
+    def save(self, name, budget, tree=False, height=None, surfaces=None):
         count = len(self.faces)//3
         assert 0 < count <= budget, (name, count, budget)
         pos, normal, colors, uv = map(np.array, zip(*self.faces))
@@ -81,7 +81,7 @@ class Model:
                                   min=a.min(0).tolist(), max=a.max(0).tolist()))
             return len(accessors)-1
 
-        attrs = dict(POSITION=attr(pos), NORMAL=attr(normal), COLOR_0=attr(colors))
+        attrs = {} if surfaces else dict(POSITION=attr(pos), NORMAL=attr(normal), COLOR_0=attr(colors))
         pbr = dict(roughnessFactor=.94, metallicFactor=0)
         doc = dict(asset=dict(version="2.0"), scene=0, scenes=[dict(nodes=[0])],
                    nodes=[dict(mesh=0, name=name)], accessors=accessors, bufferViews=views,
@@ -89,6 +89,23 @@ class Model:
                    meshes=[dict(name=name, primitives=[dict(attributes=attrs, material=0)])])
         out = ROOT / ("trees" if tree else "props/map")
         out.mkdir(exist_ok=True)
+        if surfaces:
+            # Base props use named materials and planar UVs for runtime mesh rebuilding.
+            out = ROOT / "props"
+            doc["materials"] = []
+            primitives = doc["meshes"][0]["primitives"] = []
+            start = 0
+            for key, stop in surfaces:
+                span = slice(start, stop)
+                axis = np.abs(normal[span]).argmax(1)
+                x, y, z = pos[span].T
+                uv = np.column_stack((np.where(axis == 0, z, x), np.where(axis == 1, z, y)))
+                attrs = dict(POSITION=attr(pos[span]), NORMAL=attr(normal[span]),
+                             COLOR_0=attr(colors[span]), TEXCOORD_0=attr(uv))
+                primitives.append(dict(attributes=attrs, material=len(primitives)))
+                doc["materials"].append(dict(name=key, pbrMetallicRoughness=pbr))
+                start = stop
+            assert start == len(pos)
         if tree:
             attrs["TEXCOORD_0"] = attr(uv)
             png = view((out / "bark_albedo.png").read_bytes())

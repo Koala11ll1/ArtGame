@@ -80,6 +80,13 @@ public static class UiShots
             ((LobbyScreen)app.Current!).ShowProfile(true);
             await Frames(20);
             Shot("lobby_customize");
+            var editor = (ProfilePanel)app.Current!.FindChild("Profile", true, false);
+            editor.SelectPage(1);
+            await Frames(15);
+            Shot("lobby_castle");
+            editor.SelectPage(2);
+            await Frames(15);
+            Shot("lobby_flag");
             ((LobbyScreen)app.Current!).ShowProfile(false);
 
             // The same lobby starts a networked match: chat, map and scoreboard with teams

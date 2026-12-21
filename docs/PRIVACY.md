@@ -33,6 +33,12 @@
 
 Ми **не** зберігаємо відповіді на питання перед реєстрацією, платіжних даних, контактів телефону, точного місцезнаходження.
 
+### Звіт про виліт
+
+Після вильоту гра один раз питає, чи надіслати звіт. Без твоєї згоди нічого не надсилається. У звіті: текст помилки, версія гри,
+операційна система та відеокарта; шлях до твоєї папки користувача замінюється на «~». Ні акаунт, ні e-mail не додаються;
+IP-адреса використовується лише для обмеження частоти й стирається протягом години. Зберігаємо не більше 500 останніх звітів.
+
 ### Публічний список серверів
 Якщо ти створюєш сервер і вмикаєш «показувати в списку», його назва, **IP-адреса й порт**, кількість гравців і версія
 видно всім гравцям, поки сервер працює, і ще до 75 секунд після. Не вмикай це, якщо не хочеш показувати свою адресу.
@@ -85,6 +91,12 @@ Short-lived:
 - sign-in attempt counters (email or IP address and time): up to 1 hour, against password guessing.
 
 We do **not** keep the answers to the questions before registering, payment data, phone contacts or precise location.
+
+### Crash report
+
+After a crash the game asks once whether to send a report. Nothing is sent without your yes. It holds the error text, game
+version, operating system and video card; the path of your user folder is replaced with "~". No account or e-mail is attached;
+the IP address is used only for rate limiting and is erased within an hour. At most the last 500 reports are kept.
 
 ### Public server list
 If you host a server and turn on "show in the list", its name, **IP address and port**, player count and version are

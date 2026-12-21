@@ -12,6 +12,27 @@ namespace NightArtillery.Client;
 /// </summary>
 public partial class ProfilePanel : HBoxContainer
 {
+    private readonly Button[] _tabs = new Button[3];
+    private readonly GridContainer[] _pages = new GridContainer[3];
+    private readonly TextureRect _flag = new() { Visible = false, CustomMinimumSize = new(0, 250),
+        ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered };
+    private PanelContainer _stagePanel = null!;
+
+    public event Action<int>? PageChanged;
+    public int Page { get; private set; }
+
+    internal void SelectPage(int index)
+    {
+        for (int i = 0; i < _pages.Length; i++) _pages[i].Visible = i == index;
+        Page = index;
+        PageChanged?.Invoke(index);
+        _tabs[index].ButtonPressed = true;
+        _stagePanel.Visible = index == 0;
+        if (index == 0) ShowFigures();
+        _flag.Visible = index == 2;
+        if (index == 2) _flag.Texture = FlagArt.Texture(ColorFor(Team), Look);
+    }
+
     private LineEdit _name = null!;
     private SubViewport _stage = null!;
     private Node3D? _figures;
@@ -39,7 +60,7 @@ public partial class ProfilePanel : HBoxContainer
         panel.AddThemeStyleboxOverride("panel", Back());
         AddChild(panel);
         var col = new VBoxContainer();
-        col.AddThemeConstantOverride("separation", 22);
+        col.AddThemeConstantOverride("separation", 14);
         panel.AddChild(col);
         col.AddChild(UiStyle.Label(T("lobby.profile"), 40, UiStyle.Accent));
         _name = new LineEdit { Text = _sentName, MaxLength = NetCodec.MaxNameLength, SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -78,16 +99,50 @@ public partial class ProfilePanel : HBoxContainer
         SettingsPanel.AddRow(top, "lobby.team", teams);
 
         col.AddChild(new HSeparator());
-        var grid = new GridContainer { Columns = 2, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        grid.AddThemeConstantOverride("h_separation", 24);
-        grid.AddThemeConstantOverride("v_separation", 14);
-        col.AddChild(grid);
-        Pick(grid, "look.character", Look.Character, v => Look with { Character = v });
-        Pick(grid, "look.stone", Look.Stone, v => Look with { Stone = v });
-        Pick(grid, "look.roof", Look.Roof, v => Look with { Roof = v });
-        Pick(grid, "look.towers", Look.Towers, v => Look with { Towers = v });
-        Pick(grid, "look.banner", Look.Banner, v => Look with { Banner = v });
+        var tabs = new HBoxContainer();
+        col.AddChild(tabs);
+        var pages = new ButtonGroup();
+        foreach (string key in new[] { "Soldier", "Castle", "Flag" })
+        {
+            int index = tabs.GetChildCount();
+            var tab = new Button { Text = T("look." + key), ButtonGroup = pages, ToggleMode = true,
+                ButtonPressed = index == 0, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            tab.AddThemeFontSizeOverride("font_size", 23);
+            tab.Pressed += () => SelectPage(index);
+            Audio.Sfx.Hook(tab);
+            tabs.AddChild(tab);
+            _tabs[index] = tab;
+            var grid = new GridContainer { Columns = 2, Visible = index == 0 };
+            grid.AddThemeConstantOverride("h_separation", 20);
+            grid.AddThemeConstantOverride("v_separation", 10);
+            col.AddChild(grid);
+            _pages[index] = grid;
+        }
+        Pick(_pages[0], "look.character", Look.Character, v => Look with { Character = v });
+        Pick(_pages[0], "look.Hat", Look.Hat, v => Look with { Hat = v });
+        Pick(_pages[0], "look.Kit", Look.Kit, v => Look with { Kit = v });
+        Pick(_pages[0], "look.Camo", Look.Camo, v => Look with { Camo = v });
+        Pick(_pages[0], "look.Weave", Look.Weave, v => Look with { Weave = v });
+        Pick(_pages[0], "look.Armour", Look.Armour, v => Look with { Armour = v });
+        Pick(_pages[0], "look.Pack", Look.Pack, v => Look with { Pack = v });
+        Pick(_pages[0], "look.Trim", Look.Trim, v => Look with { Trim = v });
+        Pick(_pages[0], "look.Patch", Look.Patch, v => Look with { Patch = v });
 
+        Pick(_pages[1], "look.stone", Look.Stone, v => Look with { Stone = v });
+        Pick(_pages[1], "look.roof", Look.Roof, v => Look with { Roof = v });
+        Pick(_pages[1], "look.towers", Look.Towers, v => Look with { Towers = v });
+        Pick(_pages[1], "look.Hall", Look.Hall, v => Look with { Hall = v });
+        Pick(_pages[1], "look.Gate", Look.Gate, v => Look with { Gate = v });
+        Pick(_pages[1], "look.Drape", Look.Drape, v => Look with { Drape = v });
+        Pick(_pages[1], "look.Yard", Look.Yard, v => Look with { Yard = v });
+        Pick(_pages[1], "look.Lamp", Look.Lamp, v => Look with { Lamp = v });
+
+        Pick(_pages[2], "look.Pattern", Look.Banner, v => Look with { Banner = v });
+        Pick(_pages[2], "look.Field", Look.Field, v => Look with { Field = v });
+        Pick(_pages[2], "look.Accent", Look.Accent, v => Look with { Accent = v });
+        Pick(_pages[2], "look.Crest", Look.Crest, v => Look with { Crest = v });
+        Pick(_pages[2], "look.Symbol", Look.Symbol, v => Look with { Symbol = v });
+        col.AddChild(_flag);
         col.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
         var done = UiStyle.Button(T("lobby.customize_done"), () => Closed?.Invoke());
         done.AddThemeFontSizeOverride("font_size", 28);
@@ -95,10 +150,10 @@ public partial class ProfilePanel : HBoxContainer
         AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore }); // the castle shows here
 
         // Own small world, so the night outside does not light the figures
-        var view = new SubViewportContainer { Stretch = true, CustomMinimumSize = new Vector2(560, 0), MouseFilter = MouseFilterEnum.Ignore };
+        var view = new SubViewportContainer { Stretch = true, CustomMinimumSize = new Vector2(660, 0), MouseFilter = MouseFilterEnum.Ignore };
         _stage = new SubViewport { OwnWorld3D = true, Msaa3D = Viewport.Msaa.Msaa4X };
         view.AddChild(_stage);
-        var stage = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
+        var stage = _stagePanel = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
         stage.AddThemeStyleboxOverride("panel", Back());
         stage.AddChild(view);
         AddChild(stage);
@@ -114,7 +169,7 @@ public partial class ProfilePanel : HBoxContainer
         _stage.AddChild(new DirectionalLight3D { RotationDegrees = new Vector3(-35, 155, 0), LightEnergy = 1.6f });
         var cam = new Camera3D { Fov = 30 };
         _stage.AddChild(cam);
-        cam.Position = new Vector3(0, 1.2f, -6.4f);
+        cam.Position = new Vector3(0, 1.15f, -6.1f);
         cam.RotationDegrees = new Vector3(-3, 180, 0);
         ShowFigures();
     }
@@ -147,7 +202,8 @@ public partial class ProfilePanel : HBoxContainer
 
     private void Update()
     {
-        ShowFigures();
+        if (_flag.Visible) _flag.Texture = FlagArt.Texture(ColorFor(Team), Look);
+        if (Page == 0) ShowFigures();
         Changed?.Invoke();
     }
 
@@ -169,8 +225,8 @@ public partial class ProfilePanel : HBoxContainer
 
     public override void _Process(double delta)
     {
-        if (_figures == null) return;
+        if (_figures == null || !_stagePanel.IsVisibleInTree()) return;
         float yaw = Mathf.Sin(Time.GetTicksMsec() / 1800f) * 0.7f;
-        foreach (var c in _figures.GetChildren()) ((Node3D)c).Rotation = new Vector3(0, yaw, 0);
+        foreach (var c in _figures.GetChildren()) ((Node3D)c).Rotation = new Vector3(0, yaw + (c.GetIndex() == 1 ? Mathf.Pi : 0), 0);
     }
 }

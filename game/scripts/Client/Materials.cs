@@ -30,7 +30,7 @@ public static class Materials
             EmissionEnabled = true,
             Emission = c,
             EmissionEnergyMultiplier = energy,
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            Roughness = .4f,
         };
 
     private static Dictionary<string, Material> Create()
@@ -42,23 +42,24 @@ public static class Materials
             ["stone_dark"] = Shader(sh + "stone.gdshader",
                 ("stone_color", new Color(0.30f, 0.29f, 0.28f)), ("block_size", new Vector2(0.9f, 0.45f))),
             ["paving"] = Shader(sh + "stone.gdshader",
-                ("stone_color", new Color(0.32f, 0.29f, 0.25f)), ("block_size", new Vector2(0.75f, 0.75f)),
-                ("mortar_width", 0.05f), ("moss", 0.8f), ("irregular", 0.6f)),
+                ("stone_color", new Color(0.41f, 0.38f, 0.35f)), ("block_size", new Vector2(0.75f, 0.75f)),
+                ("mortar_width", 0.05f), ("paving", true), ("moss", 0.32f), ("irregular", 0.6f)),
             ["roof"] = Shader(sh + "roof.gdshader"),
-            ["roof_slate"] = Shader(sh + "roof.gdshader", ("tile_color", new Color(0.13f, 0.14f, 0.17f))),
+            ["roof_slate"] = Shader(sh + "roof.gdshader", ("tile_color", new Color(0.17f, 0.23f, 0.32f))),
             ["wood"] = Shader(sh + "wood.gdshader"),
             ["wood_dark"] = Shader(sh + "wood.gdshader", ("wood_color", new Color(0.15f, 0.10f, 0.06f))),
             ["metal"] = Shader(sh + "painted_metal.gdshader"),
             ["metal_tan"] = Shader(sh + "painted_metal.gdshader", ("paint_color", new Color(0.33f, 0.30f, 0.20f))),
-            ["metal_dark"] = Std(new Color(0.08f, 0.08f, 0.08f), 0.45f, 0.8f),
-            ["steel"] = Std(new Color(0.45f, 0.45f, 0.46f), 0.3f, 0.95f),
+            ["metal_dark"] = Std(new Color(0.14f, 0.16f, 0.18f), 0.34f, 0.72f),
+            ["steel"] = Std(new Color(0.52f, 0.55f, 0.58f), 0.23f, 0.88f),
             ["rubber"] = Std(new Color(0.04f, 0.04f, 0.04f), 0.9f),
             ["sandbag"] = Std(new Color(0.36f, 0.31f, 0.21f), 1.0f),
             ["dark"] = Std(new Color(0.01f, 0.01f, 0.01f), 1.0f),
-            ["window"] = Emissive(new Color(1.0f, 0.62f, 0.25f), 2.2f),
+            ["window"] = Emissive(new Color(1.0f, 0.59f, 0.18f), 5.5f),
             ["flame"] = Emissive(new Color(1.0f, 0.55f, 0.15f), 6.0f),
+            ["hearth"] = Shader(sh + "hearth.gdshader"),
             ["rocket_tip"] = Std(new Color(0.45f, 0.08f, 0.05f), 0.5f, 0.3f),
-            ["brass"] = Std(new Color(0.55f, 0.42f, 0.18f), 0.35f, 0.9f),
+            ["brass"] = Std(new Color(0.72f, 0.53f, 0.22f), 0.26f, 0.85f),
             ["uniform"] = Std(new Color(0.20f, 0.22f, 0.14f), 0.95f),
             ["gear"] = Std(new Color(0.13f, 0.14f, 0.09f), 0.9f),
             ["helmet"] = Std(new Color(0.16f, 0.18f, 0.12f), 0.6f, 0.2f),
@@ -118,8 +119,16 @@ public static class Materials
 
     private static readonly Dictionary<string, Material> CastleMats = new();
 
+    public static Color LampColor(Artillery.Core.LampStyle lamp) => lamp switch
+    {
+        Artillery.Core.LampStyle.Ice => new(.27f, .69f, 1),
+        Artillery.Core.LampStyle.Jade => new(.25f, 1, .58f),
+        Artillery.Core.LampStyle.Rose => new(1, .25f, .5f),
+        _ => new(1, .58f, .25f),
+    };
+
     /// <summary>Base set for one player's castle: team cloth plus the stone and roof they picked.</summary>
-    public static IReadOnlyDictionary<string, Material> ForCastle(Color team, Artillery.Core.PlayerLook look)
+    public static IReadOnlyDictionary<string, Material> ForCastle(Color team, Artillery.Core.PlayerLook look, bool night = false)
     {
         var d = new Dictionary<string, Material>(All)
         {
@@ -128,6 +137,13 @@ public static class Materials
             ["cloth2"] = Cloth(team.Luminance > 0.7f ? new Color(0.12f, 0.12f, 0.14f) : new Color(0.92f, 0.9f, 0.85f)),
         };
         const string sh = "res://assets/shaders/";
+        if (night)
+            d["paving"] = Cached("wet paving", () =>
+            {
+                var paving = (ShaderMaterial)All["paving"].Duplicate();
+                paving.SetShaderParameter("wet", true);
+                return paving;
+            });
         (Color light, Color dark)? stone = look.Stone switch
         {
             Artillery.Core.StoneStyle.Sandstone => (new Color(0.56f, 0.46f, 0.31f), new Color(0.42f, 0.33f, 0.21f)),
@@ -137,7 +153,7 @@ public static class Materials
         };
         if (stone is { } s)
         {
-            // The castle model's pictures are grey stone: tint them the same way (doors stay as they are)
+            // Tint the grey masonry, leaving doors and fittings unchanged.
             var tint = new Color(s.light.R / 0.4f, s.light.G / 0.38f, s.light.B / 0.35f);
             foreach (var key in All.Keys.Where(k => k.StartsWith("castle_") && !k.EndsWith("Door")))
                 d[key] = Cached($"{key}|{look.Stone}", () =>
@@ -152,6 +168,8 @@ public static class Materials
             d["stone_dark"] = Cached($"stone_dark|{look.Stone}", () => Shader(sh + "stone.gdshader",
                 ("stone_color", s.dark), ("block_size", brick ? new Vector2(0.6f, 0.26f) : new Vector2(0.9f, 0.45f))));
         }
+        if (look.Lamp != Artillery.Core.LampStyle.Amber)
+            d["window"] = Cached($"window|{look.Lamp}", () => Emissive(LampColor(look.Lamp), 5.5f));
         Color? roof = look.Roof switch
         {
             Artillery.Core.RoofStyle.RedTile => new Color(0.42f, 0.13f, 0.07f),

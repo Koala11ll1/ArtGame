@@ -78,7 +78,7 @@ public partial class SettingsPanel : PanelContainer
         {
             _s.Quality = (GraphicsQuality)(int)i;
             (_s.VolumetricFog, _s.TreeDensity) = Graphics.Suggested(_s.Quality);
-            Graphics.Apply(this, _s.Quality);
+            Graphics.Apply(GetTree().Root, _s.Quality);
             ApplyFogLive(_s.VolumetricFog);
             Commit(false);
             Callable.From(Build).CallDeferred();
