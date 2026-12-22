@@ -40,6 +40,8 @@ public partial class NetNode : Node
     private LanBeacon? _beacon;
     private bool _connected;
     private const double KickDelay = 6;
+    /// <summary>Milliseconds without an answer before a peer is given up.</summary>
+    private const int LoadPatience = 15000;
     /// <summary>Peer → seconds until it is cut off.</summary>
     private readonly Dictionary<int, double> _leaving = new();
 
@@ -143,6 +145,8 @@ public partial class NetNode : Node
         {
             GD.Print($"Peer {id} connected");
             KeepFast((int)id);
+            // A slow computer stands still while it loads a match: that is no lost connection yet
+            _peer?.GetPeer((int)id)?.SetTimeout(32, LoadPatience, 30000);
             if (Server != null) Server.Connect((int)id, _peer?.GetPeer((int)id)?.GetRemoteAddress() ?? "");
         };
         Multiplayer.PeerDisconnected += id =>

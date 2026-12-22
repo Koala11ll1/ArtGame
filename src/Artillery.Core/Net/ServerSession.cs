@@ -461,6 +461,7 @@ public sealed partial class ServerSession
     {
         if (Mode == mode) return;
         Mode = mode;
+        if (mode == GameMode.Siege) SiegePaths.Prepare(SiegeMap);
         if (Current == Phase.Lobby) BroadcastLobby();
     }
 
@@ -470,6 +471,7 @@ public sealed partial class ServerSession
     {
         if (SiegeMap == map) return;
         SiegeMap = map;
+        if (Mode == GameMode.Siege) SiegePaths.Prepare(map);
         if (Current == Phase.Lobby) BroadcastLobby();
     }
 
