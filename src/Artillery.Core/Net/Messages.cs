@@ -5,7 +5,8 @@ public abstract record NetMessage;
 
 // Client → server
 /// <param name="RejoinKey">From <see cref="MatchStart"/>: takes the same base back in a running match. 0 = none.</param>
-public sealed record Hello(string Name, int Protocol, ulong RejoinKey = 0) : NetMessage;
+/// <param name="Password">The room's password, if it has one.</param>
+public sealed record Hello(string Name, int Protocol, ulong RejoinKey = 0, string Password = "") : NetMessage;
 public sealed record SetReady(bool Ready) : NetMessage;
 /// <summary>Lobby: the player's own name, team and look.</summary>
 public sealed record SetProfile(string Name, Team Team, PlayerLook Look) : NetMessage;
@@ -21,6 +22,8 @@ public sealed record MarkMsg(string From, double X, double Z) : NetMessage;
 public sealed record SetUpMatch(MapStyle Style, BotSkill BotSkill, GameMode Mode = GameMode.Battle) : NetMessage;
 /// <summary>Lobby, leader only: start the match if <see cref="LobbyInfo.Problem"/> allows it.</summary>
 public sealed record StartRequest : NetMessage;
+/// <summary>Leader only, lobby or match: this person goes and stays out for a while.</summary>
+public sealed record KickPlayer(string Name) : NetMessage;
 /// <param name="TeamOnly">In a match, only for the sender's team. Everyone in the lobby sees every message.</param>
 public sealed record Say(string Text, bool TeamOnly) : NetMessage;
 public sealed record IntentMsg(Intent Intent) : NetMessage;
@@ -38,7 +41,7 @@ public sealed record WalkerMsg(string Name, int PlayerId, PlayerLook Look, doubl
 public sealed record CrewMate(string Name, Station Station);
 /// <summary>The people at this client's gun, sent whenever it changes. One person alone gets it too.</summary>
 public sealed record CrewMsg(CrewMate[] Mates, int You) : NetMessage;
-public enum RejectReason { WrongVersion = 0, Full = 1, InProgress = 2, NameTaken = 3, Kicked = 4 }
+public enum RejectReason { WrongVersion = 0, Full = 1, InProgress = 2, NameTaken = 3, Kicked = 4, Banned = 5, NeedPassword = 6, WrongPassword = 7, Idle = 8 }
 public sealed record Rejected(RejectReason Reason) : NetMessage;
 
 public sealed record LobbyPlayer(string Name, bool Ready, bool IsLeader, Team Team = Team.None, PlayerLook Look = default, string CrewOf = "");
@@ -65,5 +68,7 @@ public sealed record ChatMsg(string From, Team Team, bool TeamOnly, string Text)
 
 /// <summary>Starts (or, after a reconnect, resumes) a match on the client.</summary>
 public sealed record MatchStart(ulong Seed, PlayerSlot[] Slots, int YourId, MatchSnapshot State, BaseRevealed[] Revealed, MapStyle Style = default, ulong RejoinKey = 0, GameMode Mode = GameMode.Battle) : NetMessage;
+/// <summary>Match, to the leader only: the other people here, whom they may kick.</summary>
+public sealed record PeopleMsg(string[] Others) : NetMessage;
 public sealed record EventMsg(GameEvent Event) : NetMessage;
 public sealed record SnapshotMsg(MatchSnapshot State) : NetMessage;

@@ -33,6 +33,9 @@ public sealed class ClientSession
     public event Action<WalkerMsg>? Walked;
     public event Action<MarkMsg>? Marked;
 
+    /// <summary>In a match, for its leader only: the other people here.</summary>
+    public IReadOnlyList<string> People { get; private set; } = Array.Empty<string>();
+
     /// <summary>The last messages, kept from the lobby into the match and back.</summary>
     public IReadOnlyList<ChatMsg> Chat => _chat;
     public event Action<ChatMsg>? ChatReceived;
@@ -42,10 +45,10 @@ public sealed class ClientSession
     public event Action? MatchStarted;
     public event Action? RejectedByServer;
 
-    public ClientSession(string name, ulong rejoinKey = 0)
+    public ClientSession(string name, ulong rejoinKey = 0, string password = "")
     {
         Name = NetCodec.Name(name);
-        _out.Add(new Hello(Name, NetCodec.Protocol, rejoinKey));
+        _out.Add(new Hello(Name, NetCodec.Protocol, rejoinKey, NetCodec.Password(password)));
     }
 
     public void SetReady(bool ready) => _out.Add(new SetReady(ready));
@@ -79,6 +82,9 @@ public sealed class ClientSession
             case CrewMsg c when c.You >= 0 && c.You < c.Mates.Length:
                 Crew = c;
                 break;
+            case PeopleMsg p:
+                People = p.Others;
+                break;
             case WalkerMsg w:
                 Walked?.Invoke(w);
                 break;
@@ -93,6 +99,7 @@ public sealed class ClientSession
                 Match = null;
                 LocalId = -1;
                 Crew = Alone;
+                People = Array.Empty<string>();
                 CrewAim = null;
                 Current = State.Lobby;
                 LobbyChanged?.Invoke();

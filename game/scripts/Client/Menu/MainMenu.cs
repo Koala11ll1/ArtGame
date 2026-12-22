@@ -393,7 +393,7 @@ public partial class MainMenu : Node
             if (found.Count == 0) lan.AddChild(UiStyle.Label(T("mp.lan_none"), 17, UiStyle.Dim));
             foreach (var f in found)
             {
-                string text = T("mp.lan_entry", f.Server.Name, f.Server.Players) + (f.Server.InMatch ? $"  ·  {T("mp.lan_busy")}" : "")
+                string text = (f.Server.Locked ? $"[{T("mp.locked")}]  " : "") + T("mp.lan_entry", f.Server.Name, f.Server.Players) + (f.Server.InMatch ? $"  ·  {T("mp.lan_busy")}" : "")
                               + $"  ·  {f.Address}";
                 var b = UiStyle.Button(text, () => Join(f.Address));
                 b.Alignment = HorizontalAlignment.Left;
@@ -449,6 +449,8 @@ public partial class MainMenu : Node
         Row(hostGrid, "menu.daytime", hostPicker.TimeRow);
         var hostSkill = s.BotSkill;
         Row(hostGrid, "menu.difficulty", MapPicker.Choice(s.BotSkill, MapPicker.SkillName, v => hostSkill = v, 104));
+        var password = new LineEdit { MaxLength = NetCodec.MaxPasswordLength, PlaceholderText = T("mp.password_hint") };
+        Row(hostGrid, "mp.password", password);
         var listed = new CheckBox { Text = T("mp.public_hint") };
         Row(hostGrid, "mp.public", listed);
         var create = UiStyle.Button(T("mp.create"), () =>
@@ -460,7 +462,7 @@ public partial class MainMenu : Node
             string n = Name();
             s.Save();
             bool pub = listed.ButtonPressed;
-            if (_app.HostGame(n, s.Port, s.FillTo, s.Style) != Godot.Error.Ok) Error(T("mp.port_busy", s.Port));
+            if (_app.HostGame(n, s.Port, s.FillTo, s.Style, password.Text) != Godot.Error.Ok) Error(T("mp.port_busy", s.Port));
             else _app.Net.Public = pub;
         }, 240);
         create.SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd;

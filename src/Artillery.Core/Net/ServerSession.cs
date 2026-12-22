@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 
 namespace Artillery.Core;
 
@@ -19,6 +20,25 @@ public sealed class ServerSession
     /// <summary>A match every human has left is dropped after this long (time to come back after a short outage).</summary>
     public const double EmptyMatchTimeout = 30;
 
+    // Keeping order. Numbers a normal player never comes near.
+    /// <summary>Messages a peer may send at once (a stalled connection delivers seconds of them together) and per second.</summary>
+    public const int MessageBurst = 300, MessagesPerSecond = 60;
+    /// <summary>Messages over the limit are dropped; after this many the peer is too.</summary>
+    public const int FloodLimit = 600;
+    /// <summary>The lobby goes out to everyone on each change; in a rush the changes are sent together.</summary>
+    public const int LobbyBurst = 20, LobbyPerSecond = 10;
+    /// <summary>Connections from one internet address (a home or a dormitory behind one router).</summary>
+    public const int PeersPerAddress = 5;
+    /// <summary>Wrong passwords, floods and broken messages from one address, within this many seconds, before it is shut out.</summary>
+    public const int StrikesToShut = 8;
+    public const double StrikeMemory = 600, StrikeBan = 600;
+    /// <summary>Someone kicked by the leader stays out this long.</summary>
+    public const double KickBan = 1800;
+    /// <summary>In a full lobby, whoever did nothing for this long gives the place to a newcomer.</summary>
+    public const double IdlePlace = 300;
+    /// <summary>On a dedicated server an idle leader passes the lobby on, so that it can start.</summary>
+    public const double IdleLeader = 120;
+
     public enum Phase { Lobby, Match }
 
     private sealed class Peer(int id)
@@ -36,6 +56,12 @@ public sealed class ServerSession
         public Peer? Commander;
         public Station Station;
         public Seat? Seat;
+        public string Address = "";
+        /// <summary>Turned away: nothing more is heard from them.</summary>
+        public bool Gone;
+        public double Budget = MessageBurst;
+        public int Flood;
+        public double IdleFor;
     }
 
     /// <summary>A place in the running match that its holder can come back to.</summary>
@@ -49,11 +75,18 @@ public sealed class ServerSession
     /// <summary>Whoever knows a seat's key can take it back during the match.</summary>
     private readonly List<Seat> _seats = new();
     private readonly Func<ulong> _newSeed, _secret;
-    private int _tick;
+    private int _tick, _sinceTidy;
     private double _overFor;
     private double _emptyFor;
+    private readonly Door _door = new();
+    private double _now;
+    private double _lobbyBudget = LobbyBurst;
+    private bool _lobbyDirty;
+    private string _password = "";
 
     public string ServerName { get; set; }
+    /// <summary>Asked of everyone but the host. Empty = open to all.</summary>
+    public string Password { get => _password; set => _password = NetCodec.Password(value); }
     /// <summary>Map type and lighting for the next match; the host can change it in the lobby.</summary>
     public MapStyle Style { get; private set; }
     /// <summary>Difficulty of the bots in the next match.</summary>
@@ -92,9 +125,67 @@ public sealed class ServerSession
         return list;
     }
 
-    public void Connect(int peer)
+    /// <param name="address">Where the peer connects from, if the transport knows.</param>
+    public void Connect(int peer, string address = "")
     {
-        if (_peers.All(p => p.Id != peer)) _peers.Add(new Peer(peer));
+        if (_peers.Any(p => p.Id == peer)) return;
+        var p = new Peer(peer) { Address = Door.Normal(address) };
+        if (_door.IsShut(p.Address, _now)) Reject(p, RejectReason.Banned);
+        else if (!Door.IsLocal(address) && _peers.Count(x => x.Address == p.Address) >= PeersPerAddress) Reject(p, RejectReason.Full);
+        else _peers.Add(p);
+    }
+
+    /// <summary>A message as it came from the network. Too long, too many or broken ones are the sender's problem.</summary>
+    public void Receive(int peer, byte[] data)
+    {
+        var p = _peers.Find(x => x.Id == peer);
+        if (p == null || p.Gone) return;
+        if (data.Length > NetCodec.MaxClientMessage) { Punish(p); return; }
+        if (p.Budget < 1)
+        {
+            if (++p.Flood >= FloodLimit) Punish(p);
+            return;
+        }
+        p.Budget--;
+        NetMessage m;
+        try { m = NetCodec.Decode(data); }
+        catch (InvalidDataException) { Punish(p); return; }
+        Receive(peer, m);
+    }
+
+    /// <summary>Drops a peer that breaks the rules; an address that keeps doing it is shut out for a while.</summary>
+    private void Punish(Peer p)
+    {
+        Strike(p);
+        Remove(p, RejectReason.Kicked);
+    }
+
+    private void Strike(Peer p)
+    {
+        if (_door.Strike(p.Address, _now) && !SharesAddress(p)) _door.Shut(p.Address, 0, _now + StrikeBan, 0);
+    }
+
+    /// <summary>Players behind one router or container gateway must not go down together.</summary>
+    private bool SharesAddress(Peer p) => _peers.Any(x => x != p && x.Name != null && x.Address == p.Address);
+
+    private void Remove(Peer p, RejectReason reason)
+    {
+        Reject(p, reason);
+        Disconnect(p.Id);
+    }
+
+    private void Kick(Peer by, string name)
+    {
+        var p = _peers.Find(x => x != by && x.Id != HostPeer && x.Name != null && x.Name == name);
+        if (p == null) return;
+        double until = _now + KickBan;
+        _door.Shut(SharesAddress(p) ? "" : p.Address, p.Key, until, by.Id);
+        if (p.Seat != null)
+        {
+            _door.Shut("", p.Seat.Key, until, by.Id);
+            _seats.Remove(p.Seat);
+        }
+        Remove(p, RejectReason.Kicked);
     }
 
     public void Disconnect(int peer)
@@ -102,11 +193,13 @@ public sealed class ServerSession
         var p = _peers.Find(x => x.Id == peer);
         if (p == null) return;
         _peers.Remove(p);
+        if (p.Id != HostPeer) _door.Forgive(p.Id); // a leader who is gone no longer decides who stays out
         foreach (var x in _peers.Where(x => x.Commander == p)) x.Commander = null;
         if (Current == Phase.Match && p.PlayerId >= 0 && Match != null)
         {
             if (_peers.Any(x => x.PlayerId == p.PlayerId)) { ManGun(p.PlayerId, p); SendCrew(p.PlayerId); }
             else Match.SetBot(p.PlayerId, true);
+            SendPeople();
         }
         else BroadcastLobby();
     }
@@ -114,7 +207,8 @@ public sealed class ServerSession
     public void Receive(int peer, NetMessage m)
     {
         var p = _peers.Find(x => x.Id == peer);
-        if (p == null) return;
+        if (p == null || p.Gone) return;
+        p.IdleFor = 0;
         switch (m)
         {
             case Hello h when p.Name == null:
@@ -138,6 +232,9 @@ public sealed class ServerSession
                 break;
             case StartRequest when p == Leader && Current == Phase.Lobby && Lobby().Problem() == StartProblem.None:
                 StartMatch();
+                break;
+            case KickPlayer k when p == Leader:
+                Kick(p, k.Name);
                 break;
             case JoinCrew j when p.Name != null && Current == Phase.Lobby:
                 SetCommander(p, j.Commander);
@@ -222,6 +319,14 @@ public sealed class ServerSession
         if (h.Protocol != NetCodec.Protocol) { Reject(p, RejectReason.WrongVersion); return; }
         string name = NetCodec.Name(h.Name);
         p.Key = h.RejoinKey;
+        if (p.Id != HostPeer && _door.IsShut(p.Key, _now)) { Reject(p, RejectReason.Banned); return; }
+        bool comesBack = Current == Phase.Match && _seats.Any(x => x.Key == h.RejoinKey);
+        if (p.Id != HostPeer && !comesBack && !PasswordFits(h.Password))
+        {
+            if (h.Password.Length > 0) Strike(p);
+            Reject(p, h.Password.Length > 0 ? RejectReason.WrongPassword : RejectReason.NeedPassword);
+            return;
+        }
         if (Current == Phase.Match)
         {
             // Only someone who started this match can come back. Their old connection may not have timed out yet.
@@ -244,14 +349,30 @@ public sealed class ServerSession
                 p.Station = FreeStation(id, p);
                 Send(p, StartMessage(seat));
                 SendCrew(id);
+                SendPeople();
             }
             else Reject(p, RejectReason.InProgress);
             return;
         }
-        if (HumanCount >= Balance.MaxPlayers) { Reject(p, RejectReason.Full); return; }
+        if (HumanCount >= Balance.MaxPlayers)
+        {
+            var idle = _peers.Where(x => x.Name != null && x.Id != HostPeer && x.IdleFor >= IdlePlace).MaxBy(x => x.IdleFor);
+            if (idle == null) { Reject(p, RejectReason.Full); return; }
+            Remove(idle, RejectReason.Idle);
+        }
         MoveToEnd(p);
         p.Name = UniqueName(name, p);
         BroadcastLobby();
+    }
+
+    private bool PasswordFits(string said) => _password.Length == 0
+        || CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(said), Encoding.UTF8.GetBytes(_password));
+
+    /// <summary>Match: tells the leader who else is here.</summary>
+    private void SendPeople()
+    {
+        if (Current != Phase.Match || Leader is not { } leader) return;
+        Send(leader, new PeopleMsg(_peers.Where(x => x != leader && x.PlayerId >= 0).Select(x => x.Name!).ToArray()));
     }
 
     private Station FreeStation(int playerId, Peer self) =>
@@ -278,6 +399,7 @@ public sealed class ServerSession
 
     private void Reject(Peer p, RejectReason reason)
     {
+        p.Gone = true;
         Send(p, new Rejected(reason));
         _kick.Add(p.Id);
     }
@@ -332,7 +454,7 @@ public sealed class ServerSession
             p.PlayerId = owners.IndexOf(p.Commander ?? p);
             p.Ready = false;
             // A signed-in player brings their account's key and so can come back from any computer.
-            // shortcut: every server a player joins learns that key; give each server its own derived one if strangers' servers become common
+            // It is only good on this server: see RejoinKeys.
             ulong key = p.Key != 0 && _seats.All(x => x.Key != p.Key) ? p.Key : BitConverter.ToUInt64(RandomNumberGenerator.GetBytes(8));
             p.Seat = new Seat(key, p.PlayerId, p.Name!);
             _seats.Add(p.Seat);
@@ -345,6 +467,7 @@ public sealed class ServerSession
         }
         foreach (var p in humans) Send(p, StartMessage(p.Seat!));
         for (int i = 0; i < owners.Count; i++) SendCrew(i);
+        SendPeople();
         return true;
     }
 
@@ -373,8 +496,26 @@ public sealed class ServerSession
             _peers.Remove(p);
             _kick.Add(p.Id);
         }
-        foreach (var p in _peers) p.ChatLeft = Math.Min(ChatBurst, p.ChatLeft + Balance.Dt);
-        if (Current == Phase.Lobby) return;
+        _now += Balance.Dt;
+        foreach (var p in _peers)
+        {
+            p.ChatLeft = Math.Min(ChatBurst, p.ChatLeft + Balance.Dt);
+            p.IdleFor += Balance.Dt;
+            p.Budget = Math.Min(MessageBurst, p.Budget + MessagesPerSecond * Balance.Dt);
+            if (p.Budget >= MessageBurst) p.Flood = 0;
+        }
+        if (++_sinceTidy >= 3600) { _sinceTidy = 0; _door.Forget(_now); }
+        _lobbyBudget = Math.Min(LobbyBurst, _lobbyBudget + LobbyPerSecond * Balance.Dt);
+        if (Current == Phase.Lobby)
+        {
+            if (Leader is { } l && l.Id != HostPeer && l.IdleFor >= IdleLeader && _peers.Any(x => x.Name != null && x.IdleFor < IdleLeader))
+            {
+                MoveToEnd(l);
+                BroadcastLobby();
+            }
+            if (_lobbyDirty) BroadcastLobby();
+            return;
+        }
         var m = Match!;
         m.Tick();
         foreach (var e in m.Events)
@@ -415,13 +556,16 @@ public sealed class ServerSession
         Current = Phase.Lobby;
         Match = null;
         _seats.Clear();
-        foreach (var p in _peers) { p.PlayerId = -1; p.Ready = false; p.Seat = null; }
+        foreach (var p in _peers) { p.PlayerId = -1; p.Ready = false; p.Seat = null; p.IdleFor = 0; }
         BroadcastLobby();
     }
 
     private void BroadcastLobby()
     {
         if (Current != Phase.Lobby) return;
+        _lobbyDirty = _lobbyBudget < 1; // the rest of the rush goes out with a later tick
+        if (_lobbyDirty) return;
+        _lobbyBudget--;
         var lobby = Lobby();
         foreach (var p in _peers.Where(x => x.Name != null))
             Send(p, lobby with { You = Array.FindIndex(lobby.Players, l => l.Name == p.Name) });

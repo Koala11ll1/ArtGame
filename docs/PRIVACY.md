@@ -40,7 +40,7 @@
 | Час останньої активності | показати друзям, що ти в грі | поки є акаунт |
 | Друзі й запити в друзі | функція друзів | поки не видалиш друга або акаунт |
 | Повідомлення друзям | чат | поки один із двох не видалить акаунт |
-| Внутрішній ключ гри | повернутись у матч після обриву | поки є акаунт |
+| Внутрішній ключ гри (сервери отримують лише похідний, у кожного свій) | повернутись у матч після обриву | поки є акаунт |
 | Пошта, на яку просили код | підтвердити адресу | код діє 15 хвилин; запис лишається, доки код не використають, не замінять або не видалять акаунт |
 | Пошта, IP-адреса або номер акаунту й час спроби | захист від підбору пароля та спаму | година, далі стираються при наступному зверненні будь-кого до сервісу |
 
@@ -53,7 +53,7 @@
 ### Хто що бачить
 - **Інші гравці:** нік, вигляд бійців, те, що ти пишеш у чаті матчу. Хто знає твій нік, може надіслати запит у друзі.
 - **Друзі:** ще й чи ти в грі та скільки годин награв. Пошту не бачить ніхто з гравців.
-- **Власник сервера, на якому ти граєш:** IP-адресу, нік, чат матчу й внутрішній ключ гри. Ніки гравців записуються в журнал
+- **Власник сервера, на якому ти граєш:** IP-адресу, нік, чат матчу й код для повернення в бій, дійсний тільки на його сервері. Ніки гравців записуються в журнал
   на його комп'ютері. Це незалежні люди, ми не контролюємо, що вони з цим роблять.
 - **Ми:** повідомлення друзям зберігаються без наскрізного шифрування, тож технічно маємо до них доступ. Читаємо їх, лише
   якщо треба розібрати скаргу або цього вимагає закон.
@@ -137,7 +137,7 @@ Single player and bot matches send nothing about you. The network is used only h
 | Last active time | shows friends that you are playing | as long as the account exists |
 | Friends and friend requests | the friends feature | until you remove the friend or the account |
 | Messages to friends | chat | until either of the two deletes their account |
-| Internal game key | rejoining a match after a dropped connection | as long as the account exists |
+| Internal game key (servers only get one derived from it, different for each) | rejoining a match after a dropped connection | as long as the account exists |
 | Email a code was requested for | confirming the address | the code works for 15 minutes; the record stays until the code is used or replaced, or the account is deleted |
 | Email, IP address or account number, and time of a try | protection against password guessing and spam | an hour, then erased the next time anyone uses the service |
 
@@ -150,7 +150,7 @@ registering are neither stored nor sent anywhere.
 ### Who sees what
 - **Other players:** your nick, your soldiers' look and what you write in match chat. Anyone who knows your nick can send a friend request.
 - **Friends:** also whether you are playing and your hours. No player sees your email.
-- **Whoever runs the server you play on:** your IP address, nick, match chat and internal game key. Nicks are written to a log on
+- **Whoever runs the server you play on:** your IP address, nick, match chat and a code for rejoining, valid on their server only. Nicks are written to a log on
   their computer. These are independent people; we do not control what they do with it.
 - **Us:** messages to friends are not end-to-end encrypted, so technically we have access to them. We read them only to look
   into a complaint or when the law requires it.

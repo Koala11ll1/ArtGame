@@ -53,6 +53,21 @@ public partial class PauseMenu : Control
         Add("menu.settings", OpenSettings);
         Add(_online ? "pause.leave" : "pause.to_menu", () => _app.ShowMenu());
         Add("pause.quit", _app.Quit);
+        if (_online && _app.Net.Client?.People is { Count: > 0 } people)
+        {
+            _buttons.AddChild(UiStyle.Label(T("kick.people"), 18, UiStyle.Dim));
+            foreach (var name in people)
+            {
+                var row = new HBoxContainer();
+                var who = UiStyle.Label(name, 20, UiStyle.Text);
+                who.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+                row.AddChild(who);
+                var kick = UiStyle.Button(T("kick.do"), () => _app.AskKick(this, name, Close), 110);
+                kick.AddThemeFontSizeOverride("font_size", 15);
+                row.AddChild(kick);
+                _buttons.AddChild(row);
+            }
+        }
     }
 
     private void Add(string key, Action action)
@@ -64,6 +79,7 @@ public partial class PauseMenu : Control
 
     public void Open()
     {
+        if (_online) Build(); // who is here changes
         Visible = true;
         if (!_online) GetTree().Paused = true;
         (_buttons.GetChildren().OfType<Button>().FirstOrDefault())?.GrabFocus();

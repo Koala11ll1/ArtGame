@@ -9,12 +9,15 @@ namespace Artillery.Core;
 public static class NetCodec
 {
     /// <summary>Bump on any change to the messages or the rules, so old builds can't join.</summary>
-    public const int Protocol = 14;
+    public const int Protocol = 15;
 
     public const int MaxNameLength = 16;
     public const int MaxChatLength = 200;
+    public const int MaxPasswordLength = 32;
+    /// <summary>Bytes. Nothing a client has to say is longer than this.</summary>
+    public const int MaxClientMessage = 2048;
 
-    private enum M : byte { Hello = 1, SetReady, Intent, Rejected, Lobby, Start, Event, Snapshot, Profile, SetUp, StartRequest, Say, Chat, JoinCrew, Station, Aim, Mark, Crew, Walker }
+    private enum M : byte { Hello = 1, SetReady, Intent, Rejected, Lobby, Start, Event, Snapshot, Profile, SetUp, StartRequest, Say, Chat, JoinCrew, Station, Aim, Mark, Crew, Walker, Kick, People }
     private enum E : byte { Shot = 1, Impact, Damaged, Destroyed, Revealed, Repaired, FortStarted, FortDone, Coins, Respawned, Ended, MenKilled, Loaded, Fire, Moved, Spot, WaveStart, WaveEnd, Sighted, Intercept, SquadSeen, SquadHurt, Volley, Guard }
     private enum I : byte { Fire = 1, BuyWeapon, Equip, Upgrade, Crew, Hold, Builder, Fort, Load, Cover, Douse, Move, Restock, TakeCrate, PlaceCrate, AirDefense, HireSquad, RecallSquad }
 
@@ -24,7 +27,12 @@ public static class NetCodec
         using var w = new BinaryWriter(ms, Encoding.UTF8);
         switch (m)
         {
-            case Hello h: w.Write((byte)M.Hello); w.Write(h.Name); w.Write(h.Protocol); w.Write(h.RejoinKey); break;
+            case Hello h: w.Write((byte)M.Hello); w.Write(h.Name); w.Write(h.Protocol); w.Write(h.RejoinKey); w.Write(h.Password); break;
+            case KickPlayer k: w.Write((byte)M.Kick); w.Write(k.Name); break;
+            case PeopleMsg p:
+                w.Write((byte)M.People); w.Write(p.Others.Length);
+                foreach (var n in p.Others) w.Write(n);
+                break;
             case SetReady r: w.Write((byte)M.SetReady); w.Write(r.Ready); break;
             case SetProfile p: w.Write((byte)M.Profile); w.Write(p.Name); w.Write((byte)p.Team); w.Write(p.Look.ToBytes()); break;
             case SetUpMatch u: w.Write((byte)M.SetUp); Write(w, u.Style); w.Write((byte)u.BotSkill); w.Write((byte)u.Mode); break;
@@ -83,6 +91,8 @@ public static class NetCodec
                 M.Profile => new SetProfile(Name(r.ReadString()), ReadTeam(r), ReadLook(r, profile: true)),
                 M.SetUp => new SetUpMatch(ReadStyle(r), ReadSkill(r), ReadMode(r)),
                 M.JoinCrew => new JoinCrew(Clean(r.ReadString(), MaxNameLength)),
+                M.Kick => new KickPlayer(Clean(r.ReadString(), MaxNameLength)),
+                M.People => ReadPeople(r),
                 M.Station => new SetStation(ReadStation(r)),
                 M.Aim => new AimMsg(Finite(r.ReadDouble()), Finite(r.ReadDouble())),
                 M.Mark => new MarkMsg(r.ReadString(), Finite(r.ReadDouble()), Finite(r.ReadDouble())),
@@ -118,6 +128,8 @@ public static class NetCodec
 
     /// <summary>One line of chat, trimmed and shortened.</summary>
     public static string Chat(string s) => Clean(s, MaxChatLength);
+
+    public static string Password(string s) => Clean(s, MaxPasswordLength);
 
     private static string Clean(string s, int max)
     {
@@ -166,6 +178,13 @@ public static class NetCodec
         return new CrewMsg(mates, you);
     }
 
+    private static PeopleMsg ReadPeople(BinaryReader r)
+    {
+        var names = new string[Count(r, Balance.MaxPlayers)];
+        for (int i = 0; i < names.Length; i++) names[i] = Name(r.ReadString());
+        return new PeopleMsg(names);
+    }
+
     private static int Count(BinaryReader r, int max)
     {
         int n = r.ReadInt32();
@@ -177,7 +196,7 @@ public static class NetCodec
     {
         string name = Name(r.ReadString());
         int protocol = r.ReadInt32();
-        if (protocol == Protocol) return new Hello(name, protocol, r.ReadUInt64());
+        if (protocol == Protocol) return new Hello(name, protocol, r.ReadUInt64(), Password(r.ReadString()));
         // Another version may say more or less after this; it only has to be told that its version is wrong.
         r.BaseStream.Seek(0, SeekOrigin.End);
         return new Hello(name, protocol);

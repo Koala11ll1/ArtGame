@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Artillery.Core;
 using Godot;
@@ -55,8 +56,8 @@ public partial class App : Node
 
         if (_cli.PreviewDir != null) Swap(ModelPreview.Create(_cli.PreviewDir));
         else if (_cli.UiShotsDir != null) _ = UiShots.Run(this, _cli.UiShotsDir);
-        else if (_cli.HostFromCli) HostGame(_cli.Name, _cli.Port, _cli.FillTo, _cli.Style);
-        else if (_cli.Connect != null && LanDiscovery.ParseAddress(_cli.Connect) is { } a) JoinGame(a.Host, a.Port, _cli.Name);
+        else if (_cli.HostFromCli) HostGame(_cli.Name, _cli.Port, _cli.FillTo, _cli.Style, _cli.Password);
+        else if (_cli.Connect != null && LanDiscovery.ParseAddress(_cli.Connect) is { } a) JoinGame(a.Host, a.Port, _cli.Name, _cli.Password);
         else if (_cli.StartsMatch) StartMatch(_cli);
         else
         {
@@ -128,11 +129,12 @@ public partial class App : Node
     // ───────────── Network ─────────────
 
     /// <summary>Starts a server in this game and opens the lobby as its host.</summary>
-    public Error HostGame(string name, int port, int fillTo, MapStyle style)
+    public Error HostGame(string name, int port, int fillTo, MapStyle style, string password = "")
     {
         var err = Net.Host(name, port, fillTo);
         if (err != Error.Ok) return err;
-        Net.Server!.SetStyle(style);
+        Net.Server!.Password = password;
+        Net.Server.SetStyle(style);
         Net.Server.SetBotSkill(Settings.BotSkill);
         Net.Server.SetMode(_cli.HostFromCli ? _cli.Mode : Settings.Mode);
         Follow(Net.Client!);
@@ -140,15 +142,65 @@ public partial class App : Node
         return Error.Ok;
     }
 
-    public void JoinGame(string host, int port, string name)
+    /// <summary>Keys that servers gave us in place of our own, which someone else there already used (one account twice).</summary>
+    private readonly System.Collections.Generic.Dictionary<string, ulong> _givenKeys = new();
+
+    public void JoinGame(string host, int port, string name, string password = "")
     {
-        if (Net.Join(host, port, name, Settings.RejoinKey) != Error.Ok)
+        Settings.Save(); // the secret behind the key must outlive a crash
+        ulong own = Settings.SeatKey(host, port);
+        string server = $"{host}:{port}";
+        if (Net.Join(host, port, name, _givenKeys.GetValueOrDefault(server, own), password) != Error.Ok)
         {
             ShowMenu(T("net.failed"));
             return;
         }
-        Follow(Net.Client!);
-        Swap(LobbyScreen.Create(this, $"{host}:{port}"));
+        var client = Net.Client!;
+        Follow(client);
+        client.MatchStarted += () =>
+        {
+            if (client.RejoinKey == own) _givenKeys.Remove(server);
+            else _givenKeys[server] = client.RejoinKey;
+        };
+        client.RejectedByServer += () => Callable.From(() =>
+        {
+            if (client.Reason is RejectReason.NeedPassword or RejectReason.WrongPassword) AskPassword(host, port, name);
+        }).CallDeferred();
+        Swap(LobbyScreen.Create(this, server));
+    }
+
+    private void AskPassword(string host, int port, string name)
+    {
+        if (_current is not MainMenu menu) return;
+        var ask = new ConfirmationDialog { Title = T("mp.password"), OkButtonText = T("mp.connect"), CancelButtonText = T("mp.cancel") };
+        var col = new VBoxContainer();
+        col.AddChild(UiStyle.Label(T("mp.password_ask", $"{host}:{port}"), 18, UiStyle.Text));
+        var field = new LineEdit { MaxLength = NetCodec.MaxPasswordLength, CustomMinimumSize = new Vector2(380, 0) };
+        col.AddChild(field);
+        ask.AddChild(col);
+        ask.RegisterTextEnter(field);
+        ask.Confirmed += () => JoinGame(host, port, name, field.Text);
+        menu.AddChild(ask);
+        ask.PopupCentered();
+        field.GrabFocus();
+    }
+
+    /// <summary>The leader sends someone away, after a question: a slip of the mouse would cost them half an hour.</summary>
+    public void AskKick(Node over, string player, Action? done = null)
+    {
+        var client = Net.Client;
+        var ask = new ConfirmationDialog
+        {
+            Title = T("kick.title"), DialogText = T("kick.ask", player, (int)(ServerSession.KickBan / 60)), DialogAutowrap = true,
+            OkButtonText = T("kick.do"), CancelButtonText = T("mp.cancel"), ProcessMode = ProcessModeEnum.Always,
+        };
+        ask.Confirmed += () =>
+        {
+            client?.Send(new KickPlayer(player));
+            done?.Invoke();
+        };
+        over.AddChild(ask);
+        ask.PopupCentered(new Vector2I(520, 180));
     }
 
     /// <summary>Switches screens as the server moves the client between the lobby and matches.</summary>
@@ -160,8 +212,6 @@ public partial class App : Node
         {
             if (!Current() || client.Match == null) return;
             GD.Print($"Match started: {client.Match.Players.Count} players, you are #{client.LocalId}");
-            Settings.RejoinKey = client.RejoinKey;
-            Settings.Save();
             var args = ArgsFromSettings();
             args.TreeDensity = _cli.TreeDensity;
             Swap(Main.CreateOnline(args, this, client));
@@ -181,6 +231,7 @@ public partial class App : Node
         }).CallDeferred();
         client.RejectedByServer += () => Callable.From(() =>
         {
+            GD.Print($"Turned away: {client.Reason}");
             if (Current()) ShowMenu(T($"reject.{client.Reason}"));
         }).CallDeferred();
     }
@@ -197,7 +248,8 @@ public partial class App : Node
             return;
         }
         if (_cli.PublicAddress != null) (Net.Public, Net.PublicAddress) = (true, _cli.PublicAddress);
-        Net.Server!.SetStyle(_cli.Style);
+        Net.Server!.Password = _cli.Password;
+        Net.Server.SetStyle(_cli.Style);
         Net.Server.SetBotSkill(_cli.BotSkill);
         Net.Server.SetMode(_cli.Mode);
         GD.Print($"Dedicated server \"{name}\" on UDP {_cli.Port}, bots ({_cli.BotSkill}) fill up to {_cli.FillTo} players, map {_cli.Style.Biome}, {_cli.Style.Time}.");

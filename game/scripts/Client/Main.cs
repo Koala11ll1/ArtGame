@@ -47,6 +47,8 @@ public sealed class GameArgs
     public string? PublicAddress;
     public int Port = LanDiscovery.DefaultGamePort;
     public int FillTo = 6;
+    /// <summary>Password of the server being run or joined.</summary>
+    public string Password = "";
     /// <summary>Join this server at once ("ip:port").</summary>
     public string? Connect;
     /// <summary>Dev: mark ready in the lobby by itself (network tests).</summary>
@@ -106,6 +108,7 @@ public sealed class GameArgs
                 case "--public": g.PublicAddress = Next(); break;
                 case "--port": g.Port = Math.Clamp(int.Parse(Next()), 1024, 65535); break;
                 case "--fill": g.FillTo = Math.Clamp(int.Parse(Next()), 2, Balance.MaxPlayers); break;
+                case "--password": g.Password = Next(); break;
                 case "--connect": g.Connect = Next(); break;
                 case "--team": if (Enum.TryParse<Team>(Next(), true, out var team) && Enum.IsDefined(team)) g.Team = team; break;
                 case "--ready": g.AutoReady = true; break;

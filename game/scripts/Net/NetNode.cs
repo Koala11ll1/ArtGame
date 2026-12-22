@@ -15,7 +15,8 @@ namespace NightArtillery.Net;
 /// </summary>
 public partial class NetNode : Node
 {
-    public const int MaxRemotePlayers = Balance.MaxPlayers - 1;
+    /// <summary>More than there are places: the extra ones are told why they can't come in.</summary>
+    public const int MaxConnections = Balance.MaxPlayers + 6;
 
     public ServerSession? Server { get; private set; }
     public ClientSession? Client { get; private set; }
@@ -36,6 +37,9 @@ public partial class NetNode : Node
     private ENetMultiplayerPeer? _peer;
     private LanBeacon? _beacon;
     private bool _connected;
+    private const double KickDelay = 6;
+    /// <summary>Peer → seconds until it is cut off.</summary>
+    private readonly Dictionary<int, double> _leaving = new();
 
     public static NetNode Create() => new() { Name = "Net", ProcessMode = ProcessModeEnum.Always };
 
@@ -65,14 +69,14 @@ public partial class NetNode : Node
         return Error.Ok;
     }
 
-    public Error Join(string host, int port, string playerName, ulong rejoinKey)
+    public Error Join(string host, int port, string playerName, ulong rejoinKey, string password = "")
     {
         Stop();
         _peer = new ENetMultiplayerPeer();
         var err = _peer.CreateClient(host, port);
         if (err != Error.Ok) { _peer = null; return err; }
         Multiplayer.MultiplayerPeer = _peer;
-        Client = new ClientSession(playerName, rejoinKey);
+        Client = new ClientSession(playerName, rejoinKey, password);
         _connected = false;
         return Error.Ok;
     }
@@ -88,6 +92,7 @@ public partial class NetNode : Node
             Multiplayer.MultiplayerPeer = new OfflineMultiplayerPeer();
             _peer = null;
         }
+        _leaving.Clear();
         Server = null;
         Client = null;
         Public = false;
@@ -100,7 +105,7 @@ public partial class NetNode : Node
     private Error Listen(int port)
     {
         _peer = new ENetMultiplayerPeer();
-        var err = _peer.CreateServer(port, MaxRemotePlayers);
+        var err = _peer.CreateServer(port, MaxConnections);
         if (err != Error.Ok) { _peer = null; return err; }
         Multiplayer.MultiplayerPeer = _peer;
         Port = port;
@@ -123,11 +128,12 @@ public partial class NetNode : Node
         Multiplayer.PeerConnected += id =>
         {
             GD.Print($"Peer {id} connected");
-            Server?.Connect((int)id);
+            if (Server != null) Server.Connect((int)id, _peer?.GetPeer((int)id)?.GetRemoteAddress() ?? "");
         };
         Multiplayer.PeerDisconnected += id =>
         {
             GD.Print($"Peer {id} left");
+            _leaving.Remove((int)id);
             Server?.Disconnect((int)id);
         };
         Multiplayer.ConnectedToServer += () => _connected = true;
@@ -138,6 +144,8 @@ public partial class NetNode : Node
     private void Fail(string key)
     {
         if (Server != null || Client == null) return;
+        // Turned away: the reason is already on its way to the player and says more than "connection lost".
+        if (Client.Current == ClientSession.State.Rejected) return;
         Stop();
         Failed?.Invoke(key);
     }
@@ -166,8 +174,15 @@ public partial class NetNode : Node
                 if (peer == ServerSession.HostPeer) Client?.Receive(m);
                 else RpcId(peer, MethodName.ToClient, NetCodec.Encode(m));
             }
+            // A client loses what came together with the end of the connection, so the reason gets a head start.
             foreach (var k in Server.TakeKicks())
-                if (k != ServerSession.HostPeer) _peer?.DisconnectPeer(k);
+                if (k != ServerSession.HostPeer) _leaving.TryAdd(k, KickDelay);
+            foreach (var k in _leaving.Keys.ToList())
+            {
+                if ((_leaving[k] -= delta) > 0) continue;
+                _leaving.Remove(k);
+                _peer?.DisconnectPeer(k);
+            }
         }
         if (Client != null && _connected)
         {
@@ -183,17 +198,7 @@ public partial class NetNode : Node
     private void ToServer(byte[] data)
     {
         if (Server == null) return;
-        int sender = Multiplayer.GetRemoteSenderId();
-        try
-        {
-            Server.Receive(sender, NetCodec.Decode(data));
-        }
-        catch (InvalidDataException e)
-        {
-            GD.PushWarning($"Peer {sender} sent a bad message ({e.Message}), disconnecting");
-            Server.Disconnect(sender);
-            _peer?.DisconnectPeer(sender);
-        }
+        Server.Receive(Multiplayer.GetRemoteSenderId(), data);
     }
 
     [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]

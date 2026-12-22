@@ -282,6 +282,13 @@ public partial class LobbyScreen : Node
             b.AddThemeFontSizeOverride("font_size", 15);
             row.AddChild(b);
         }
+        if (me.IsLeader && !you)
+        {
+            if (!join) row.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
+            var kick = UiStyle.Button(T("kick.do"), () => _app.AskKick(this, p.Name));
+            kick.AddThemeFontSizeOverride("font_size", 15);
+            row.AddChild(kick);
+        }
         return row;
     }
 
@@ -297,6 +304,7 @@ public partial class LobbyScreen : Node
             PortMapper.Status.Working => (T("lobby.upnp_wait"), null, false),
             _ => (T("lobby.upnp_fail", port), null, true),
         });
+        if (Net.Server?.Password is { Length: > 0 } password) lines.Add((T("lobby.password", password), password, false));
         foreach (var ip in NetNode.LocalAddresses()) lines.Add((T("lobby.lan_ip", $"{ip}:{port}"), $"{ip}:{port}", false));
 
         string key = string.Join("|", lines.Select(l => l.text));
