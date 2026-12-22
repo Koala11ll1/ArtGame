@@ -92,7 +92,7 @@ public class SiegeTests(ITestOutputHelper log)
         Assert.False(a.Alive);
         Assert.Equal(1, d.Kills);
         Assert.InRange(d.Rounds, 15, Balance.Magazine - 5);
-        Run(m, Balance.AttackRespawn);
+        Run(m, Balance.RespawnWave + Balance.RespawnMin);
         Assert.True(a.Alive);
         // A wall in between stops the bullets
         Put(d, new(5, 0, 55), Math.PI);
@@ -200,13 +200,16 @@ public class SiegeTests(ITestOutputHelper log)
             double inside = -1;
             m.World.Changed += (_, broke) => { if (broke) fallen++; else back++; };
             m.CannonFired += _ => balls++;
+            double worst = 0;
             while (m.Winner == null)
             {
+                long t = System.Diagnostics.Stopwatch.GetTimestamp();
                 m.Tick();
+                worst = Math.Max(worst, System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds);
                 if (inside < 0 && m.Fighters.Any(f => f.Side == SiegeSide.Attack && f.Body.Feet.Y > 5 && f.Body.Feet.Z < 25)) inside = Balance.SiegeSeconds - m.TimeLeft;
             }
             lock (notes!) notes.Add($"{seed}: {m.Winner} after {Balance.SiegeSeconds - m.TimeLeft:0} s, inside at {inside:0} s, kills A {m.Fighters.Where(f => f.Side == SiegeSide.Attack).Sum(f => f.Kills)}"
-                + $" D {m.Fighters.Where(f => f.Side == SiegeSide.Defence).Sum(f => f.Kills)}, balls {balls}, fallen {fallen}, rebuilt {back}, stone {m.Stone:0}");
+                + $" D {m.Fighters.Where(f => f.Side == SiegeSide.Defence).Sum(f => f.Kills)}, balls {balls}, fallen {fallen}, rebuilt {back}, stone {m.Stone:0}, longest tick {worst:0.0} ms");
             Assert.True(fallen > 10 && balls > 5, $"{seed}: {fallen} {balls}");
             Interlocked.Add(ref rebuilt, back);
             if (inside > 0) Interlocked.Increment(ref broken);
@@ -216,7 +219,7 @@ public class SiegeTests(ITestOutputHelper log)
         try
         {
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            Parallel.ForEach(new ulong[] { 2, 4, 5, 9 }, seed => Play(seed, notes));
+            Parallel.ForEach(new ulong[] { 2, 5, 9, 13 }, seed => Play(seed, notes));
             Assert.True(rebuilt > 10 && broken == 4, $"rebuilt {rebuilt}, broken into {broken}");
             notes.Add($"{watch.ElapsedMilliseconds} ms");
             var (x, y) = (Bots(1), Bots(1));

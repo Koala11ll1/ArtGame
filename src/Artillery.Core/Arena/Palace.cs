@@ -66,8 +66,10 @@ public sealed class Palace : ArenaWorld
         {
             new(new(12, Cellar, 13), w), new(new(-12, Cellar, -23), s), new(new(-18.5, Main, -8.5), w), new(new(33, Main, -12.5), w), new(new(0, Main, -13), s),
             new(new(-19, Upper, -23), w), new(new(-19, Upper, 23), w), new(new(19, Upper, -23), e), new(new(19, Upper, 23), e), new(new(-26, Roof, 0), e), new(new(26, Roof, 0), w),
+            new(new(-12, Cellar, 13), e), new(new(12, Cellar, -23), s), new(new(-28, Main, -12), e), new(new(28, Main, -20), w), new(new(-10, Main, -10), s), new(new(10, Main, -10), s),
+            new(new(-28, Upper, -10), e), new(new(28, Upper, -10), w), new(new(-28, Upper, 15), e), new(new(28, Upper, 15), w), new(new(-22, Roof, -18), s), new(new(22, Roof, -18), s),
         };
-        Attack = new[] { -30.0, -22, -14, -7, 7, 14, 22, 30 }.Select(x => new SpawnPoint(new(x, 0, 99), n)).ToArray();
+        Attack = new[] { 96.0, 99, 102 }.SelectMany(z => new[] { -34.0, -30, -22, -18, -14, -7, 7, 14, 18, 22, 30, 34 }.Select(x => new SpawnPoint(new(x, 0, z), n))).ToArray();
         Cannons = new Cannon[]
         {
             new(new(-20.4, Roof, 24.4), s, SiegeSide.Defence), new(new(20.4, Roof, 24.4), s, SiegeSide.Defence), new(new(-15, 0, 32), s, SiegeSide.Defence), new(new(15, 0, 32), s, SiegeSide.Defence),

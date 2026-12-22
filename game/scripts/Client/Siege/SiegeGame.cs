@@ -5,7 +5,6 @@ using System.Threading.Tasks;
 using Artillery.Core;
 using Godot;
 using NightArtillery.Client.Models;
-using NightArtillery.Server;
 using static NightArtillery.Client.Localization;
 
 namespace NightArtillery.Client.Siege;
@@ -36,6 +35,7 @@ public partial class SiegeGame : Node3D
     private readonly List<(MeshInstance3D Line, float Left)> _tracers = new();
     private GpuParticles3D[] _puffs = [];
     private int _puff, _shots;
+    private double _heard;
     private SiegeHud _hud = null!;
     private PauseMenu _pause = null!;
     private float _yaw, _pitch, _recoil, _kick, _bob, _aim, _eyes = 1.65f, _swayX, _swayY, _shake;
@@ -53,7 +53,7 @@ public partial class SiegeGame : Node3D
         var s = _app.Settings;
         // The pictures take their quality from the command line
         var (style, fog, trees, quality) = _shotsDir != null ? (_app.Cli.Style, _app.Cli.VolumetricFog, _app.Cli.TreeDensity, _app.Cli.Quality) : (s.Style, s.VolumetricFog, s.TreeDensity, s.Quality);
-        _m = SiegeMatch.WithBots(_seed, s.Name, _side, ServerSession.BotNames);
+        _m = SiegeMatch.WithBots(_seed, s.Name, _side);
 
         AddChild(NightEnvironment.Create(fog, style));
         var map = GameMap.Generate(7, style);
@@ -82,7 +82,7 @@ public partial class SiegeGame : Node3D
         _gun.AddChild(_flash = new OmniLight3D { Position = SiegeModels.Muzzle, LightColor = new Color(1f, 0.7f, 0.35f), OmniRange = 9, LightEnergy = 0 });
         _world.AddChild(_mend = new MeshInstance3D { Mesh = new BoxMesh(), MaterialOverride = Ghost(new Color(0.35f, 0.8f, 1f, 0.22f)), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false });
         _world.AddChild(_landing = new MeshInstance3D { Mesh = new SphereMesh { Radius = 0.7f, Height = 1.4f }, MaterialOverride = Ghost(new Color(1f, 0.75f, 0.25f, 0.6f), through: true), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false });
-        _puffs = Enumerable.Range(0, 14).Select(_ =>
+        _puffs = Enumerable.Range(0, 24).Select(_ =>
         {
             var p = Explosion.Smoke(5, 0.3f, 1.2f, new Color(0.55f, 0.52f, 0.48f), 0.8f);
             p.Emitting = false;
@@ -327,7 +327,14 @@ public partial class SiegeGame : Node3D
     private void OnShot(int who, Vec3 from, Vec3 to, int hit, bool stopped)
     {
         var muzzle = who == 0 ? _cam.Transform * _gun.Transform * SiegeModels.Muzzle : _world.ToLocal(_people[who - 1].MuzzleAt);
-        Audio.Sfx.At(_world, Audio.SoundBank.Rifle, _world.ToGlobal(muzzle), who == 0 ? 10 : 14, who == 0 ? -10 : -7, pitchJitter: 0.1f, maxDistance: 700);
+        // Forty rifles at once: the near ones are heard one by one, of the far ones only so many as the ear can tell apart
+        float away = muzzle.DistanceTo(_cam.Position);
+        double now = Time.GetTicksMsec() / 1000.0;
+        if (who == 0 || now - _heard > (away < 15 ? 0.03 : 0.09))
+        {
+            if (who != 0) _heard = now;
+            Audio.Sfx.At(_world, Audio.SoundBank.Rifle, _world.ToGlobal(muzzle), who == 0 ? 10 : 14, who == 0 ? -10 : -7, pitchJitter: 0.1f, maxDistance: 700);
+        }
         if (who == 0)
         {
             _recoil = 1;
@@ -431,7 +438,10 @@ public partial class SiegeGame : Node3D
             await Shot("11_roof", new(-33, (float)Palace.Roof + 1.7f, 23), new(10, (float)Palace.Roof + 1, 10));
             await Shot("12_tower", new(-37.4f, U - 5.5f + 0.2f, 20), new(-41.5f, U - 5.5f + 0.4f, 23.5f), 85);
             await Shot("17_aim", new(0, M, 8), new(0, M, -20), AimFov, gun: true, aimed: true);
-            Step(40);
+            Step(6);
+            await Frames(10);
+            await Shot("19_storm", new(4, 3.4f, 80), new(8, 1, 64), gun: true);
+            Step(34);
             _hud.Visible = true;
             await Frames(8);
             var fight = _m.Fighters.Where(f => f.Alive && f.Side == SiegeSide.Attack && f.Cannon < 0).OrderBy(f => f.Body.Feet.Z).FirstOrDefault() ?? Me;
@@ -450,6 +460,9 @@ public partial class SiegeGame : Node3D
             var gunner = _m.Fighters.FirstOrDefault(f => f.Cannon >= 4);
             var c = _m.Cannons[gunner?.Cannon ?? 5].At.Foot.ToGd();
             await Shot("16_cannon", c + new Vector3(3, 2, 4), c + new Vector3(0, 1, -2));
+            _hud.Visible = true;
+            if (!_ended) _hud.ShowEnd(true, () => { }, () => { }, () => { });
+            await Shot("20_end", new(38, 26, 98), new(0, 9, 10), 60);
             GetTree().Quit();
         }
         catch (Exception e)

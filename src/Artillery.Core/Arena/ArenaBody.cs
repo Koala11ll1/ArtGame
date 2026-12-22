@@ -17,7 +17,8 @@ public sealed class ArenaBody
 
     public ArenaBody(Vec3 feet) => Feet = feet;
 
-    public void Tick(ArenaWorld world, Steps s)
+    /// <param name="shove">Speed at which people standing too close press this one away.</param>
+    public void Tick(ArenaWorld world, Steps s, Vec3 shove = default)
     {
         const double dt = Balance.Dt;
         // Up again only where there is room for the head
@@ -34,15 +35,15 @@ public sealed class ArenaBody
 
         // Short steps, so that nobody runs through a thin wall
         double x = Feet.X, y = Feet.Y, z = Feet.Z;
-        int parts = Math.Max(1, (int)Math.Ceiling(Math.Max(Math.Abs(vx), Math.Abs(vz)) * dt / 0.1));
+        int parts = Math.Max(1, (int)Math.Ceiling(Math.Max(Math.Abs(vx) + Math.Abs(shove.X), Math.Abs(vz) + Math.Abs(shove.Z)) * dt / 0.1));
         for (int i = 0; i < parts; i++)
         {
-            double mx = vx * dt / parts, mz = vz * dt / parts;
+            double mx = (vx + shove.X) * dt / parts, mz = (vz + shove.Z) * dt / parts;
             if (!Go(world, ref x, ref y, ref z, mx, mz) && !Go(world, ref x, ref y, ref z, mx, 0) && !Go(world, ref x, ref y, ref z, 0, mz)) break;
         }
         // Whoever runs into a wall does not keep the speed
-        vx = Toward(vx, (x - Feet.X) / dt, 1);
-        vz = Toward(vz, (z - Feet.Z) / dt, 1);
+        vx = Toward(vx, (x - Feet.X) / dt - shove.X, 1);
+        vz = Toward(vz, (z - Feet.Z) / dt - shove.Z, 1);
 
         if (!Grounded || vy > 0)
         {

@@ -137,7 +137,8 @@ public partial class FighterView : Node3D
     private Fighter _f = null!;
     private float _phase, _fallen, _yaw;
     private Vector3 _shown;
-    private bool _wasAlive = true;
+    private bool _wasAlive = true, _near;
+    private float _late;
     private static readonly System.Collections.Generic.Dictionary<SiegeSide, StandardMaterial3D> Uniforms = new();
 
     public static FighterView Create(Fighter f, bool friend, PlayerLook look)
@@ -154,7 +155,13 @@ public partial class FighterView : Node3D
         v._rifle = new MeshInstance3D { Mesh = SiegeModels.Rifle() };
         v._man.AddChild(v._rifle);
         // Only the own side is named: an enemy's name through a wall would give them away
-        if (friend) v._man.AddChild(BaseView.NameTag(f.Name, color, new Vector3(0, 2.1f, 0)));
+        // and nineteen names from all over the castle would cover the view
+        if (friend)
+        {
+            var tag = BaseView.NameTag(f.Name, color, new Vector3(0, 2.1f, 0));
+            tag.VisibilityRangeEnd = 32;
+            v._man.AddChild(tag);
+        }
         v._shown = f.Body.Feet.ToGd();
         return v;
     }
@@ -179,6 +186,15 @@ public partial class FighterView : Node3D
             return;
         }
         Visible = true;
+        // Out of sight or far away he need not move his arms and legs in every frame
+        if (GetViewport().GetCamera3D() is { } cam)
+        {
+            float away = cam.GlobalPosition.DistanceTo(_man.GlobalPosition);
+            int every = away > 8 && !cam.IsPositionInFrustum(_man.GlobalPosition + Vector3.Up) ? 8 : away > 45 ? 3 : 1;
+            _late += dt;
+            if ((Engine.GetProcessFrames() + (ulong)_f.Id) % (ulong)every != 0) return;
+            (dt, _late, _near) = (_late, 0, away < 45);
+        }
         var o = _f.Orders;
         _yaw = Mathf.LerpAngle(_yaw, (float)o.Steps.Yaw, 1 - Mathf.Exp(-dt * 16));
         _man.Rotation = new Vector3(0, -_yaw, 0);
@@ -191,7 +207,7 @@ public partial class FighterView : Node3D
             bool run = speed > 5.5f;
             _phase += dt * speed * Mathf.Tau / (run ? 2.6f : 1.9f);
             legs = run ? Pose.Run(_phase) : Pose.Walk(_phase);
-            if (_f.Body.Grounded && Mathf.Floor(_phase / Mathf.Pi) != Mathf.Floor(before / Mathf.Pi))
+            if (_near && _f.Body.Grounded && Mathf.Floor(_phase / Mathf.Pi) != Mathf.Floor(before / Mathf.Pi))
                 Audio.Sfx.At(this, Audio.SoundBank.Step, _man.GlobalPosition, unitSize: 5, db: run ? -5 : -11, pitchJitter: 0.15f, maxDistance: 45);
         }
         else legs = _f.Body.Crouched ? Pose.Kneel : Pose.Stand;

@@ -2,8 +2,8 @@ namespace Artillery.Core;
 
 /// <summary>
 /// Plays the fighters without a person. They see only what is in sight, take time to react and miss like people do.
-/// Besiegers: two serve cannons until a way to the throne is open, the rest storm along it. Defenders: two on the roof
-/// cannons, one rebuilds, one stays by the throne, the others hold posts; all but the gunners run to the throne when it is being taken.
+/// Besiegers: some serve cannons until a way to the throne is open, the rest storm along it. Defenders: two on the roof
+/// cannons, some rebuild, some stay by the throne, the others hold posts; all but the gunners run to the throne when it is being taken.
 /// </summary>
 internal sealed class SiegeBots
 {
@@ -13,16 +13,18 @@ internal sealed class SiegeBots
     private readonly PalacePaths _paths = PalacePaths.Instance;
     private readonly Mind?[] _minds;
     private readonly Dictionary<(int Goal, bool Through), (PalacePaths.Field Field, int Version)> _fields = new();
-    private readonly int[] _posts;
+    private readonly int[] _posts, _ring;
     private readonly int _throne, _camp;
     private int _tick;
     private bool _mayRefresh;
-    /// <summary>Besiegers are at the throne or in the hall before it.</summary>
+    /// <summary>Besiegers are inside on the storey of the throne.</summary>
     private bool _intruders;
 
     private sealed class Mind
     {
         public int Enemy = -1, Post;
+        /// <summary>Seconds it waits at a closed wall before it goes round: not all lose patience at once.</summary>
+        public double Patience;
         public double SeenFor, AimError, AimTurn, Strafe, Waited, PostFor, Stuck, Burst;
         public double Yaw, Pitch;
         public Vec3 Was;
@@ -37,22 +39,36 @@ internal sealed class SiegeBots
     {
         _m = match;
         _rng = rng;
-        _minds = match.Fighters.Select(f => f.IsBot ? new Mind { Post = _rng.NextInt(1000) } : null).ToArray();
+        _minds = match.Fighters.Select(f => f.IsBot ? new Mind { Post = _rng.NextInt(1000), Patience = _rng.Range(8, 45) } : null).ToArray();
         _throne = _paths.Near(Palace.Throne);
         _camp = _paths.Near(new Vec3(0, 0, 84));
         _posts = new Vec3[]
         {
             new(0, Palace.Main, 0), new(0, Palace.Main, 19), new(-10, Palace.Upper, 12), new(10, Palace.Upper, 12), new(-13, Palace.Upper, -4), new(13, Palace.Upper, -4),
-            new(-20, Palace.Main, -14), new(20, Palace.Main, -18), new(0, Palace.Main, -12),
+            new(-20, Palace.Main, -14), new(20, Palace.Main, -18), new(-24, Palace.Main, 20), new(24, Palace.Main, 18), new(-24, Palace.Upper, 22), new(24, Palace.Upper, 22),
+            new(-10, Palace.Roof, 23), new(10, Palace.Roof, 23), new(-9, Palace.Main, 6), new(9, Palace.Main, 6),
+            // The last ones are the guards'
+            new(-7, Palace.Main, -14), new(7, Palace.Main, -14), new(0, Palace.Main, -12),
         }.Select(p => _paths.Near(p)).Where(p => p >= 0).ToArray();
+        // While the match is loading, not in its first tick
+        _ring = Enumerable.Range(0, 8).Select(i => _paths.Near(new Vec3(5 * Math.Sin(i * Math.PI / 4), Palace.Throne.Y, Palace.Throne.Z + 1.5 + 4 * Math.Cos(i * Math.PI / 4)))).Where(p => p >= 0 && _paths.Near(_paths[p], Way(_throne)) >= 0).ToArray();
+        foreach (int p in _posts.Concat(_ring)) Way(p);
+        Way(_throne);
+        Way(_throne, through: true);
     }
 
-    /// <summary>Ways change with every breach; at most one is worked out again per tick.</summary>
+    /// <summary>Ways change with every breach; at most one is worked out again per tick, as each takes some milliseconds.</summary>
     private PalacePaths.Field Way(int goal, bool through = false)
     {
         bool known = _fields.TryGetValue((goal, through), out var f);
         if (known && (f.Version == _m.World.Version || !_mayRefresh)) return f.Field;
-        if (known) _mayRefresh = false;
+        _mayRefresh = false;
+        if (!known && _fields.Count > 90)
+        {
+            // Ways to walls long rebuilt
+            var old = _fields.Keys.First(k => k.Goal != _throne && !_posts.Contains(k.Goal) && !_ring.Contains(k.Goal));
+            _fields.Remove(old);
+        }
         f = (_paths.To(_m.World, goal, through), _m.World.Version);
         _fields[(goal, through)] = f;
         return f.Field;
@@ -62,18 +78,19 @@ internal sealed class SiegeBots
     {
         _tick++;
         _mayRefresh = _tick % 6 == 0;
-        _intruders = _m.Fighters.Any(f => f.Alive && f.Side == SiegeSide.Attack && Math.Abs(f.Body.Feet.Y - Palace.Main) < 3 && Vec3.HorizontalDistance(f.Body.Feet, Palace.Throne) < 24);
+        _intruders = _m.Fighters.Any(f => f.Alive && f.Side == SiegeSide.Attack && Math.Abs(f.Body.Feet.Y - Palace.Main) < 3 && f.Body.Feet.Z < Palace.HalfZ - 2);
         int gunners = 0, builders = 0, guards = 0;
         bool open = FirstWall() < 0;
+        int side = _m.Fighters.Count(f => f.Side == SiegeSide.Defence), crews = Math.Clamp(_m.Fighters.Count(f => f.Side == SiegeSide.Attack) / 6, 2, 3);
         for (int i = 0; i < _minds.Length; i++)
         {
             if (_minds[i] is not { } mind) continue;
             var f = _m.Fighters[i];
-            int want = f.Side == SiegeSide.Attack && open ? 1 : 2;
+            int want = f.Side == SiegeSide.Attack ? open ? 1 : crews : 2;
             // The roles go by order on the side, whether alive or not, so that nobody drops a task to replace the dead
             bool gunner = f.Side == SiegeSide.Attack ? _m.Fighters.Count(o => o.IsBot && o.Side == f.Side && o.Id < i) < want : gunners++ < want;
-            bool builder = f.Side == SiegeSide.Defence && !gunner && builders++ < 1;
-            bool guard = f.Side == SiegeSide.Defence && !gunner && !builder && guards++ < 1;
+            bool builder = f.Side == SiegeSide.Defence && !gunner && builders++ < Math.Max(1, side / 6);
+            bool guard = f.Side == SiegeSide.Defence && !gunner && !builder && guards++ < Math.Max(1, side / 3);
             if (f.Alive) f.Orders = Decide(f, mind, gunner, gunners == 2, builder, guard);
             else mind.Waited = 0;
         }
@@ -110,14 +127,16 @@ internal sealed class SiegeBots
         else if (f.Side == SiegeSide.Attack)
         {
             // Nobody waits for the cannons for ever when there is a way round
-            if (m.Waited > 10 && Way(_throne) is var round && _paths.Near(f.Body.Feet, round) >= 0) way ??= round;
+            if (m.Waited > m.Patience && Way(_throne) is var round && _paths.Near(f.Body.Feet, round) >= 0) way ??= round;
             way ??= Way(_throne, through: true);
+            // At the throne they spread out to hold it
+            if (SiegeMatch.AtThrone(f)) way = Way(_ring[f.Id % _ring.Length]);
         }
         else if (way == null)
         {
             if (builder && Repair(f, m) is { } work) return work;
             if ((m.PostFor -= dt) <= 0) (m.Post, m.PostFor) = (_rng.NextInt(1000), _rng.Range(12, 30));
-            way = Way(guard ? _posts[^1] : _posts[m.Post % _posts.Length]);
+            way = Way(guard ? _posts[^(1 + f.Id % 3)] : _posts[m.Post % _posts.Length]);
         }
         return Fight(f, m, way);
     }
@@ -269,7 +288,7 @@ internal sealed class SiegeBots
             for (int i = 0; i < world.Blocks.Count; i++)
             {
                 var b = world.Blocks[i];
-                if (!b.Repairable || world.StrengthOf(i) >= b.Strength || m.Hopeless.Contains(i) || b.Min.Y >= Palace.Roof || b.Middle.Z > Palace.HalfZ + 1 || (!world.Stands(i) && !world.Held(i))) continue;
+                if (!b.Repairable || world.StrengthOf(i) >= b.Strength || m.Hopeless.Contains(i) || _minds.Any(o => o != null && o != m && o.Mend == i) || b.Min.Y >= Palace.Roof || b.Middle.Z > Palace.HalfZ + 1 || (!world.Stands(i) && !world.Held(i))) continue;
                 double floor = Math.Floor((b.Min.Y + 0.2) / Palace.Storey) * Palace.Storey;
                 if (b.Min.Y > floor + 3) continue;
                 double d = (b.Middle - f.Body.Feet).Length + (world.Stands(i) ? 40 : 0) + _rng.Range(0, 5);
@@ -293,6 +312,7 @@ internal sealed class SiegeBots
         // From inside the house: the panel's middle, moved a little towards the middle of the castle
         var stand = new Vec3(wall.Middle.X - Math.Sign(wall.Middle.X) * (wall.Size.X < 1.3 ? 1.6 : 0), foot, wall.Middle.Z - Math.Sign(wall.Middle.Z) * (wall.Size.Z < 1.3 ? 1.6 : 0));
         int spot = _paths.Near(stand);
+        if (spot >= 0 && !_mayRefresh && !_fields.ContainsKey((spot, false))) return null;
         if (spot < 0 || _paths.Near(f.Body.Feet, Way(spot)) < 0)
         {
             m.Hopeless.Add(m.Mend);

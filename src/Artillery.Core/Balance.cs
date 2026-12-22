@@ -170,7 +170,7 @@ public static class Balance
     public const double MoveTime = 6;
 
     // On foot in the palace (first person)
-    public const double BodyRadius = 0.35, BodyHeight = 1.8, CrouchHeight = 1.15;
+    public const double BodyRadius = 0.35, ShoulderRoom = 0.75, ShoveSpeed = 2.5, BodyHeight = 1.8, CrouchHeight = 1.15;
     public const double WalkSpeed = 4.6, RunSpeed = 7.4, CrouchSpeed = 2.4;
     /// <summary>How fast the speed follows the keys, m/s².</summary>
     public const double GroundGrip = 60, AirGrip = 14;
@@ -179,12 +179,13 @@ public static class Balance
     public const double StepUp = 0.45;
 
     // Siege: one side holds the castle, the other storms it
-    public const int FightersPerSide = 5;
+    public const int FightersPerSide = 20;
     public const double SiegeSeconds = 600;
     /// <summary>The besiegers must hold the throne this long with no defender near it.</summary>
-    public const double CaptureSeconds = 30, CaptureRadius = 9;
+    public const double CaptureSeconds = 25, CaptureRadius = 9;
     public const double BodyHealth = 100, HealAfter = 6, HealPerSecond = 12;
-    public const double AttackRespawn = 8, DefenceRespawn = 5;
+    /// <summary>The fallen of a side come back together, in a wave this often: one by one they would only be shot at the door.</summary>
+    public const double RespawnWave = 15, RespawnMin = 3;
     // The automatic rifle; spread in degrees
     public const int Magazine = 30;
     public const double RifleDamage = 20, HeadFactor = 2, RifleInterval = 0.1, RifleReload = 2.2, RifleRange = 160;

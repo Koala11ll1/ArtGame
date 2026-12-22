@@ -97,12 +97,19 @@ public sealed class SiegeMatch
         foreach (var f in _fighters) Appear(f);
     }
 
-    /// <summary>The local player on one side and bots around them, both sides equally strong.</summary>
-    public static SiegeMatch WithBots(ulong seed, string name, SiegeSide side, IReadOnlyList<string> botNames)
+    private static readonly string[] BotNames =
     {
+        "Ворон", "Сокіл", "Беркут", "Яструб", "Пугач", "Шуліка", "Лунь", "Кречет", "Орлан", "Грак", "Сова", "Сич", "Крук", "Дрізд", "Журавель", "Лелека", "Чапля", "Одуд", "Стриж", "Шпак",
+        "Снігур", "Щиголь", "Зяблик", "Синиця", "Дятел", "Сойка", "Сорока", "Галка", "Боривітер", "Канюк", "Осоїд", "Могильник", "Підорлик", "Гриф", "Сип", "Тетерук", "Глухар", "Фазан", "Бугай", "Деркач",
+    };
+
+    /// <summary>The local player on one side; bots take all the other places on both.</summary>
+    public static SiegeMatch WithBots(ulong seed, string name, SiegeSide side)
+    {
+        var names = BotNames.Where(n => n != name).ToArray();
         var people = new List<(string, SiegeSide, bool)> { (name, side, false) };
         for (int i = 1; i < Balance.FightersPerSide * 2; i++)
-            people.Add((botNames[(i - 1) % botNames.Count], i < Balance.FightersPerSide ? side : side == SiegeSide.Attack ? SiegeSide.Defence : SiegeSide.Attack, true));
+            people.Add((names[(i - 1) % names.Length], i < Balance.FightersPerSide ? side : side == SiegeSide.Attack ? SiegeSide.Defence : SiegeSide.Attack, true));
         return new SiegeMatch(seed, people);
     }
 
@@ -128,11 +135,11 @@ public sealed class SiegeMatch
 
     private void Appear(Fighter f)
     {
-        // Out of three random places the one farthest from the enemy
+        // Out of a few random places the one farthest from the enemy
         var places = f.Side == SiegeSide.Attack ? World.Attack : World.Defence;
         SpawnPoint best = places[0];
         double far = -1;
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < 6; i++)
         {
             var p = places[_rng.NextInt(places.Count)];
             double d = _fighters.Where(o => o.Alive).Select(o => (o.Body.Feet - p.Feet).Length * (o.Side == f.Side ? 3 : 1)).DefaultIfEmpty(0).Min();
@@ -167,7 +174,7 @@ public sealed class SiegeMatch
             Serve(f, Cannons[f.Cannon], o, pitch);
             return;
         }
-        f.Body.Tick(World, o.Steps with { Forward = Math.Clamp(o.Steps.Forward, -1, 1), Right = Math.Clamp(o.Steps.Right, -1, 1) });
+        f.Body.Tick(World, o.Steps with { Forward = Math.Clamp(o.Steps.Forward, -1, 1), Right = Math.Clamp(o.Steps.Right, -1, 1) }, Shove(f));
 
         if (f.Reloading > 0 && (f.Reloading -= dt) <= 0) (f.Reloading, f.Rounds) = (0, Balance.Magazine);
         if (o.Mend && f.Side == SiegeSide.Defence)
@@ -178,6 +185,24 @@ public sealed class SiegeMatch
         if (f.Reloading > 0) return;
         if (f.Rounds == 0 || (o.Reload && f.Rounds < Balance.Magazine)) f.Reloading = Balance.RifleReload;
         else if (o.Fire && f.Cooldown <= 0) Shoot(f, pitch);
+    }
+
+    /// <summary>People do not stand inside each other, but squeeze past in a doorway.</summary>
+    private Vec3 Shove(Fighter f)
+    {
+        double x = 0, z = 0;
+        foreach (var o in _fighters)
+        {
+            if (o == f || !o.Alive || Math.Abs(o.Body.Feet.Y - f.Body.Feet.Y) > 1.2) continue;
+            double dx = f.Body.Feet.X - o.Body.Feet.X, dz = f.Body.Feet.Z - o.Body.Feet.Z, d = Math.Sqrt(dx * dx + dz * dz);
+            if (d >= Balance.ShoulderRoom) continue;
+            // In the very same place each goes their own way
+            if (d < 0.01) (dx, dz, d) = (Math.Sin(f.Id), Math.Cos(f.Id), 1);
+            double push = Balance.ShoveSpeed * (1 - d / Balance.ShoulderRoom) / d;
+            (x, z) = (x + dx * push, z + dz * push);
+        }
+        double all = Math.Sqrt(x * x + z * z), most = Balance.ShoveSpeed;
+        return all > most ? new Vec3(x * most / all, 0, z * most / all) : new Vec3(x, 0, z);
     }
 
     // ───────────── Rifles ─────────────
@@ -250,7 +275,7 @@ public sealed class SiegeMatch
         e.Health = 0;
         e.Deaths++;
         by.Kills++;
-        e.RespawnIn = e.Side == SiegeSide.Attack ? Balance.AttackRespawn : Balance.DefenceRespawn;
+        e.RespawnIn = Balance.RespawnMin + Math.Max(0, TimeLeft - Balance.RespawnMin) % Balance.RespawnWave;
         e.Mending = -1;
         if (e.Cannon >= 0) Leave(e);
         Died?.Invoke(e.Id, by.Id, head);

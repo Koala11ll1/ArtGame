@@ -138,7 +138,7 @@ public partial class SiegeHud : Control
         center.SetAnchorsPreset(LayoutPreset.FullRect);
         AddChild(center);
         var col = new VBoxContainer();
-        col.AddThemeConstantOverride("separation", 14);
+        col.AddThemeConstantOverride("separation", 10);
         center.AddChild(col);
         void Line(string text, int size, Color color)
         {
@@ -148,8 +148,28 @@ public partial class SiegeHud : Control
         }
         Line(T(won ? "siege.won" : "siege.lost"), 60, won ? UiStyle.Good : UiStyle.Danger);
         Line(T(_m.Winner == SiegeSide.Attack ? "siege.taken" : "siege.held"), 22, UiStyle.Text);
-        foreach (var f in _m.Fighters.OrderByDescending(f => f.Kills).ThenBy(f => f.Deaths))
-            Line($"{f.Name}   {f.Kills} / {f.Deaths}", 18, SiegeModels.ColorOf(f.Side).Lightened(f == Me ? 0.75f : 0.4f));
+        // The sides next to each other
+        var sides = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        sides.AddThemeConstantOverride("separation", 90);
+        col.AddChild(sides);
+        foreach (var side in new[] { SiegeSide.Defence, SiegeSide.Attack })
+        {
+            var color = SiegeModels.ColorOf(side);
+            var table = new GridContainer { Columns = 2 };
+            table.AddThemeConstantOverride("h_separation", 30);
+            table.AddThemeConstantOverride("v_separation", 0);
+            sides.AddChild(table);
+            void Row(string name, string score, int size, Color c)
+            {
+                var l = UiStyle.Label(name, size, c);
+                l.CustomMinimumSize = new Vector2(220, 0);
+                table.AddChild(l);
+                table.AddChild(UiStyle.Label(score, size, c));
+            }
+            var people = _m.Fighters.Where(f => f.Side == side).OrderByDescending(f => f.Kills).ThenBy(f => f.Deaths).ToList();
+            Row(T(side == SiegeSide.Defence ? "siege.defenders" : "siege.attackers"), $"{people.Sum(f => f.Kills)} / {people.Sum(f => f.Deaths)}", 20, color.Lightened(0.6f));
+            foreach (var f in people) Row(f.Name, $"{f.Kills} / {f.Deaths}", 16, f == Me ? UiStyle.Accent : color.Lightened(0.4f));
+        }
         void Do(string key, Action action)
         {
             var b = UiStyle.Button(T(key), action, 360);
