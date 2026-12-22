@@ -46,7 +46,7 @@ public sealed partial class ServerSession
 
     private void StartSiege(List<Peer> humans)
     {
-        var siege = SiegeMatch.WithBots(_newSeed(), humans.Select(p => new SiegeSeat(p.Name!, p.Side, p.Group, false)).ToList());
+        var siege = SiegeMatch.WithBots(_newSeed(), humans.Select(p => new SiegeSeat(p.Name!, p.Side, p.Group, false)).ToList(), SiegeMap);
         Siege = siege;
         foreach (var list in new System.Collections.IList[] { _shots, _fired, _bursts, _hurts, _deaths }) list.Clear();
         _walls.Clear();

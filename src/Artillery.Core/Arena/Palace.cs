@@ -1,34 +1,13 @@
 namespace Artillery.Core;
 
-public enum Hole : byte { Door, Gate, Window }
-
-/// <summary>A doorway or window in a wall: where the client draws the arch.</summary>
-/// <param name="Along">True: the wall runs east–west.</param>
-/// <param name="Foot">Middle of the opening's lower edge, on the wall's middle line.</param>
-public readonly record struct Opening(Hole Kind, bool Along, Vec3 Foot, double Width, double Height, double Wall);
-
-/// <param name="Key">Localized as room.{Key}.</param>
-public sealed record Room(string Key, Vec3 Min, Vec3 Max)
-{
-    public bool Holds(Vec3 p) => p.X >= Min.X && p.X <= Max.X && p.Z >= Min.Z && p.Z <= Max.Z && p.Y >= Min.Y - 0.3 && p.Y < Max.Y - 0.3;
-}
-
-/// <summary>Where a person appears, looking along Yaw (0 = north, clockwise).</summary>
-public readonly record struct SpawnPoint(Vec3 Feet, double Yaw);
-
-/// <param name="Foot">The middle of the carriage.</param>
-/// <param name="Yaw">Where it looks at rest.</param>
-public readonly record struct Cannon(Vec3 Foot, double Yaw, SiegeSide Side);
-
 /// <summary>
 /// The map of the siege: a great house on a high plinth, with four storeys to run through (cellars, main floor,
 /// galleries, roof), round corner towers with spiral stairs, a walled garden and the besiegers' camp south of it.
 /// Walls are made of panels about 3 m wide, so that they can be shot through and rebuilt. Origin = the middle of the house on the
 /// ground; the front looks south (+Z). Always the same: it needs no seed.
 /// </summary>
-public sealed class Palace : ArenaWorld
+public sealed class Palace : SiegeMap
 {
-    public const double Storey = 5.5, Slab = 0.5;
     public const double HalfX = 36, HalfZ = 26, OuterWall = 1.0, InnerWall = 0.8;
     public const double Cellar = 0, Main = Storey, Upper = Storey * 2, Roof = Storey * 3;
     public const double TowerX = 41.5, TowerZ = 20, TowerInner = 4.8, TowerOuter = 6, TowerTop = Roof + 6;
@@ -37,22 +16,21 @@ public sealed class Palace : ArenaWorld
     /// <summary>The roof over the great hall: a solid with a walk around it.</summary>
     public const double RidgeX = 15.5, RidgeNorth = -22, RidgeSouth = 9.5;
 
-    private readonly List<Opening> _openings = new();
-    private readonly List<Room> _rooms = new();
-    public IReadOnlyList<Opening> Openings => _openings;
-    public IReadOnlyList<Room> Rooms => _rooms;
-    /// <summary>Where the defenders appear, and the besiegers in their camp.</summary>
-    public IReadOnlyList<SpawnPoint> Defence { get; }
-    public IReadOnlyList<SpawnPoint> Attack { get; }
-    /// <summary>The first two guard the roof, the next two the front steps, the rest stand in the camp.</summary>
-    public IReadOnlyList<Cannon> Cannons { get; }
-    /// <summary>Whoever holds this place takes the castle.</summary>
-    public static readonly Vec3 Throne = new(0, Main, -17.5);
-
-    public Room? RoomAt(Vec3 feet) => _rooms.Find(r => r.Holds(feet));
-
-    public Palace()
+    public Palace() : base(SiegeMapId.Palace)
     {
+        Throne = new(0, Main, -17.5);
+        Limits = new(-GardenX, GardenNorth, GardenX, EdgeSouth);
+        FrontZ = HalfZ;
+        FrontFrom = 5;
+        MendTop = Roof;
+        Heart = (new(-HalfX, Main - 3, -HalfZ), new(HalfX, Main + 3, HalfZ - 2));
+        Posts = new Vec3[]
+        {
+            new(0, Main, 0), new(0, Main, 19), new(-10, Upper, 12), new(10, Upper, 12), new(-13, Upper, -4), new(13, Upper, -4),
+            new(-20, Main, -14), new(20, Main, -18), new(-24, Main, 20), new(24, Main, 18), new(-24, Upper, 22), new(24, Upper, 22),
+            new(-10, Roof, 23), new(10, Roof, 23), new(-9, Main, 6), new(9, Main, 6),
+            new(-7, Main, -14), new(7, Main, -14), new(0, Main, -12),
+        };
         Shell();
         CellarFloor();
         MainFloor();
@@ -60,7 +38,7 @@ public sealed class Palace : ArenaWorld
         RoofFloor();
         Towers();
         Garden();
-        Camp();
+        Camp(GardenSouth);
         const double n = 0, e = Math.PI / 2, s = Math.PI, w = -Math.PI / 2;
         Defence = new SpawnPoint[]
         {
@@ -69,86 +47,8 @@ public sealed class Palace : ArenaWorld
             new(new(-12, Cellar, 13), e), new(new(12, Cellar, -23), s), new(new(-28, Main, -12), e), new(new(28, Main, -20), w), new(new(-10, Main, -10), s), new(new(10, Main, -10), s),
             new(new(-28, Upper, -10), e), new(new(28, Upper, -10), w), new(new(-28, Upper, 15), e), new(new(28, Upper, 15), w), new(new(-22, Roof, -18), s), new(new(22, Roof, -18), s),
         };
-        Attack = new[] { 96.0, 99, 102 }.SelectMany(z => new[] { -34.0, -30, -22, -18, -14, -7, 7, 14, 18, 22, 30, 34 }.Select(x => new SpawnPoint(new(x, 0, z), n))).ToArray();
-        Cannons = new Cannon[]
-        {
-            new(new(-20.4, Roof, 24.4), s, SiegeSide.Defence), new(new(20.4, Roof, 24.4), s, SiegeSide.Defence), new(new(-15, 0, 32), s, SiegeSide.Defence), new(new(15, 0, 32), s, SiegeSide.Defence),
-            new(new(-24, 0, 88), n, SiegeSide.Attack), new(new(0, 0, 90), n, SiegeSide.Attack), new(new(24, 0, 88), n, SiegeSide.Attack),
-        };
+        Cannons = Guns(new(new(-20.4, Roof, 24.4), s, SiegeSide.Defence), new(new(20.4, Roof, 24.4), s, SiegeSide.Defence), new(new(-15, 0, 32), s, SiegeSide.Defence), new(new(15, 0, 32), s, SiegeSide.Defence));
     }
-
-    // ───────────── Building blocks ─────────────
-
-    private void Box(Stuff m, double x0, double y0, double z0, double x1, double y1, double z1, double strength = -1, bool wall = false) =>
-        Add(new Block(m, new(x0, y0, z0), new(x1, y1, z1), strength >= 0 ? strength : Balance.StrengthOf(m), wall));
-
-    /// <summary>Furniture: its middle on the floor, and its size.</summary>
-    private void Put(Stuff m, double x, double floor, double z, double sx, double height, double sz) =>
-        Box(m, x - sx / 2, floor, z - sz / 2, x + sx / 2, floor + height, z + sz / 2);
-
-    private readonly record struct Gap(double At, Hole Kind, double Width, double Sill, double Height, bool Shut = false);
-    private static Gap Door(double at) => new(at, Hole.Door, 2.8, 0, 3.6);
-    private static Gap Window(double at) => new(at, Hole.Window, 1.5, 1.3, 3.0);
-
-    /// <summary>A wall along X at <paramref name="line"/> (or along Z when not <paramref name="along"/>), with its doors and windows.</summary>
-    private void Wall(bool along, double line, double from, double to, double y0, double y1, double thick, params Gap[] gaps)
-    {
-        void One(double a, double b, double low, double high, Stuff m, double t, double strength, bool wall)
-        {
-            if (along) Box(m, a, low, line - t / 2, b, high, line + t / 2, strength, wall);
-            else Box(m, line - t / 2, low, a, line + t / 2, high, b, strength, wall);
-        }
-        void Piece(double a, double b, double low, double high)
-        {
-            if (b - a < 1e-6 || high - low < 1e-6) return;
-            int wide = (int)Math.Ceiling((b - a) / 3.2), rows = Math.Max(1, (int)Math.Round((high - low) / 2.6));
-            for (int i = 0; i < wide; i++)
-                for (int k = 0; k < rows; k++)
-                    One(a + (b - a) * i / wide, a + (b - a) * (i + 1) / wide, low + (high - low) * k / rows, low + (high - low) * (k + 1) / rows,
-                        Stuff.Stone, thick, Balance.WallStrength(thick), true);
-        }
-        double at = from;
-        foreach (var g in gaps.OrderBy(g => g.At))
-        {
-            double a = g.At - g.Width / 2, b = g.At + g.Width / 2;
-            Piece(at, a, y0, y1);
-            Piece(a, b, y0, y0 + g.Sill);
-            Piece(a, b, y0 + g.Sill + g.Height, y1);
-            if (g.Kind == Hole.Window) One(a, b, y0 + g.Sill, y0 + g.Sill + g.Height, Stuff.Glass, 0.12, -1, false);
-            if (g.Shut)
-            {
-                One(a, g.At, y0, y0 + g.Height, Stuff.Gate, 0.3, -1, true);
-                One(g.At, b, y0, y0 + g.Height, Stuff.Gate, 0.3, -1, true);
-            }
-            _openings.Add(new Opening(g.Kind, along, along ? new(g.At, y0 + g.Sill, line) : new(line, y0 + g.Sill, g.At), g.Width, g.Height, thick));
-            at = b;
-        }
-        Piece(at, to, y0, y1);
-    }
-
-    private readonly record struct Rect(double X0, double Z0, double X1, double Z1);
-
-    /// <summary>A floor whose top is at <paramref name="top"/>, without the holes.</summary>
-    private void Floor(Stuff m, double top, Rect r, params Rect[] holes)
-    {
-        var zs = holes.SelectMany(h => new[] { h.Z0, h.Z1 }).Append(r.Z0).Append(r.Z1).Where(z => z >= r.Z0 && z <= r.Z1).Distinct().Order().ToList();
-        for (int i = 0; i + 1 < zs.Count; i++)
-        {
-            double mid = (zs[i] + zs[i + 1]) / 2, at = r.X0;
-            foreach (var h in holes.Where(h => h.Z0 < mid && h.Z1 > mid).OrderBy(h => h.X0))
-            {
-                Box(m, at, top - Slab, zs[i], h.X0, top, zs[i + 1]);
-                at = h.X1;
-            }
-            Box(m, at, top - Slab, zs[i], r.X1, top, zs[i + 1]);
-        }
-    }
-
-    private void RailX(double z, double x0, double x1, double floor) => Box(Stuff.Rail, x0, floor, z - 0.12, x1, floor + 1, z + 0.12);
-    private void RailZ(double x, double z0, double z1, double floor) => Box(Stuff.Rail, x - 0.12, floor, z0, x + 0.12, floor + 1, z1);
-
-    private void Name(string key, double floor, double x0, double z0, double x1, double z1, double height = Storey) =>
-        _rooms.Add(new Room(key, new(x0, floor, z0), new(x1, floor + height, z1)));
 
     private static readonly Rect Inside = new(-HalfX + OuterWall / 2, -HalfZ + OuterWall / 2, HalfX - OuterWall / 2, HalfZ - OuterWall / 2);
 
@@ -385,26 +285,14 @@ public sealed class Palace : ArenaWorld
         Name("roof", y, -37, -27, 37, 27, 20);
         Box(Stuff.Stone, -RidgeX, y, RidgeNorth, RidgeX, y + 2.4, RidgeSouth);
         // Battlements
-        void Parapet(bool along, double line, double from, double to)
-        {
-            Wall(along, line, from, to, y, y + 0.85, 0.6);
-            int n = (int)((to - from + 1) / 2.4);
-            double start = (from + to) / 2 - (n - 1) * 1.2;
-            for (int i = 0; i < n; i++)
-            {
-                double c = start + i * 2.4;
-                if (along) Box(Stuff.Merlon, c - 0.7, y + 0.85, line - 0.3, c + 0.7, y + 2, line + 0.3, wall: true);
-                else Box(Stuff.Merlon, line - 0.3, y + 0.85, c - 0.7, line + 0.3, y + 2, c + 0.7, wall: true);
-            }
-        }
         const double x = HalfX + 0.2, z = HalfZ + 0.2;
-        Parapet(true, z, -x - 0.3, x + 0.3);
-        Parapet(true, -z, -x - 0.3, x + 0.3);
+        Parapet(true, z, -x - 0.3, x + 0.3, y);
+        Parapet(true, -z, -x - 0.3, x + 0.3, y);
         foreach (double side in new[] { -x, x })
         {
-            Parapet(false, side, -TowerZ + 1.3, TowerZ - 1.3);
-            Parapet(false, side, -z + 0.3, -TowerZ - 1.3);
-            Parapet(false, side, TowerZ + 1.3, z - 0.3);
+            Parapet(false, side, -TowerZ + 1.3, TowerZ - 1.3, y);
+            Parapet(false, side, -z + 0.3, -TowerZ - 1.3, y);
+            Parapet(false, side, TowerZ + 1.3, z - 0.3, y);
         }
         foreach (var (cx, cz) in new[] { (-29.0, -10.0), (-21.0, 8.0), (29.0, -10.0), (21.0, 8.0) }) Put(Stuff.Chimney, cx, y, cz, 2, 4.2, 1.4);
         foreach (var (cx, cz, h) in new[] { (-9.0, 16.0, 1.3), (-7.4, 16.2, 2.5), (9.0, 20.0, 1.3), (-30.0, 6.0, 1.3), (31.0, 9.0, 1.3), (25.0, -18.0, 1.3), (-24.0, -19.0, 1.3) })
@@ -466,20 +354,5 @@ public sealed class Palace : ArenaWorld
         }
     }
 
-    private void Camp()
-    {
-        const double x = 45, z = 104, h = 3.6;
-        Box(Stuff.Palisade, -x - 0.4, 0, GardenSouth + 0.6, -x, h, z);
-        Box(Stuff.Palisade, x, 0, GardenSouth + 0.6, x + 0.4, h, z);
-        Box(Stuff.Palisade, -x - 0.4, 0, z, x + 0.4, h, z + 0.4);
-        Name("camp", 0, -x, GardenSouth, x, z, 4);
-        foreach (double at in new[] { -24.0, 0, 24 })
-        {
-            double front = at == 0 ? 86.5 : 84.5;
-            foreach (double side in new[] { -3.4, 3.4 }) Put(Stuff.Sandbags, at + side, 0, front, 3.6, 1.2, 0.9);
-        }
-        foreach (double at in new[] { -34.0, -12, 12, 34 }) Put(Stuff.Sandbags, at, 0, 74, 5, 1.2, 0.9);
-        foreach (double at in new[] { -18.0, 6, 27 }) Put(Stuff.Sandbags, at, 0, 66, 4, 1.2, 0.9);
-        foreach (double at in new[] { -38.0, -10.5, 18, 38 }) Put(Stuff.Crate, at, 0, 93, 1.6, 1.4, 1.6);
-    }
+
 }

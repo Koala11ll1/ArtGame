@@ -36,7 +36,7 @@ public static partial class NetCodec
             case SiegeStart s:
                 w.Write((byte)M.SiegeStart); w.Write((byte)s.You); w.Write(s.Seats.Length);
                 foreach (var x in s.Seats) Write(w, x);
-                Write(w, s.Walls); Write(w, s.Style); w.Write(s.RejoinKey);
+                Write(w, s.Walls); Write(w, s.Style); w.Write(s.RejoinKey); w.Write((byte)s.Map);
                 break;
             case SeatMsg s: w.Write((byte)M.Seat); w.Write((byte)s.Id); Write(w, s.Seat); break;
             case SiegeState s:
@@ -112,7 +112,7 @@ public static partial class NetCodec
                 var seats = new SiegeSeat[Count(r, MaxFighters)];
                 for (int i = 0; i < seats.Length; i++) seats[i] = ReadSeat(r);
                 if (you >= seats.Length) throw new InvalidDataException("Bad place");
-                return new SiegeStart(you, seats, ReadWalls(r), ReadStyle(r), r.ReadUInt64());
+                return new SiegeStart(you, seats, ReadWalls(r), ReadStyle(r), r.ReadUInt64(), ReadMap(r));
             }
             case M.Seat: return new SeatMsg(r.ReadByte(), ReadSeat(r));
             case M.SiegeState:

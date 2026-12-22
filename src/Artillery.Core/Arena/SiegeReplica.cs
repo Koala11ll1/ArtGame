@@ -29,7 +29,7 @@ public sealed partial class SiegeMatch
     private bool _catchingUp;
     private Vec3 _slip;
 
-    public static SiegeMatch Replica(IReadOnlyList<SiegeSeat> seats, int you) => new(0, seats, Math.Clamp(you, 0, seats.Count - 1));
+    public static SiegeMatch Replica(IReadOnlyList<SiegeSeat> seats, int you, SiegeMapId map = SiegeMapId.Palace) => new(0, seats, map, Math.Clamp(you, 0, seats.Count - 1));
 
     /// <summary>Replica: one tick with the own orders. The message, if one is due, tells the server of them and repeats
     /// the ones before in case they got lost.</summary>

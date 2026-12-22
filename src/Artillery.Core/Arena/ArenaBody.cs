@@ -77,7 +77,14 @@ public sealed class ArenaBody
         if (mx == 0 && mz == 0) return true;
         double nx = x + mx, nz = z + mz;
         double low = y + (Grounded ? Balance.StepUp : 0.05);
-        if (!world.PushOut(ref nx, ref nz, Balance.BodyRadius, low, y + Height)) return false;
+        if (!world.PushOut(ref nx, ref nz, Balance.BodyRadius, low, y + Height))
+        {
+            // Fallen into a gap too narrow to stand in: squeezes out sideways instead of staying there for ever
+            double hx = x, hz = z;
+            if (world.PushOut(ref hx, ref hz, Balance.BodyRadius, low, y + Height)) return false;
+            (nx, nz) = (x + mx, z + mz);
+            if (!world.PushOut(ref nx, ref nz, Balance.BodyRadius * 0.5, low, y + Height)) return false;
+        }
         if (Grounded)
         {
             // A step up needs room for the head there

@@ -244,6 +244,7 @@ public sealed partial class ServerSession
                 SetStyle(s.Style);
                 SetBotSkill(s.BotSkill);
                 SetMode(s.Mode);
+                SetSiegeMap(s.Map);
                 break;
             case StartRequest when p == Leader && Current == Phase.Lobby && Lobby().Problem() == StartProblem.None:
                 StartMatch();
@@ -462,6 +463,15 @@ public sealed partial class ServerSession
         if (Current == Phase.Lobby) BroadcastLobby();
     }
 
+    /// <summary>Which castle the next siege is about.</summary>
+    public SiegeMapId SiegeMap { get; private set; }
+    public void SetSiegeMap(SiegeMapId map)
+    {
+        if (SiegeMap == map) return;
+        SiegeMap = map;
+        if (Current == Phase.Lobby) BroadcastLobby();
+    }
+
     /// <summary>Starts the match with everyone in the lobby plus bots. Returns false if nobody is there.</summary>
     public bool StartMatch()
     {
@@ -529,7 +539,7 @@ public sealed partial class ServerSession
     private NetMessage StartMessage(Seat seat)
     {
         if (Siege is { } siege)
-            return new SiegeStart(seat.PlayerId, Enumerable.Range(0, siege.Fighters.Count).Select(siege.SeatOf).ToArray(), siege.ChangedWalls(), Style, seat.Key);
+            return new SiegeStart(seat.PlayerId, Enumerable.Range(0, siege.Fighters.Count).Select(siege.SeatOf).ToArray(), siege.ChangedWalls(), Style, seat.Key, siege.World.Id);
         var m = Match!;
         int playerId = seat.PlayerId;
         return new MatchStart(m.Seed, m.Players.Select(x => new PlayerSlot(x.Name, x.IsBot, x.Team, x.Look)).ToArray(), playerId,
@@ -628,7 +638,7 @@ public sealed partial class ServerSession
 
     private LobbyInfo Lobby() => new(ServerName, FillTo,
         _peers.Where(x => x.Name != null).Select(x => new LobbyPlayer(x.Name!, x.Ready, x == Leader, (x.Commander ?? x).Team, x.Look, x.Commander?.Name ?? "", x.Side, x.Group)).ToArray(),
-        -1, Style, BotSkill, Mode);
+        -1, Style, BotSkill, Mode, SiegeMap);
 
     private void Send(Peer p, NetMessage m) => _out.Add((p.Id, m));
 }

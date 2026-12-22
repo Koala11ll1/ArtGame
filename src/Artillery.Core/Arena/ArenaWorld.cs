@@ -5,7 +5,7 @@ public enum Stuff : byte
 {
     Stone, DarkStone, Paving, Planks, Glass, Rail, Merlon, Column, Steps,
     Table, Bench, Shelf, Bed, Barrel, Crate, Hearth, Throne, Altar, Tomb, Anvil, Hedge, Armour, Rack, Chimney, Bars, Counter,
-    Gate, Palisade, Sandbags,
+    Gate, Palisade, Sandbags, Trunk,
 }
 
 /// <summary>An axis-aligned block.</summary>
@@ -147,6 +147,8 @@ public class ArenaWorld
     public event Action<int, bool>? Changed;
     /// <summary>A standing block was hurt or mended.</summary>
     public event Action<int>? Worn;
+    /// <summary>Nobody gets out of here, not even by jumping off a roof over the outer wall.</summary>
+    public Rect? Limits { get; protected set; }
     /// <summary>For path finding: look at the world as if nothing that can break were there.</summary>
     internal bool Bare;
 
@@ -389,6 +391,15 @@ public class ArenaWorld
             foreach (double h in s.Treads(dx, dz))
                 if (h - Spiral.Thickness >= head && h - Spiral.Thickness < best) best = h - Spiral.Thickness;
         }
+        // The lintels of the towers' doorways
+        foreach (var r in _rounds)
+        {
+            if (r.DoorSills.Length == 0) continue;
+            double dx = x - r.X, dz = z - r.Z, d = Math.Sqrt(dx * dx + dz * dz), c = Math.Cos(r.DoorAngle), s = Math.Sin(r.DoorAngle);
+            if (d > r.Outer + radius || d < r.Inner - radius || dx * c + dz * s <= 0 || Math.Abs(dz * c - dx * s) > RoundWall.DoorHalf) continue;
+            foreach (double sill in r.DoorSills)
+                if (sill + RoundWall.DoorHeight >= head && sill + RoundWall.DoorHeight < best) best = sill + RoundWall.DoorHeight;
+        }
         return best;
     }
 
@@ -399,6 +410,11 @@ public class ArenaWorld
         for (int pass = 0; pass < 4; pass++)
         {
             bool moved = false;
+            if (Limits is { } l)
+            {
+                x = Math.Clamp(x, l.X0 + radius, l.X1 - radius);
+                z = Math.Clamp(z, l.Z0 + radius, l.Z1 - radius);
+            }
             foreach (int i in Near(x, z))
             {
                 var b = _blocks[i];
@@ -421,6 +437,18 @@ public class ArenaWorld
                     else if (m == n) z = b.Min.Z - radius;
                     else z = b.Max.Z + radius;
                 }
+                moved = true;
+            }
+            // The side of a stair: whoever comes down beside it slides off instead of getting caught
+            foreach (var f in _flights)
+            {
+                double dx = Outside(x, f.X0, f.X1), dz = Outside(z, f.Z0, f.Z1), d2 = dx * dx + dz * dz;
+                if (d2 < 1e-12 || d2 >= radius * radius) continue;
+                double top = f.HeightAt(x, z);
+                if (top <= low || (f.Filled ? f.Y0 : top - Flight.Thickness) >= high) continue;
+                double d = Math.Sqrt(d2), k = (radius - d) / d + 1e-6;
+                x += dx * k;
+                z += dz * k;
                 moved = true;
             }
             foreach (var r in _rounds)

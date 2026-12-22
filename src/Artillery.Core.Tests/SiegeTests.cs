@@ -167,8 +167,8 @@ public class SiegeTests(ITestOutputHelper log)
     {
         var m = Two();
         var (d, a) = (m.Fighters[0], m.Fighters[1]);
-        Put(a, Palace.Throne, 0);
-        Put(d, Palace.Throne + new Vec3(2, 0, 2), 0);
+        Put(a, m.World.Throne, 0);
+        Put(d, m.World.Throne + new Vec3(2, 0, 2), 0);
         Run(m, 3);
         Assert.True(m.Contested);
         Assert.Equal(0, m.Capture);
@@ -229,5 +229,26 @@ public class SiegeTests(ITestOutputHelper log)
             Assert.Equal(x.Fighters.Select(f => f.Body.Feet), y.Fighters.Select(f => f.Body.Feet));
         }
         finally { foreach (string n in notes) log.WriteLine(n); }
+    }
+
+    /// <summary>On every map the bots find their way to the throne, and walls fall and are mended.</summary>
+    [Fact]
+    public void BotsReachTheThroneOnEveryMap()
+    {
+        var notes = new System.Collections.Concurrent.ConcurrentBag<string>();
+        Parallel.ForEach(Enum.GetValues<SiegeMapId>(), new ParallelOptions { MaxDegreeOfParallelism = 3 }, map =>
+        {
+            var m = new SiegeMatch(7, Enumerable.Range(0, Balance.FightersPerSide * 2).Select(i => ($"bot {i}", i % 2 == 0 ? SiegeSide.Attack : SiegeSide.Defence, true)), map);
+            int fallen = 0;
+            bool reached = false;
+            m.World.Changed += (_, broke) => { if (broke) fallen++; };
+            while (m.Winner == null && !(reached && fallen > 10))
+            {
+                m.Tick();
+                reached |= m.Fighters.Any(f => f.Alive && f.Side == SiegeSide.Attack && m.AtThrone(f));
+            }
+            if (!reached || fallen <= 10) notes.Add($"{map}: at the throne {reached}, fallen {fallen}");
+        });
+        Assert.True(notes.IsEmpty, string.Join("; ", notes));
     }
 }

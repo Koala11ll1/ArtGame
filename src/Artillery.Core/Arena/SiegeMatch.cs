@@ -67,7 +67,7 @@ public sealed class Ball
 /// </summary>
 public sealed partial class SiegeMatch
 {
-    public Palace World { get; } = new();
+    public SiegeMap World { get; }
     public IReadOnlyList<Fighter> Fighters => _fighters;
     public IReadOnlyList<CannonState> Cannons { get; }
     public IReadOnlyList<Ball> Balls => _balls;
@@ -98,7 +98,7 @@ public sealed partial class SiegeMatch
     private int _nextBall;
 
     /// <summary>The groups fill up in order.</summary>
-    public SiegeMatch(ulong seed, IEnumerable<(string Name, SiegeSide Side, bool Bot)> people) : this(seed, InGroups(people)) { }
+    public SiegeMatch(ulong seed, IEnumerable<(string Name, SiegeSide Side, bool Bot)> people, SiegeMapId map = SiegeMapId.Palace) : this(seed, InGroups(people), map) { }
 
     private static List<SiegeSeat> InGroups(IEnumerable<(string Name, SiegeSide Side, bool Bot)> people)
     {
@@ -107,10 +107,11 @@ public sealed partial class SiegeMatch
         return seats;
     }
 
-    public SiegeMatch(ulong seed, IReadOnlyList<SiegeSeat> seats) : this(seed, seats, -1) { }
+    public SiegeMatch(ulong seed, IReadOnlyList<SiegeSeat> seats, SiegeMapId map = SiegeMapId.Palace) : this(seed, seats, map, -1) { }
 
-    private SiegeMatch(ulong seed, IReadOnlyList<SiegeSeat> seats, int you)
+    private SiegeMatch(ulong seed, IReadOnlyList<SiegeSeat> seats, SiegeMapId map, int you)
     {
+        World = SiegeMap.Create(map);
         You = you;
         _rng = new Rng(Rng.Hash(seed, 0x51E6E));
         Cannons = World.Cannons.Select(c => new CannonState { At = c, Yaw = c.Yaw, Reload = Balance.CannonsReadyIn }).ToArray();
@@ -139,13 +140,13 @@ public sealed partial class SiegeMatch
     };
 
     /// <summary>The local player on one side; bots take all the other places on both.</summary>
-    public static SiegeMatch WithBots(ulong seed, string name, SiegeSide side)
+    public static SiegeMatch WithBots(ulong seed, string name, SiegeSide side, SiegeMapId map = SiegeMapId.Palace)
     {
-        return WithBots(seed, new[] { new SiegeSeat(name, side, 0, false) });
+        return WithBots(seed, new[] { new SiegeSeat(name, side, 0, false) }, map);
     }
 
     /// <summary>These people first, in this order; bots fill every group up.</summary>
-    public static SiegeMatch WithBots(ulong seed, IReadOnlyList<SiegeSeat> people)
+    public static SiegeMatch WithBots(ulong seed, IReadOnlyList<SiegeSeat> people, SiegeMapId map = SiegeMapId.Palace)
     {
         var names = new Queue<string>(BotNames.Where(n => people.All(p => !string.Equals(p.Name, n, StringComparison.OrdinalIgnoreCase))));
         var seats = people.ToList();
@@ -154,7 +155,7 @@ public sealed partial class SiegeMatch
             for (int g = 0; g < Balance.GroupsPerSide; g++)
                 for (int n = people.Count(p => p.Side == side && p.Group == g); n < Balance.GroupSize; n++)
                     seats.Add(new SiegeSeat(names.TryDequeue(out var name) ? name : $"Bot {seats.Count}", side, g, true));
-        return new SiegeMatch(seed, seats);
+        return new SiegeMatch(seed, seats, map);
     }
 
     public static SiegeSide Other(SiegeSide side) => side == SiegeSide.Attack ? SiegeSide.Defence : SiegeSide.Attack;
@@ -463,8 +464,8 @@ public sealed partial class SiegeMatch
         Stone -= World.Mend(i, Math.Min(Stone, Balance.MendPerSecond * Balance.Dt), clear);
     }
 
-    public static bool AtThrone(Fighter f) => f.Alive && Math.Abs(f.Body.Feet.Y - Palace.Throne.Y) < 2.5
-        && Vec3.HorizontalDistance(f.Body.Feet, Palace.Throne) < Balance.CaptureRadius;
+    public bool AtThrone(Fighter f) => f.Alive && Math.Abs(f.Body.Feet.Y - World.Throne.Y) < 2.5
+        && Vec3.HorizontalDistance(f.Body.Feet, World.Throne) < Balance.CaptureRadius;
 
     private void Throne()
     {

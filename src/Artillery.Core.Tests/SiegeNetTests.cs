@@ -76,6 +76,36 @@ public class SiegeNetTests(ITestOutputHelper log)
     }
 
     [Fact]
+    public void EveryoneFightsOnTheMapTheLeaderPicked()
+    {
+        var (net, p) = Lobby(3);
+        p[1].Send(new SetUpMatch(default, BotSkill.Normal, GameMode.Siege, SiegeMapId.Town)); // not the leader
+        net.Pump();
+        for (int i = 0; i < 60; i++) net.Tick();
+        Assert.Equal(SiegeMapId.Palace, p[2].Lobby!.Map);
+        p[0].Send(new SetUpMatch(default, BotSkill.Normal, GameMode.Siege, SiegeMapId.Kasbah));
+        net.Pump();
+        for (int i = 0; i < 60; i++) net.Tick();
+        Assert.All(p, c => Assert.Equal(SiegeMapId.Kasbah, c.Lobby!.Map));
+        Start(net, p[0]);
+        Assert.Equal(SiegeMapId.Kasbah, net.Server.Siege!.World.Id);
+        Assert.All(p, c => Assert.Equal(SiegeMapId.Kasbah, c.Siege!.World.Id));
+        for (int i = 0; i < 120; i++) net.Tick();
+        // Who comes late sees the same place
+        Assert.Equal(SiegeMapId.Kasbah, net.Join(50, "Новий").Siege!.World.Id);
+    }
+
+    [Fact]
+    public void AMapThatDoesNotExistIsRefused()
+    {
+        var setUp = new SetUpMatch(default, BotSkill.Normal, GameMode.Siege, SiegeMapId.Town);
+        var bytes = NetCodec.Encode(setUp);
+        Assert.Equal(setUp, NetCodec.Decode(bytes));
+        bytes[^1] = 200;
+        Assert.ThrowsAny<Exception>(() => NetCodec.Decode(bytes));
+    }
+
+    [Fact]
     public void OnlyTheOwnGroupHearsASpeaker()
     {
         var (net, p) = Lobby(6);

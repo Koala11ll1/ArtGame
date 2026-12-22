@@ -21,7 +21,7 @@ public sealed record AimMsg(double Azimuth, double Distance) : NetMessage;
 /// <summary>A point on the map for the whole side. The server fills in who set it.</summary>
 public sealed record MarkMsg(string From, double X, double Z) : NetMessage;
 /// <summary>Lobby, leader only: map, bots and rules of the next match.</summary>
-public sealed record SetUpMatch(MapStyle Style, BotSkill BotSkill, GameMode Mode = GameMode.Battle) : NetMessage;
+public sealed record SetUpMatch(MapStyle Style, BotSkill BotSkill, GameMode Mode = GameMode.Battle, SiegeMapId Map = SiegeMapId.Palace) : NetMessage;
 /// <summary>Lobby, leader only: start the match if <see cref="LobbyInfo.Problem"/> allows it.</summary>
 public sealed record StartRequest : NetMessage;
 /// <summary>Leader only, lobby or match: this person goes and stays out for a while.</summary>
@@ -58,7 +58,7 @@ public sealed record LobbyPlayer(string Name, bool Ready, bool IsLeader, Team Te
     SiegeSide Side = SiegeSide.Defence, int Group = 0);
 public enum StartProblem { None, NotReady, NoOpponents, TooManyCastles, TooManyPeople }
 /// <param name="FillTo">The match is filled with bots up to this many players.</param>
-public sealed record LobbyInfo(string ServerName, int FillTo, LobbyPlayer[] Players, int You, MapStyle Style = default, BotSkill BotSkill = BotSkill.Normal, GameMode Mode = GameMode.Battle) : NetMessage
+public sealed record LobbyInfo(string ServerName, int FillTo, LobbyPlayer[] Players, int You, MapStyle Style = default, BotSkill BotSkill = BotSkill.Normal, GameMode Mode = GameMode.Battle, SiegeMapId Map = SiegeMapId.Palace) : NetMessage
 {
     /// <summary>Players with a castle of their own (the others serve in one of these).</summary>
     public IEnumerable<LobbyPlayer> Castles => Players.Where(p => p.CrewOf.Length == 0);
@@ -88,7 +88,7 @@ public sealed record MatchStart(ulong Seed, PlayerSlot[] Slots, int YourId, Matc
 public sealed record PeopleMsg(string[] Others) : NetMessage;
 /// <summary>Starts a siege on the client, or lets them in on one that is running.</summary>
 /// <param name="Walls">Those that are not as they were built.</param>
-public sealed record SiegeStart(int You, SiegeSeat[] Seats, WallState[] Walls, MapStyle Style, ulong RejoinKey) : NetMessage;
+public sealed record SiegeStart(int You, SiegeSeat[] Seats, WallState[] Walls, MapStyle Style, ulong RejoinKey, SiegeMapId Map = SiegeMapId.Palace) : NetMessage;
 /// <summary>Someone took this place, or left it to a bot.</summary>
 public sealed record SeatMsg(int Id, SiegeSeat Seat) : NetMessage;
 /// <summary>Siege, many times a second: how everything stands. A lost one is not sent again.</summary>

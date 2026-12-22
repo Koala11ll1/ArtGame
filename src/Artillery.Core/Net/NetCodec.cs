@@ -9,7 +9,7 @@ namespace Artillery.Core;
 public static partial class NetCodec
 {
     /// <summary>Bump on any change to the messages or the rules, so old builds can't join.</summary>
-    public const int Protocol = 16;
+    public const int Protocol = 17;
 
     public const int MaxNameLength = 16;
     public const int MaxChatLength = 200;
@@ -35,7 +35,7 @@ public static partial class NetCodec
                 break;
             case SetReady r: w.Write((byte)M.SetReady); w.Write(r.Ready); break;
             case SetProfile p: w.Write((byte)M.Profile); w.Write(p.Name); w.Write((byte)p.Team); w.Write(p.Look.ToBytes()); break;
-            case SetUpMatch u: w.Write((byte)M.SetUp); Write(w, u.Style); w.Write((byte)u.BotSkill); w.Write((byte)u.Mode); break;
+            case SetUpMatch u: w.Write((byte)M.SetUp); Write(w, u.Style); w.Write((byte)u.BotSkill); w.Write((byte)u.Mode); w.Write((byte)u.Map); break;
             case StartRequest: w.Write((byte)M.StartRequest); break;
             case JoinCrew j: w.Write((byte)M.JoinCrew); w.Write(j.Commander); break;
             case SetStation s: w.Write((byte)M.Station); w.Write((byte)s.Station); break;
@@ -60,6 +60,7 @@ public static partial class NetCodec
                 Write(w, l.Style);
                 w.Write((byte)l.BotSkill);
                 w.Write((byte)l.Mode);
+                w.Write((byte)l.Map);
                 break;
             case MatchStart s:
                 w.Write((byte)M.Start); w.Write(s.Seed); w.Write(s.YourId);
@@ -90,7 +91,7 @@ public static partial class NetCodec
                 M.Hello => ReadHello(r),
                 M.SetReady => new SetReady(r.ReadBoolean()),
                 M.Profile => new SetProfile(Name(r.ReadString()), ReadTeam(r), ReadLook(r, profile: true)),
-                M.SetUp => new SetUpMatch(ReadStyle(r), ReadSkill(r), ReadMode(r)),
+                M.SetUp => new SetUpMatch(ReadStyle(r), ReadSkill(r), ReadMode(r), ReadMap(r)),
                 M.JoinCrew => new JoinCrew(Clean(r.ReadString(), MaxNameLength)),
                 M.Kick => new KickPlayer(Clean(r.ReadString(), MaxNameLength)),
                 M.People => ReadPeople(r),
@@ -211,7 +212,13 @@ public static partial class NetCodec
         var players = new LobbyPlayer[Count(r, 64)];
         for (int i = 0; i < players.Length; i++) players[i] = new LobbyPlayer(r.ReadString(), r.ReadBoolean(), r.ReadBoolean(), ReadTeam(r), ReadLook(r), r.ReadString(), ReadSide(r), ReadGroup(r));
         var style = ReadStyle(r);
-        return new LobbyInfo(name, fill, players, you, style, ReadSkill(r), ReadMode(r));
+        return new LobbyInfo(name, fill, players, you, style, ReadSkill(r), ReadMode(r), ReadMap(r));
+    }
+
+    private static SiegeMapId ReadMap(BinaryReader r)
+    {
+        var map = (SiegeMapId)r.ReadByte();
+        return Enum.IsDefined(map) ? map : throw new InvalidDataException("Bad siege map");
     }
 
     private static void Write(BinaryWriter w, MapStyle s)

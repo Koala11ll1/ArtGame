@@ -129,7 +129,7 @@ public sealed class ClientSession
                 MatchStarted?.Invoke();
                 break;
             case SiegeStart s:
-                Siege = SiegeMatch.Replica(s.Seats, s.You);
+                Siege = SiegeMatch.Replica(s.Seats, s.You, s.Map);
                 foreach (var w in s.Walls) Siege.World.Set(w);
                 Match = null;
                 LocalId = s.You;

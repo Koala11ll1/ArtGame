@@ -4,7 +4,7 @@ namespace Artillery.Core;
 /// Ways through the castle for bots: points a metre apart on every storey and the steps between them. A step through a
 /// breakable wall is there too, marked with the blocks in its way, so that a breach becomes a road and a repair closes it.
 /// </summary>
-public sealed class PalacePaths
+public sealed class SiegePaths
 {
     private const double Grid = 1, Level = 0.6;
     /// <summary>What a wall costs in metres when looking for the best place to break through.</summary>
@@ -15,19 +15,19 @@ public sealed class PalacePaths
     private readonly List<List<Step>> _steps = new();
     private readonly Dictionary<(int, int, int), int> _index = new();
 
-    private static readonly Lazy<PalacePaths> Shared = new(() => new PalacePaths(new Palace()));
-    /// <summary>The castle is always the same, so its paths are made once.</summary>
-    public static PalacePaths Instance => Shared.Value;
+    private static readonly Lazy<SiegePaths>[] Shared = Enum.GetValues<SiegeMapId>().Select(id => new Lazy<SiegePaths>(() => new SiegePaths(SiegeMap.Create(id)))).ToArray();
+    /// <summary>A map is always the same, so its paths are made once.</summary>
+    public static SiegePaths Of(SiegeMapId id) => Shared[(int)id].Value;
 
     public int Count => _points.Count;
     public Vec3 this[int point] => _points[point];
 
     private static (int, int, int) KeyOf(Vec3 p) => ((int)Math.Round(p.X / Grid), (int)Math.Round(p.Y / Level), (int)Math.Round(p.Z / Grid));
 
-    private PalacePaths(Palace p)
+    private SiegePaths(SiegeMap p)
     {
         p.Bare = true;
-        Point(Palace.Throne with { X = 0, Z = -17 });
+        Point(new Vec3(Math.Round(p.Throne.X), p.Throne.Y, Math.Round(p.Throne.Z + 0.5)));
         for (int at = 0; at < _points.Count; at++)
         {
             var from = _points[at];
