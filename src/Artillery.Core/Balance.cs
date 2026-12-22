@@ -169,6 +169,50 @@ public static class Balance
     public const double MovePrice = 200;
     public const double MoveTime = 6;
 
+    // On foot in the palace (first person)
+    public const double BodyRadius = 0.35, BodyHeight = 1.8, CrouchHeight = 1.15;
+    public const double WalkSpeed = 4.6, RunSpeed = 7.4, CrouchSpeed = 2.4;
+    /// <summary>How fast the speed follows the keys, m/s².</summary>
+    public const double GroundGrip = 60, AirGrip = 14;
+    public const double BodyGravity = 20, JumpSpeed = 7;
+    /// <summary>A step this high is climbed without jumping.</summary>
+    public const double StepUp = 0.45;
+
+    // Siege: one side holds the castle, the other storms it
+    public const int FightersPerSide = 5;
+    public const double SiegeSeconds = 600;
+    /// <summary>The besiegers must hold the throne this long with no defender near it.</summary>
+    public const double CaptureSeconds = 30, CaptureRadius = 9;
+    public const double BodyHealth = 100, HealAfter = 6, HealPerSecond = 12;
+    public const double AttackRespawn = 8, DefenceRespawn = 5;
+    // The automatic rifle; spread in degrees
+    public const int Magazine = 30;
+    public const double RifleDamage = 20, HeadFactor = 2, RifleInterval = 0.1, RifleReload = 2.2, RifleRange = 160;
+    public const double RifleSpread = 0.3, RifleMovingSpread = 1.1, RifleBloom = 0.22, RifleBloomMax = 1.8, RifleBloomFade = 4;
+    // Cannons
+    public const double CannonReload = 5, CannonSpeed = 60, CannonGravity = 12, CannonReach = 2.4;
+    /// <summary>At the start the cannons are still being loaded, so that the defenders reach their places.</summary>
+    public const double CannonsReadyIn = 12;
+    public const double CannonTurn = 0.9, CannonLow = -0.45, CannonHigh = 0.6;
+    /// <summary>To walls it falls off over the first radius, to people over the second.</summary>
+    public const double BallDamage = 420, BallRadius = 3.6, BallHurt = 170, BallHurtRadius = 5;
+    // Rebuilding
+    public const double MendReach = 4, MendPerSecond = 110, StoneAtStart = 2500, StonePerSecond = 18, StoneMax = 4000;
+
+    /// <summary>A wall panel by its thickness.</summary>
+    public static double WallStrength(double thick) => thick * 360;
+    public static double StrengthOf(Stuff s) => s switch
+    {
+        Stuff.Glass => 1,
+        Stuff.Gate => 1000,
+        Stuff.Merlon => 130,
+        Stuff.Sandbags => 260,
+        Stuff.Bars => 200,
+        Stuff.Rail or Stuff.Bench or Stuff.Armour or Stuff.Rack => 60,
+        Stuff.Table or Stuff.Shelf or Stuff.Bed or Stuff.Barrel or Stuff.Crate or Stuff.Counter or Stuff.Hedge => 100,
+        _ => 0,
+    };
+
     // Several people at one gun
     public const int MaxGunCrew = 4;
     /// <summary>A shell landing this close to an enemy base gives the spotter a correction, rounded to the step.</summary>

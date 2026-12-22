@@ -14,6 +14,13 @@
 Знімки: `-- --screenshots ШЛЯХ --shots squads` або `--shots assault`.
 Не зроблено: піхота у хвилях «Оборони» (нападники її не наймають), стрільба гравця зі стіни (етапи 2–3).
 
+## Штурм замку (новий режим від першої особи)
+
+Правила: `src/Artillery.Core/Arena/`: `Palace.cs` (сам замок), `ArenaWorld.cs` (стіни, міцність, промені), `ArenaBody.cs` (ходьба), `SiegeMatch.cs`, `SiegeBots.cs`, `PalacePaths.cs` (шляхи ботів). Числа: `Balance`, блоки «On foot in the palace» і «Siege». Тести: `PalaceTests.cs`, `SiegeTests.cs`.
+Вигляд: `game/scripts/Client/Siege/`. Запуск: меню «Штурм замку» або `-- --siege defence|attack`. Знімки: `-- --siege-shots ШЛЯХ [--shots 01,14]`.
+Не зроблено: мережа режиму (`SiegeMatch` уже приймає лише `Orders`, тож сервер може бути тонкою обгорткою).
+Не перевірено руками: відчуття стрільби й ходьби, сила ботів, FPS на GTX 1050 (у кадрі до ~2000 викликів малювання), звук.
+
 ## Назва
 
 Гра тепер **Undershot**, підзаголовок «Артилерія замків» / Castle Artillery. Технічні імена старі навмисно, див. `CLAUDE.md`.

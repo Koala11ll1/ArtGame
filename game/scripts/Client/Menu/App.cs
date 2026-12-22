@@ -21,7 +21,7 @@ public partial class App : Node
     public GameArgs Cli => _cli;
 
     /// <summary>A dev run that drives itself (screenshots, previews).</summary>
-    public bool Scripted => _cli.ScreenshotDir != null || _cli.PreviewDir != null || _cli.UiShotsDir != null;
+    public bool Scripted => _cli.ScreenshotDir != null || _cli.PreviewDir != null || _cli.UiShotsDir != null || _cli.SiegeShotsDir != null;
 
     public override void _Ready()
     {
@@ -56,6 +56,7 @@ public partial class App : Node
 
         if (_cli.PreviewDir != null) Swap(ModelPreview.Create(_cli.PreviewDir));
         else if (_cli.UiShotsDir != null) _ = UiShots.Run(this, _cli.UiShotsDir);
+        else if (_cli.Siege is { } side) StartSiege(side);
         else if (_cli.HostFromCli) HostGame(_cli.Name, _cli.Port, _cli.FillTo, _cli.Style, _cli.Password);
         else if (_cli.Connect != null && LanDiscovery.ParseAddress(_cli.Connect) is { } a) JoinGame(a.Host, a.Port, _cli.Name, _cli.Password);
         else if (_cli.StartsMatch) StartMatch(_cli);
@@ -260,6 +261,9 @@ public partial class App : Node
     {
         Swap(Main.Create(args.Copy(), this));
     }
+
+    /// <summary>The first-person siege of the great castle, against bots.</summary>
+    public void StartSiege(SiegeSide side) => Swap(Siege.SiegeGame.Create(this, side, GameArgs.NewSeed(), _cli.SiegeShotsDir));
 
     /// <summary>Match setup from the saved settings (menu's "new game").</summary>
     public GameArgs ArgsFromSettings()

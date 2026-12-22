@@ -12,7 +12,7 @@ public partial class MainMenu : Node
     private App _app = null!;
     private Control _root = null!;
     private Control? _side;
-    private enum Side { None, NewGame, Multiplayer, Settings, Achievements, Account, Credits }
+    private enum Side { None, NewGame, Siege, Multiplayer, Settings, Achievements, Account, Credits }
     private string? _notice;
     private Side _open = Side.None;
 
@@ -59,9 +59,10 @@ public partial class MainMenu : Node
             note.CustomMinimumSize = new Vector2(440, 0);
             col.AddChild(note);
         }
-        col.AddChild(new Control { CustomMinimumSize = new Vector2(0, 50) });
+        col.AddChild(new Control { CustomMinimumSize = new Vector2(0, 30) });
 
         Button first = MenuButton(col, "menu.new_game", () => Toggle(Side.NewGame));
+        MenuButton(col, "menu.siege", () => Toggle(Side.Siege));
         MenuButton(col, "menu.tutorial", StartTutorial);
         MenuButton(col, "menu.multiplayer", () => Toggle(Side.Multiplayer));
         MenuButton(col, "menu.achievements", () => Toggle(Side.Achievements));
@@ -141,6 +142,7 @@ public partial class MainMenu : Node
         Control panel = side switch
         {
             Side.NewGame => NewGamePanel(),
+            Side.Siege => SiegePanel(),
             Side.Multiplayer => MultiplayerPanel(),
             Side.Achievements => AchievementsPanel(),
             Side.Account => AccountPanel.Create(_app, () => Toggle(Side.Achievements)),
@@ -175,6 +177,37 @@ public partial class MainMenu : Node
         col.AddChild(text);
         col.AddChild(UiStyle.Button(T("acc.privacy_open"), () => OS.ShellOpen(Legal.PrivacyUrl), 320));
         return panel;
+    }
+
+    private Control SiegePanel()
+    {
+        var panel = new PanelContainer { CustomMinimumSize = new Vector2(620, 0) };
+        panel.AddThemeStyleboxOverride("panel", UiStyle.Box(new Color(0.03f, 0.04f, 0.06f, 0.92f), 1, 6, 26));
+        var col = new VBoxContainer();
+        col.AddThemeConstantOverride("separation", 14);
+        panel.AddChild(col);
+        col.AddChild(UiStyle.Label(T("menu.siege").ToUpperInvariant(), 28, UiStyle.Accent));
+        void Text(string text)
+        {
+            var l = UiStyle.Label(text, 17, UiStyle.Dim);
+            l.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            col.AddChild(l);
+        }
+        Text(T("siege.about", Balance.FightersPerSide, (int)Balance.CaptureSeconds, (int)(Balance.SiegeSeconds / 60)));
+        Text(T("siege.keys"));
+        foreach (var (key, side) in new[] { ("siege.defend", SiegeSide.Defence), ("siege.attack", SiegeSide.Attack) })
+        {
+            var b = UiStyle.Button(T(key), () => _app.StartSiege(side), 360);
+            b.AddThemeFontSizeOverride("font_size", 24);
+            col.AddChild(b);
+        }
+        return panel;
+    }
+
+    /// <summary>Dev (menu screenshots).</summary>
+    public void OpenSiege()
+    {
+        if (_open != Side.Siege) Toggle(Side.Siege);
     }
 
     private Control AchievementsPanel()

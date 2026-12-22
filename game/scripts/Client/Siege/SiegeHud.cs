@@ -1,0 +1,164 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Artillery.Core;
+using Godot;
+using static NightArtillery.Client.Localization;
+
+namespace NightArtillery.Client.Siege;
+
+/// <summary>Everything flat on the screen in the siege: crosshair, health, rounds, the throne, the clock, who shot whom.</summary>
+public partial class SiegeHud : Control
+{
+    private SiegeMatch _m = null!;
+    private Fighter Me => _m.Fighters[0];
+    private Label _clock = null!, _goal = null!, _health = null!, _rounds = null!, _stone = null!, _hint = null!, _room = null!, _feed = null!, _dead = null!, _score = null!;
+    private ProgressBar _throne = null!, _healthBar = null!, _work = null!;
+    private readonly List<(string Text, float Left)> _news = new();
+    private float _mark, _pain, _painFrom, _age, _aim;
+    private bool _killed;
+    /// <summary>The wall the player could rebuild now, or −1.</summary>
+    public int Mendable = -1;
+
+    public static SiegeHud Create(SiegeMatch m)
+    {
+        var h = new SiegeHud { Name = "SiegeHud", _m = m, MouseFilter = MouseFilterEnum.Ignore };
+        h.SetAnchorsPreset(LayoutPreset.FullRect);
+        return h;
+    }
+
+    public override void _Ready()
+    {
+        Label Text(LayoutPreset where, Vector2 at, Vector2 size, int font, Color color, HorizontalAlignment align = HorizontalAlignment.Left)
+        {
+            var l = UiStyle.Label("", font, color);
+            l.HorizontalAlignment = align;
+            l.MouseFilter = MouseFilterEnum.Ignore;
+            Put(l, where, at, size);
+            return l;
+        }
+        void Put(Control c, LayoutPreset where, Vector2 at, Vector2 size)
+        {
+            AddChild(c);
+            c.SetAnchorsPreset(where);
+            (c.OffsetLeft, c.OffsetTop, c.OffsetRight, c.OffsetBottom) = (at.X, at.Y, at.X + size.X, at.Y + size.Y);
+        }
+        const HorizontalAlignment mid = HorizontalAlignment.Center, right = HorizontalAlignment.Right;
+        _clock = Text(LayoutPreset.CenterTop, new(-100, 14), new(200, 40), 32, UiStyle.Text, mid);
+        _goal = Text(LayoutPreset.CenterTop, new(-400, 56), new(800, 26), 18, UiStyle.Dim, mid);
+        Put(_throne = UiStyle.Bar(SiegeModels.AttackColor.Lightened(0.15f), 12), LayoutPreset.CenterTop, new(-170, 88), new(340, 12));
+        _room = Text(LayoutPreset.TopLeft, new(28, 20), new(400, 30), 20, UiStyle.Dim);
+        _score = Text(LayoutPreset.TopLeft, new(28, 50), new(400, 30), 18, UiStyle.Dim);
+        _feed = Text(LayoutPreset.TopRight, new(-528, 40), new(500, 200), 18, UiStyle.Text, right);
+        _health = Text(LayoutPreset.BottomLeft, new(28, -92), new(200, 40), 34, UiStyle.Text);
+        Put(_healthBar = UiStyle.Bar(UiStyle.Good, 12), LayoutPreset.BottomLeft, new(28, -40), new(260, 12));
+        _stone = Text(LayoutPreset.BottomLeft, new(320, -52), new(400, 30), 20, UiStyle.Dim);
+        _rounds = Text(LayoutPreset.BottomRight, new(-428, -92), new(400, 50), 38, UiStyle.Text, right);
+        _hint = Text(LayoutPreset.Center, new(-400, 200), new(800, 30), 20, UiStyle.Accent, mid);
+        Put(_work = UiStyle.Bar(new Color(0.35f, 0.75f, 1f), 10), LayoutPreset.Center, new(-120, 236), new(240, 10));
+        _dead = Text(LayoutPreset.Center, new(-400, -60), new(800, 60), 34, UiStyle.Danger, mid);
+    }
+
+    public void Marked(bool killed) => (_mark, _killed) = (0.25f, killed);
+    /// <param name="from">Direction of the shooter from where the player looks, clockwise.</param>
+    public void Hurt(float from, float damage) => (_painFrom, _pain) = (from, Mathf.Min(1, _pain + damage / 45));
+
+    public void Fell(Fighter by, Fighter who, bool head)
+    {
+        _news.Add(($"{by.Name}  {(head ? "◎" : "›")}  {who.Name}", 6));
+        if (_news.Count > 6) _news.RemoveAt(0);
+    }
+
+    public void Tick(float dt, float aim)
+    {
+        (_age, _aim) = (_age + dt, aim);
+        _mark = Mathf.Max(0, _mark - dt);
+        _pain = Mathf.Max(0, _pain - dt * 0.9f);
+        for (int i = _news.Count - 1; i >= 0; i--)
+        {
+            _news[i] = (_news[i].Text, _news[i].Left - dt);
+            if (_news[i].Left <= 0) _news.RemoveAt(i);
+        }
+        int left = (int)Math.Ceiling(Math.Max(0, _m.TimeLeft));
+        _clock.Text = $"{left / 60}:{left % 60:00}";
+        bool mine = Me.Side == SiegeSide.Defence;
+        _goal.Text = _m.Contested ? T("siege.contested") : _m.Capture > 0 ? T(mine ? "siege.losing" : "siege.taking", (int)(_m.Capture * 100)) : _age < 14 || !Me.Alive ? T(mine ? "siege.goal_defence" : "siege.goal_attack") : "";
+        _goal.AddThemeColorOverride("font_color", _m.Capture > 0 ? (mine ? UiStyle.Danger : UiStyle.Good) : UiStyle.Text);
+        _throne.Visible = _m.Capture > 0;
+        _throne.Value = _m.Capture;
+        _room.Text = _m.World.RoomAt(Me.Body.Feet) is { } r ? T($"room.{r.Key}") : "";
+        _score.Text = T("siege.score", Me.Kills, Me.Deaths);
+        _feed.Text = string.Join("\n", _news.Select(n => n.Text));
+        _health.Text = $"{Math.Ceiling(Me.Health):0}";
+        _healthBar.Value = Me.Health / Balance.BodyHealth;
+        _stone.Text = mine ? T("siege.stone", (int)_m.Stone) : "";
+        var gun = Me.Cannon >= 0 ? _m.Cannons[Me.Cannon] : null;
+        _rounds.Text = gun != null ? (gun.Reload > 0 ? T("siege.loading", gun.Reload.ToString("0.0")) : T("siege.ready"))
+            : Me.Reloading > 0 ? T("siege.reloading") : $"{Me.Rounds} / {Balance.Magazine}";
+        _hint.Text = !Me.Alive || _m.Winner != null ? "" : gun != null ? T("siege.leave_cannon") : _m.CannonNear(Me) != null ? T("siege.take_cannon")
+            : Mendable >= 0 ? T(_m.Stone < 1 ? "siege.no_stone" : "siege.mend") : "";
+        _work.Visible = Me.Alive && Mendable >= 0 && gun == null;
+        if (_work.Visible) _work.Value = _m.World.StrengthOf(Mendable) / _m.World.Blocks[Mendable].Strength;
+        _dead.Text = Me.Alive || _m.Winner != null ? "" : T("siege.dead", Math.Ceiling(Math.Max(0, Me.RespawnIn)));
+        QueueRedraw();
+    }
+
+    public override void _Draw()
+    {
+        var c = Size / 2;
+        if (_pain > 0)
+        {
+            DrawRect(new Rect2(Vector2.Zero, Size), new Color(0.6f, 0, 0, 0.22f * _pain));
+            var d = Vector2.Up.Rotated(_painFrom);
+            DrawArc(c, 130, _painFrom - Mathf.Pi / 2 - 0.35f, _painFrom - Mathf.Pi / 2 + 0.35f, 18, new Color(1, 0.2f, 0.12f, _pain), 7, true);
+        }
+        if (!Me.Alive || _m.Winner != null) return;
+        if (Me.Cannon < 0 && _aim < 0.6f)
+        {
+            // As wide as the rifle really strays now
+            float gap = 3 + Mathf.Tan((float)SiegeMatch.SpreadOf(Me)) / Mathf.Tan(Mathf.DegToRad(37)) * c.Y;
+            foreach (var d in new[] { Vector2.Up, Vector2.Down, Vector2.Left, Vector2.Right })
+            {
+                DrawLine(c + d * gap, c + d * (gap + 11), new Color(0, 0, 0, 0.6f), 4);
+                DrawLine(c + d * gap, c + d * (gap + 11), UiStyle.Text, 2);
+            }
+        }
+        if (_mark > 0)
+            foreach (float a in new[] { 0.785f, 2.356f, 3.927f, 5.498f })
+            {
+                var d = Vector2.Right.Rotated(a);
+                DrawLine(c + d * 9, c + d * 20, _killed ? UiStyle.Danger : Colors.White, 3);
+            }
+    }
+
+    public void ShowEnd(bool won, Action again, Action other, Action menu)
+    {
+        AddChild(UiStyle.Veil(0.6f));
+        var center = new CenterContainer();
+        center.SetAnchorsPreset(LayoutPreset.FullRect);
+        AddChild(center);
+        var col = new VBoxContainer();
+        col.AddThemeConstantOverride("separation", 14);
+        center.AddChild(col);
+        void Line(string text, int size, Color color)
+        {
+            var l = UiStyle.Label(text, size, color);
+            l.HorizontalAlignment = HorizontalAlignment.Center;
+            col.AddChild(l);
+        }
+        Line(T(won ? "siege.won" : "siege.lost"), 60, won ? UiStyle.Good : UiStyle.Danger);
+        Line(T(_m.Winner == SiegeSide.Attack ? "siege.taken" : "siege.held"), 22, UiStyle.Text);
+        foreach (var f in _m.Fighters.OrderByDescending(f => f.Kills).ThenBy(f => f.Deaths))
+            Line($"{f.Name}   {f.Kills} / {f.Deaths}", 18, SiegeModels.ColorOf(f.Side).Lightened(f == Me ? 0.75f : 0.4f));
+        void Do(string key, Action action)
+        {
+            var b = UiStyle.Button(T(key), action, 360);
+            b.AddThemeFontSizeOverride("font_size", 22);
+            b.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+            col.AddChild(b);
+        }
+        Do("siege.again", again);
+        Do("siege.swap", other);
+        Do("pause.to_menu", menu);
+    }
+}

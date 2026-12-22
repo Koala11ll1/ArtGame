@@ -1,0 +1,304 @@
+namespace Artillery.Core;
+
+/// <summary>
+/// Plays the fighters without a person. They see only what is in sight, take time to react and miss like people do.
+/// Besiegers: two serve cannons until a way to the throne is open, the rest storm along it. Defenders: two on the roof
+/// cannons, one rebuilds, one stays by the throne, the others hold posts; all but the gunners run to the throne when it is being taken.
+/// </summary>
+internal sealed class SiegeBots
+{
+    private const double Sight = 75, Reaction = 0.45;
+    private readonly SiegeMatch _m;
+    private readonly Rng _rng;
+    private readonly PalacePaths _paths = PalacePaths.Instance;
+    private readonly Mind?[] _minds;
+    private readonly Dictionary<(int Goal, bool Through), (PalacePaths.Field Field, int Version)> _fields = new();
+    private readonly int[] _posts;
+    private readonly int _throne, _camp;
+    private int _tick;
+    private bool _mayRefresh;
+    /// <summary>Besiegers are at the throne or in the hall before it.</summary>
+    private bool _intruders;
+
+    private sealed class Mind
+    {
+        public int Enemy = -1, Post;
+        public double SeenFor, AimError, AimTurn, Strafe, Waited, PostFor, Stuck, Burst;
+        public double Yaw, Pitch;
+        public Vec3 Was;
+        public Vec3? Shell;
+        public int Mend = -1;
+        public double MendFor;
+        /// <summary>Walls it found no way to; forgotten after a while.</summary>
+        public readonly HashSet<int> Hopeless = new();
+    }
+
+    public SiegeBots(SiegeMatch match, Rng rng)
+    {
+        _m = match;
+        _rng = rng;
+        _minds = match.Fighters.Select(f => f.IsBot ? new Mind { Post = _rng.NextInt(1000) } : null).ToArray();
+        _throne = _paths.Near(Palace.Throne);
+        _camp = _paths.Near(new Vec3(0, 0, 84));
+        _posts = new Vec3[]
+        {
+            new(0, Palace.Main, 0), new(0, Palace.Main, 19), new(-10, Palace.Upper, 12), new(10, Palace.Upper, 12), new(-13, Palace.Upper, -4), new(13, Palace.Upper, -4),
+            new(-20, Palace.Main, -14), new(20, Palace.Main, -18), new(0, Palace.Main, -12),
+        }.Select(p => _paths.Near(p)).Where(p => p >= 0).ToArray();
+    }
+
+    /// <summary>Ways change with every breach; at most one is worked out again per tick.</summary>
+    private PalacePaths.Field Way(int goal, bool through = false)
+    {
+        bool known = _fields.TryGetValue((goal, through), out var f);
+        if (known && (f.Version == _m.World.Version || !_mayRefresh)) return f.Field;
+        if (known) _mayRefresh = false;
+        f = (_paths.To(_m.World, goal, through), _m.World.Version);
+        _fields[(goal, through)] = f;
+        return f.Field;
+    }
+
+    public void Think()
+    {
+        _tick++;
+        _mayRefresh = _tick % 6 == 0;
+        _intruders = _m.Fighters.Any(f => f.Alive && f.Side == SiegeSide.Attack && Math.Abs(f.Body.Feet.Y - Palace.Main) < 3 && Vec3.HorizontalDistance(f.Body.Feet, Palace.Throne) < 24);
+        int gunners = 0, builders = 0, guards = 0;
+        bool open = FirstWall() < 0;
+        for (int i = 0; i < _minds.Length; i++)
+        {
+            if (_minds[i] is not { } mind) continue;
+            var f = _m.Fighters[i];
+            int want = f.Side == SiegeSide.Attack && open ? 1 : 2;
+            // The roles go by order on the side, whether alive or not, so that nobody drops a task to replace the dead
+            bool gunner = f.Side == SiegeSide.Attack ? _m.Fighters.Count(o => o.IsBot && o.Side == f.Side && o.Id < i) < want : gunners++ < want;
+            bool builder = f.Side == SiegeSide.Defence && !gunner && builders++ < 1;
+            bool guard = f.Side == SiegeSide.Defence && !gunner && !builder && guards++ < 1;
+            if (f.Alive) f.Orders = Decide(f, mind, gunner, gunners == 2, builder, guard);
+            else mind.Waited = 0;
+        }
+    }
+
+    private Orders Decide(Fighter f, Mind m, bool gunner, bool second, bool builder, bool guard)
+    {
+        const double dt = Balance.Dt;
+        if ((_tick + f.Id * 3) % 12 == 0) Look(f, m);
+        bool alarm = f.Side == SiegeSide.Defence && (builder ? _m.Capture > 0.3 : _intruders);
+        // One of the gunners comes down when it gets serious
+        if (alarm && gunner && _m.Capture > 0.2 && second) gunner = false;
+        if (f.Cannon >= 0)
+        {
+            if (gunner && !(m.Enemy >= 0 && (_m.Fighters[m.Enemy].Body.Feet - f.Body.Feet).Length < 12)) return Gun(f, m);
+            return f.Orders with { Use = true, Fire = false };
+        }
+        if (gunner && _m.CannonNear(f) != null && m.Enemy < 0) return f.Orders with { Use = true, Fire = false };
+
+        // Where to
+        PalacePaths.Field? way = null;
+        if (gunner)
+        {
+            int best = int.MaxValue;
+            // Not the front steps: they are for people who dare
+            for (int i = f.Side == SiegeSide.Defence ? 0 : 4; i < (f.Side == SiegeSide.Defence ? 2 : _m.Cannons.Count); i++)
+            {
+                if (_m.Cannons[i].Gunner >= 0 || _paths.Near(BehindCannon(_m.Cannons[i])) is not (>= 0 and var spot)) continue;
+                var w = Way(spot);
+                if (_paths.Near(f.Body.Feet, w) is >= 0 and var at && w.Far[at] < best) (way, best) = (w, w.Far[at]);
+            }
+        }
+        if (alarm) way = Way(_throne);
+        else if (f.Side == SiegeSide.Attack)
+        {
+            // Nobody waits for the cannons for ever when there is a way round
+            if (m.Waited > 10 && Way(_throne) is var round && _paths.Near(f.Body.Feet, round) >= 0) way ??= round;
+            way ??= Way(_throne, through: true);
+        }
+        else if (way == null)
+        {
+            if (builder && Repair(f, m) is { } work) return work;
+            if ((m.PostFor -= dt) <= 0) (m.Post, m.PostFor) = (_rng.NextInt(1000), _rng.Range(12, 30));
+            way = Way(guard ? _posts[^1] : _posts[m.Post % _posts.Length]);
+        }
+        return Fight(f, m, way);
+    }
+
+    private static Vec3 BehindCannon(CannonState c) => c.At.Foot - SiegeMatch.Direction(c.At.Yaw, 0) * 1.6;
+
+    /// <summary>Picks the nearest enemy in sight.</summary>
+    private void Look(Fighter f, Mind m)
+    {
+        int best = -1;
+        double near = Sight;
+        foreach (var e in _m.Fighters)
+        {
+            if (!e.Alive || e.Side == f.Side) continue;
+            double d = (e.Body.Feet - f.Body.Feet).Length;
+            // Behind the back only steps close by are noticed
+            var to = e.Chest - f.Eye;
+            double ahead = (to.X * Math.Sin(m.Yaw) - to.Z * Math.Cos(m.Yaw)) / Math.Max(0.1, to.HorizontalLength);
+            if (d < near && (ahead > 0.2 || d < 9) && _m.World.Sees(f.Eye, e.Chest)) (best, near) = (e.Id, d);
+        }
+        if (best != m.Enemy) (m.SeenFor, m.AimError, m.AimTurn) = (0, _rng.Range(0.09, 0.18), _rng.Range(0, Math.Tau));
+        m.Enemy = best;
+    }
+
+    private Orders Fight(Fighter f, Mind m, PalacePaths.Field? way)
+    {
+        const double dt = Balance.Dt;
+        double wantYaw = m.Yaw, wantPitch = 0, wx = 0, wz = 0;
+        bool fire = false, run = m.Enemy < 0, jump = false;
+        if (way != null && _paths.Near(f.Body.Feet, way) is >= 0 and var at)
+        {
+            int next = way.Next[at], wall = _paths.Between(_m.World, at, next);
+            // A little ahead rounds the corners, unless stuck on one
+            int target = next;
+            if (m.Stuck < 0.3)
+                for (int i = 0; i < 2 && way.Next[target] != target && _paths.Between(_m.World, target, way.Next[target]) < 0; i++) target = way.Next[target];
+            var gap = _paths[target] - f.Body.Feet;
+            // Waits a few metres from a wall that is still up, for the cannons to open it
+            bool closed = wall >= 0;
+            for (int i = 0, p = next; i < 9 && !closed && way.Next[p] != p; i++, p = way.Next[p]) closed = _paths.Between(_m.World, p, way.Next[p]) >= 0;
+            if (!closed && way.Goal != at && gap.HorizontalLength > 0.05) (wx, wz) = (gap.X / gap.HorizontalLength, gap.Z / gap.HorizontalLength);
+            if (closed) m.Waited += dt;
+            if (way.Goal == at) wantYaw = m.Yaw + 0.02; // on the post: looks round
+            if (wx != 0 || wz != 0) wantYaw = Math.Atan2(wx, -wz);
+        }
+        if (m.Enemy >= 0 && _m.Fighters[m.Enemy] is { Alive: true } e)
+        {
+            m.SeenFor += dt;
+            m.AimError = Math.Max(0.016, m.AimError - 0.07 * dt);
+            m.AimTurn += dt * 2.3;
+            var to = e.Chest - f.Eye;
+            wantYaw = Math.Atan2(to.X, -to.Z) + Math.Cos(m.AimTurn) * m.AimError;
+            wantPitch = Math.Atan2(to.Y, to.HorizontalLength) + Math.Sin(m.AimTurn * 1.3) * m.AimError * 0.5;
+            m.Burst -= dt;
+            if (m.Burst < -_rng.Range(0.3, 0.7)) m.Burst = _rng.Range(0.3, 0.8);
+            fire = m.SeenFor > Reaction && m.Burst > 0 && Math.Abs(Math.IEEERemainder(wantYaw - m.Yaw, Math.Tau)) < 0.12;
+            // Sidesteps in a fight; the besiegers keep pressing on
+            if ((m.Strafe -= dt) < -1) m.Strafe = 1;
+            double side = m.Strafe > 0 ? 1 : -1, press = f.Side == SiegeSide.Attack || way == null ? 0.7 : 0.25;
+            (wx, wz) = (wx * press - to.Z / to.HorizontalLength * side * 0.6, wz * press + to.X / to.HorizontalLength * side * 0.6);
+        }
+        double turn = (m.Enemy >= 0 ? 7 : 9) * dt;
+        m.Yaw += Math.Clamp(Math.IEEERemainder(wantYaw - m.Yaw, Math.Tau), -turn, turn);
+        m.Pitch += Math.Clamp(wantPitch - m.Pitch, -turn, turn);
+
+        bool going = wx * wx + wz * wz > 0.2;
+        m.Stuck = going && (f.Body.Feet - m.Was).HorizontalLength < Balance.WalkSpeed * dt * 0.3 ? m.Stuck + dt : Math.Max(0, m.Stuck - dt * 0.5);
+        m.Was = f.Body.Feet;
+        if (m.Stuck > 1)
+        {
+            // Backs out sideways
+            jump = true;
+            double a = _rng.Range(0, Math.Tau);
+            (wx, wz) = (Math.Cos(a), Math.Sin(a));
+            if (m.Stuck > 1.4) m.Stuck = 0.2;
+        }
+        // The keys are relative to where the bot looks
+        double sin = Math.Sin(m.Yaw), cos = Math.Cos(m.Yaw);
+        return new Orders(new Steps(wx * sin - wz * cos, wx * cos + wz * sin, m.Yaw, run, jump), m.Pitch, fire, Reload: m.Enemy < 0 && f.Rounds < 12);
+    }
+
+    // ───────────── Cannons ─────────────
+
+    private Orders Gun(Fighter f, Mind m)
+    {
+        var c = _m.Cannons[f.Cannon];
+        if (c.Reload > 0 || m.Shell == null)
+        {
+            if (c.Reload < 1.5 && m.Shell == null)
+            {
+                m.Shell = f.Side == SiegeSide.Attack ? WallToBreak() : PeopleToHit(c);
+                if (m.Shell is { } t)
+                {
+                    double miss = (t - c.Pivot).Length * 0.018;
+                    m.Shell = t + new Vec3(_rng.NextGaussian() * miss, _rng.NextGaussian() * miss * 0.6, _rng.NextGaussian() * miss);
+                }
+            }
+            if (m.Shell == null) return new Orders(new Steps(0, 0, m.Yaw), m.Pitch);
+        }
+        var to = m.Shell.Value - c.Pivot;
+        double yaw = Math.Atan2(to.X, -to.Z), pitch = SiegeMatch.PitchFor(c.Pivot, m.Shell.Value) ?? 0.3, turn = Balance.Dt * 1.2;
+        double left = Math.IEEERemainder(yaw - m.Yaw, Math.Tau);
+        m.Yaw += Math.Clamp(left, -turn, turn);
+        m.Pitch += Math.Clamp(pitch - m.Pitch, -turn, turn);
+        bool ready = c.Reload <= 0 && Math.Abs(left) < 0.01 && Math.Abs(pitch - m.Pitch) < 0.01;
+        if (ready || Math.Abs(Math.IEEERemainder(yaw - c.At.Yaw, Math.Tau)) > Balance.CannonTurn) m.Shell = null;
+        return new Orders(new Steps(0, 0, m.Yaw), m.Pitch, Fire: ready);
+    }
+
+    /// <summary>The first wall on the shortest way from the camp to the throne, or −1.</summary>
+    private int FirstWall()
+    {
+        var way = Way(_throne, through: true);
+        for (int p = _camp; way.Next[p] >= 0 && way.Next[p] != p; p = way.Next[p])
+            if (_paths.Between(_m.World, p, way.Next[p]) is >= 0 and var wall) return wall;
+        return -1;
+    }
+
+    /// <summary>The first wall on the shortest way to the throne; when that is out of the cannons' sight, any part of the front.</summary>
+    private Vec3 WallToBreak()
+    {
+        if (FirstWall() is >= 0 and var wall && _m.World.Blocks[wall].Middle.Z > Palace.HalfZ - 1) return _m.World.Blocks[wall].Middle;
+        var front = Enumerable.Range(0, _m.World.Blocks.Count).Where(i => _m.World.Stands(i) && _m.World.Blocks[i] is { Repairable: true } b
+            && Math.Abs(b.Middle.Z - Palace.HalfZ) < 0.5 && b.Middle.Y > 5).ToList();
+        return front.Count == 0 ? Palace.Throne : _m.World.Blocks[front[_rng.NextInt(front.Count)]].Middle;
+    }
+
+    /// <summary>A besieger in the open, the nearest first.</summary>
+    private Vec3? PeopleToHit(CannonState c)
+    {
+        var seen = _m.Fighters.Where(e => e.Alive && e.Side == SiegeSide.Attack && e.Body.Feet.Z > Palace.HalfZ + 3 && _m.World.Sees(c.Pivot + SiegeMatch.Direction(c.At.Yaw, 0) * 2.6, e.Chest))
+            .OrderBy(e => (e.Body.Feet - c.Pivot).Length).FirstOrDefault();
+        return seen == null ? null : seen.Body.Feet + (seen.Body.Velocity with { Y = 0 }) * ((seen.Body.Feet - c.Pivot).Length / Balance.CannonSpeed);
+    }
+
+    // ───────────── Rebuilding ─────────────
+
+    private Orders? Repair(Fighter f, Mind m)
+    {
+        if (_m.Stone < 60 || (m.Enemy >= 0 && (_m.Fighters[m.Enemy].Body.Feet - f.Body.Feet).Length < 25)) return null;
+        var world = _m.World;
+        if ((m.MendFor -= Balance.Dt) <= 0 || m.Mend < 0 || world.StrengthOf(m.Mend) >= world.Blocks[m.Mend].Strength)
+        {
+            // What lets the enemy in comes first, then the rest by distance; the garden wall is left to people
+            m.Mend = -1;
+            m.MendFor = 25;
+            if (_rng.NextInt(4) == 0) m.Hopeless.Clear();
+            double best = double.PositiveInfinity;
+            for (int i = 0; i < world.Blocks.Count; i++)
+            {
+                var b = world.Blocks[i];
+                if (!b.Repairable || world.StrengthOf(i) >= b.Strength || m.Hopeless.Contains(i) || b.Min.Y >= Palace.Roof || b.Middle.Z > Palace.HalfZ + 1 || (!world.Stands(i) && !world.Held(i))) continue;
+                double floor = Math.Floor((b.Min.Y + 0.2) / Palace.Storey) * Palace.Storey;
+                if (b.Min.Y > floor + 3) continue;
+                double d = (b.Middle - f.Body.Feet).Length + (world.Stands(i) ? 40 : 0) + _rng.Range(0, 5);
+                if (d < best) (m.Mend, best) = (i, d);
+            }
+            if (m.Mend < 0) return null;
+        }
+        var wall = world.Blocks[m.Mend];
+        var gap = wall.Middle - f.Eye;
+        // Close enough and in sight: turn to it and hold the key
+        if (wall.DistanceTo(f.Eye) < Balance.MendReach - 1.2 && Math.Abs(wall.Min.Y - f.Body.Feet.Y) < 3)
+        {
+            double wantYaw = Math.Atan2(gap.X, -gap.Z), wantPitch = Math.Atan2(gap.Y, Math.Max(0.1, gap.HorizontalLength)), turn = 6 * Balance.Dt;
+            m.Yaw += Math.Clamp(Math.IEEERemainder(wantYaw - m.Yaw, Math.Tau), -turn, turn);
+            m.Pitch += Math.Clamp(wantPitch - m.Pitch, -turn, turn);
+            // Stands clear of the hole
+            double back = wall.DistanceTo(f.Body.Feet with { Y = wall.Middle.Y }) < 0.7 ? -0.5 : 0;
+            return new Orders(new Steps(back, 0, m.Yaw), m.Pitch, Mend: true);
+        }
+        double foot = Math.Floor((wall.Min.Y + 0.2) / Palace.Storey) * Palace.Storey;
+        // From inside the house: the panel's middle, moved a little towards the middle of the castle
+        var stand = new Vec3(wall.Middle.X - Math.Sign(wall.Middle.X) * (wall.Size.X < 1.3 ? 1.6 : 0), foot, wall.Middle.Z - Math.Sign(wall.Middle.Z) * (wall.Size.Z < 1.3 ? 1.6 : 0));
+        int spot = _paths.Near(stand);
+        if (spot < 0 || _paths.Near(f.Body.Feet, Way(spot)) < 0)
+        {
+            m.Hopeless.Add(m.Mend);
+            m.Mend = -1;
+            return null;
+        }
+        return Fight(f, m, Way(spot));
+    }
+}

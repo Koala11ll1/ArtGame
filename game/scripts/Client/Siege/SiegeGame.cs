@@ -1,0 +1,461 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Artillery.Core;
+using Godot;
+using NightArtillery.Client.Models;
+using NightArtillery.Server;
+using static NightArtillery.Client.Localization;
+
+namespace NightArtillery.Client.Siege;
+
+/// <summary>
+/// The siege in first person against bots: shows a <see cref="SiegeMatch"/> and passes the player's keys to it.
+/// All rules are in Core.
+/// </summary>
+public partial class SiegeGame : Node3D
+{
+    private const float HipFov = 74, AimFov = 48;
+    /// <summary>Where the origin of the castle lies from the middle of the flat ground, so that the camp is on it too.</summary>
+    private static readonly Vector3 Offset = new(0, 0.05f, -31);
+
+    private App _app = null!;
+    private SiegeSide _side;
+    private ulong _seed;
+    private SiegeMatch _m = null!;
+    private Fighter Me => _m.Fighters[0];
+    private Node3D _world = null!;
+    private Camera3D _cam = null!;
+    private Node3D _gun = null!;
+    private OmniLight3D _flash = null!;
+    private MeshInstance3D _mend = null!, _landing = null!;
+    private readonly List<FighterView> _people = new();
+    private readonly List<(Node3D Turn, Node3D Barrel)> _cannons = new();
+    private readonly Dictionary<int, MeshInstance3D> _balls = new();
+    private readonly List<(MeshInstance3D Line, float Left)> _tracers = new();
+    private GpuParticles3D[] _puffs = [];
+    private int _puff, _shots;
+    private SiegeHud _hud = null!;
+    private PauseMenu _pause = null!;
+    private float _yaw, _pitch, _recoil, _kick, _bob, _aim, _eyes = 1.65f, _swayX, _swayY, _shake;
+    private Vector3 _before, _shown;
+    private double _due, _overFor;
+    private bool _use, _ended;
+    private string? _shotsDir;
+    private Input.MouseModeEnum? _mouse;
+
+    public static SiegeGame Create(App app, SiegeSide side, ulong seed, string? shotsDir = null) =>
+        new() { Name = "Siege", _app = app, _side = side, _seed = seed, _shotsDir = shotsDir, ProcessMode = ProcessModeEnum.Pausable };
+
+    public override void _Ready()
+    {
+        var s = _app.Settings;
+        // The pictures take their quality from the command line
+        var (style, fog, trees, quality) = _shotsDir != null ? (_app.Cli.Style, _app.Cli.VolumetricFog, _app.Cli.TreeDensity, _app.Cli.Quality) : (s.Style, s.VolumetricFog, s.TreeDensity, s.Quality);
+        _m = SiegeMatch.WithBots(_seed, s.Name, _side, ServerSession.BotNames);
+
+        AddChild(NightEnvironment.Create(fog, style));
+        var map = GameMap.Generate(7, style);
+        var terrain = TerrainRenderer.Create(map);
+        AddChild(terrain);
+        var middle = map.Spots[0].Position.ToGd();
+        AddChild(Vegetation.Create(map, terrain, trees, p => Mathf.Abs(p.X - middle.X) < 72 && p.Z - middle.Z is > -84 and < 84));
+        _world = new Node3D { Position = middle + Offset };
+        AddChild(_world);
+        _world.AddChild(PalaceView.Create(_m.World));
+        foreach (var c in _m.Cannons) _cannons.Add(SiegeModels.Cannon(_world, c.At));
+        foreach (var f in _m.Fighters.Skip(1))
+        {
+            var v = FighterView.Create(f, f.Side == _side, default);
+            _people.Add(v);
+            _world.AddChild(v);
+        }
+
+        _cam = new Camera3D { Fov = HipFov, Near = 0.05f, Far = 5000 };
+        _world.AddChild(_cam);
+        _cam.MakeCurrent();
+        _gun = new Node3D();
+        _cam.AddChild(_gun);
+        foreach (var mesh in new[] { SiegeModels.Rifle(own: true), SiegeModels.Arms() })
+            _gun.AddChild(new MeshInstance3D { Mesh = mesh, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        _gun.AddChild(_flash = new OmniLight3D { Position = SiegeModels.Muzzle, LightColor = new Color(1f, 0.7f, 0.35f), OmniRange = 9, LightEnergy = 0 });
+        _world.AddChild(_mend = new MeshInstance3D { Mesh = new BoxMesh(), MaterialOverride = Ghost(new Color(0.35f, 0.8f, 1f, 0.22f)), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false });
+        _world.AddChild(_landing = new MeshInstance3D { Mesh = new SphereMesh { Radius = 0.7f, Height = 1.4f }, MaterialOverride = Ghost(new Color(1f, 0.75f, 0.25f, 0.6f), through: true), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false });
+        _puffs = Enumerable.Range(0, 14).Select(_ =>
+        {
+            var p = Explosion.Smoke(5, 0.3f, 1.2f, new Color(0.55f, 0.52f, 0.48f), 0.8f);
+            p.Emitting = false;
+            _world.AddChild(p);
+            return p;
+        }).ToArray();
+
+        var ui = new CanvasLayer { Name = "UI" };
+        AddChild(ui);
+        ui.AddChild(_hud = SiegeHud.Create(_m));
+        ui.AddChild(FpsCounter.Create(() => _app.Settings.ShowFps));
+        ui.AddChild(_pause = PauseMenu.Create(_app));
+        _pause.SettingsChanged += lang =>
+        {
+            Graphics.Apply(this, _app.Settings.Quality);
+            if (lang) _pause.Relabel();
+        };
+        AddChild(new Audio.Ambience { Strength = 0.3f });
+
+        _m.Shot += OnShot;
+        _m.CannonFired += OnCannon;
+        _m.Burst += OnBurst;
+        _m.Hurt += OnHurt;
+        _m.Died += OnDied;
+        _m.Appeared += id => { if (id == 0) FaceMe(); };
+        _m.World.Changed += (block, fell) =>
+        {
+            var b = _m.World.Blocks[block];
+            if (!fell) Audio.Sfx.At(_world, Audio.SoundBank.Hammer, _world.ToGlobal(b.Middle.ToGd()), 14);
+        };
+        FaceMe();
+        Graphics.Apply(this, quality);
+        if (_shotsDir != null) _ = Pictures(_shotsDir);
+    }
+
+    public override void _ExitTree() => Input.MouseMode = Input.MouseModeEnum.Visible;
+
+    private static StandardMaterial3D Ghost(Color c, bool through = false) => new()
+    {
+        NoDepthTest = through,
+        AlbedoColor = c, Transparency = BaseMaterial3D.TransparencyEnum.Alpha, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+    };
+
+    private void FaceMe()
+    {
+        (_yaw, _pitch) = ((float)Me.Orders.Steps.Yaw, 0);
+        _before = _shown = Me.Body.Feet.ToGd();
+    }
+
+    // ───────────── Input ─────────────
+
+    private bool Playing => !_pause.Visible && _m.Winner == null && _shotsDir == null;
+
+    public override void _Input(InputEvent e)
+    {
+        if (e is not InputEventMouseMotion m || !Playing || Input.MouseMode != Input.MouseModeEnum.Captured) return;
+        float k = 0.0026f * _app.Settings.MouseSensitivity * Mathf.Lerp(1, 0.55f, _aim);
+        _yaw += m.Relative.X * k;
+        _pitch = Mathf.Clamp(_pitch - m.Relative.Y * k, -1.5f, 1.5f);
+        _swayX = Mathf.Clamp(_swayX - m.Relative.X * 0.00012f, -0.03f, 0.03f);
+        _swayY = Mathf.Clamp(_swayY + m.Relative.Y * 0.00012f, -0.03f, 0.03f);
+    }
+
+    public override void _UnhandledInput(InputEvent e)
+    {
+        if (e is not InputEventKey { Pressed: true, Echo: false } key) return;
+        if (key.Keycode == Key.Escape && !_pause.Visible)
+        {
+            _pause.Open();
+            GetViewport().SetInputAsHandled();
+        }
+        else if (key.PhysicalKeycode == Key.E) _use = true;
+        else if (key.Keycode == Key.F12) GetViewport().GetTexture().GetImage().SavePng($"user://screenshot_{Time.GetUnixTimeFromSystem():0}.png");
+    }
+
+    private Orders Keys()
+    {
+        static bool Down(Key k) => Input.IsPhysicalKeyPressed(k);
+        double Axis(Key plus, Key minus) => (Down(plus) ? 1 : 0) - (Down(minus) ? 1 : 0);
+        var steps = new Steps(Axis(Key.W, Key.S), Axis(Key.D, Key.A), _yaw, Down(Key.Shift) && _aim < 0.5f, Down(Key.Space), Down(Key.Ctrl) || Down(Key.C));
+        bool captured = Input.MouseMode == Input.MouseModeEnum.Captured;
+        var o = new Orders(steps, _pitch + _kick, captured && Input.IsMouseButtonPressed(MouseButton.Left), Down(Key.R), _use, Down(Key.E) && Me.Cannon < 0);
+        _use = false;
+        return o;
+    }
+
+    public override void _Process(double delta)
+    {
+        float dt = (float)delta;
+        var mouse = Playing ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible;
+        if (_mouse != mouse) Input.MouseMode = (_mouse = mouse).Value;
+
+        _due = Math.Min(_due + delta, 0.1);
+        while (_due >= Balance.Dt)
+        {
+            _due -= Balance.Dt;
+            if (Playing) Me.Orders = Keys();
+            else Me.Orders = new Orders(new Steps(0, 0, _yaw), _pitch);
+            _before = Me.Body.Feet.ToGd();
+            _m.Tick();
+        }
+        Look(dt);
+        Guns(dt);
+        Marks();
+        _hud.Tick(dt, _aim);
+        if (_m.Winner is { } winner && !_ended && (_overFor += delta) > 1.2)
+        {
+            _ended = true;
+            Audio.Sfx.Ui(winner == _side ? Audio.SoundBank.Victory : Audio.SoundBank.Defeat);
+            _hud.ShowEnd(winner == _side, () => _app.StartSiege(_side), () => _app.StartSiege(_side == SiegeSide.Attack ? SiegeSide.Defence : SiegeSide.Attack), () => _app.ShowMenu());
+        }
+    }
+
+    // ───────────── Own view ─────────────
+
+    private void Look(float dt)
+    {
+        if (_shotsDir != null) return;
+        bool serving = Me.Cannon >= 0;
+        _kick = Mathf.Max(0, _kick - dt * (_kick * 7 + 0.02f));
+        _shake = Mathf.Max(0, _shake - dt * 1.6f);
+        _aim = Mathf.MoveToward(_aim, Playing && !serving && Me.Alive && Me.Reloading <= 0 && Input.IsMouseButtonPressed(MouseButton.Right) ? 1 : 0, dt * 7);
+        _cam.Fov = Mathf.Lerp(HipFov, AimFov, Mathf.SmoothStep(0, 1, _aim));
+        _eyes = Mathf.Lerp(_eyes, (float)Me.Body.Eyes, 1 - Mathf.Exp(-dt * 14));
+
+        // Between two ticks, and smoothly over the single steps
+        var feet = _before.Lerp(Me.Body.Feet.ToGd(), (float)(_due / Balance.Dt));
+        _shown = new Vector3(feet.X, Mathf.Abs(feet.Y - _shown.Y) > 1.2f ? feet.Y : Mathf.Lerp(_shown.Y, feet.Y, 1 - Mathf.Exp(-dt * 24)), feet.Z);
+        float speed = Me.Body.Grounded ? (float)Me.Body.Velocity.HorizontalLength : 0, was = _bob;
+        _bob += dt * speed * 1.45f;
+        if (speed > 1 && !Me.Body.Crouched && Mathf.Floor(_bob / Mathf.Pi) != Mathf.Floor(was / Mathf.Pi))
+            Audio.Sfx.At(_world, Audio.SoundBank.Step, _world.ToGlobal(_shown), 3, speed > 5.5f ? -9 : -14, pitchJitter: 0.15f, maxDistance: 30);
+        var shake = new Vector3(GD.Randf() - 0.5f, GD.Randf() - 0.5f, 0) * _shake * 0.12f;
+        if (serving)
+        {
+            var c = _m.Cannons[Me.Cannon];
+            var dir = SiegeMatch.Direction(c.Yaw, 0).ToGd();
+            _cam.Position = c.Pivot.ToGd() - dir * 2.1f + Vector3.Up * 0.75f + shake;
+            _cam.Rotation = new Vector3((float)c.Pitch, -(float)c.Yaw, 0);
+            // What the mouse asks beyond the carriage's turn is forgotten, so that the way back answers at once
+            _yaw = (float)c.At.Yaw + Mathf.Clamp((float)Math.IEEERemainder(_yaw - c.At.Yaw, Math.Tau), -(float)Balance.CannonTurn, (float)Balance.CannonTurn);
+            _pitch = Mathf.Clamp(_pitch, (float)Balance.CannonLow, (float)Balance.CannonHigh);
+        }
+        else if (Me.Alive)
+        {
+            _cam.Position = _shown + new Vector3(0, _eyes + Mathf.Sin(_bob * 2) * 0.018f * Mathf.Min(1, speed / 4), 0) + shake;
+            _cam.Rotation = new Vector3(_pitch + _kick, -_yaw, 0);
+        }
+        else
+        {
+            _cam.Position = _cam.Position.Lerp(_shown + new Vector3(0, 0.35f, 0), 1 - Mathf.Exp(-dt * 6));
+            _cam.Rotation = _cam.Rotation.Lerp(new Vector3(0.1f, _cam.Rotation.Y, 1.1f), 1 - Mathf.Exp(-dt * 5));
+        }
+
+        // The rifle: from the hip or at the eye, away while running, reloading and building
+        _recoil = Mathf.Max(0, _recoil - dt * 9);
+        (_swayX, _swayY) = (_swayX * Mathf.Exp(-dt * 9), _swayY * Mathf.Exp(-dt * 9));
+        _gun.Visible = Me.Alive && !serving;
+        float reload = Me.Reloading > 0 ? Mathf.Sin(Mathf.Pi * Mathf.Clamp((float)(1 - Me.Reloading / Balance.RifleReload), 0, 1)) : 0;
+        float away = Mathf.Max(speed > 5.8f ? 0.7f : 0, Me.Mending >= 0 ? 1 : 0);
+        _away = Mathf.Lerp(_away, away, 1 - Mathf.Exp(-dt * 10));
+        var hip = Hip + new Vector3(Mathf.Sin(_bob) * 0.008f, -Mathf.Abs(Mathf.Cos(_bob)) * 0.008f, 0);
+        var at = hip.Lerp(new Vector3(0, -0.147f, -0.4f), Mathf.SmoothStep(0, 1, _aim)) + new Vector3(_swayX, _swayY, _recoil * 0.035f);
+        // Pulled in before a wall instead of sticking into it
+        var ahead = _m.World.Ray(Me.Eye, SiegeMatch.Direction(_yaw, _pitch), 1.05);
+        _near = Mathf.Lerp(_near, ahead is { } hit ? 1.05f - (float)hit.Distance : 0, 1 - Mathf.Exp(-dt * 16));
+        _gun.Position = at + new Vector3(0, -0.12f * _away - 0.1f * reload - 0.1f * _near, _near * 0.45f);
+        _gun.Rotation = new Vector3(_recoil * 0.03f - 0.5f * _away - 0.35f * reload + 0.3f * _near, 0.6f * _away, 0.45f * reload);
+        _flash.LightEnergy *= Mathf.Exp(-dt * 40);
+    }
+
+    /// <summary>The rifle held at the hip, from the eye.</summary>
+    private static readonly Vector3 Hip = new(0.17f, -0.19f, -0.48f);
+    private float _away, _near;
+
+    private void Guns(float dt)
+    {
+        for (int i = 0; i < _cannons.Count; i++)
+        {
+            var c = _m.Cannons[i];
+            var (turn, barrel) = _cannons[i];
+            turn.Rotation = new Vector3(0, -(float)c.Yaw, 0);
+            // Rolls back and is pushed forward again
+            float back = Mathf.Clamp((float)(c.Reload - Balance.CannonReload + 1), 0, 1);
+            turn.Position = c.At.Foot.ToGd() - SiegeMatch.Direction(c.Yaw, 0).ToGd() * (c.Reload <= Balance.CannonReload ? back * back * 0.5f : 0);
+            barrel.Rotation = new Vector3((float)c.Pitch, 0, 0);
+        }
+        foreach (var b in _m.Balls)
+        {
+            if (!_balls.TryGetValue(b.Id, out var mesh))
+                _world.AddChild(_balls[b.Id] = mesh = new MeshInstance3D { Mesh = new SphereMesh { Radius = 0.14f, Height = 0.28f, RadialSegments = 12, Rings = 6 }, MaterialOverride = Materials.Get("metal_dark") });
+            mesh.Position = b.At.ToGd();
+        }
+        foreach (int id in _balls.Keys.Where(id => _m.Balls.All(b => b.Id != id)).ToList())
+        {
+            _balls[id].QueueFree();
+            _balls.Remove(id);
+        }
+        for (int i = _tracers.Count - 1; i >= 0; i--)
+        {
+            var (line, left) = _tracers[i];
+            _tracers[i] = (line, left - dt);
+            if (left > 0) continue;
+            line.QueueFree();
+            _tracers.RemoveAt(i);
+        }
+    }
+
+    /// <summary>The wall being looked at with a builder's eye, and where the cannon would hit.</summary>
+    private void Marks()
+    {
+        int wall = Playing && Me.Alive && Me.Cannon < 0 && _side == SiegeSide.Defence ? _m.MendTarget(Me, _pitch) : -1;
+        _hud.Mendable = wall;
+        _mend.Visible = wall >= 0;
+        if (wall >= 0)
+        {
+            var b = _m.World.Blocks[wall];
+            _mend.Position = b.Middle.ToGd();
+            _mend.Scale = b.Size.ToGd() + Vector3.One * 0.06f;
+        }
+        _landing.Visible = Me.Cannon >= 0;
+        if (Me.Cannon < 0) return;
+        var c = _m.Cannons[Me.Cannon];
+        Vec3 at = c.Pivot, v = SiegeMatch.Direction(c.Yaw, c.Pitch) * Balance.CannonSpeed;
+        for (double t = 0, step = 0.05; t < 6; t += step)
+        {
+            var move = v * step;
+            double length = move.Length;
+            if ((at - c.Pivot).Length > 3.5 && _m.World.Ray(at, move * (1 / length), length) is { } hit)
+            {
+                at += move * (hit.Distance / length);
+                break;
+            }
+            at += move;
+            v -= new Vec3(0, Balance.CannonGravity * step, 0);
+        }
+        _landing.Position = at.ToGd();
+    }
+
+    // ───────────── What happens ─────────────
+
+    private void OnShot(int who, Vec3 from, Vec3 to, int hit, bool stopped)
+    {
+        var muzzle = who == 0 ? _cam.Transform * _gun.Transform * SiegeModels.Muzzle : _world.ToLocal(_people[who - 1].MuzzleAt);
+        Audio.Sfx.At(_world, Audio.SoundBank.Rifle, _world.ToGlobal(muzzle), who == 0 ? 10 : 14, who == 0 ? -10 : -7, pitchJitter: 0.1f, maxDistance: 700);
+        if (who == 0)
+        {
+            _recoil = 1;
+            _kick += 0.0065f;
+            _yaw += (GD.Randf() - 0.5f) * 0.006f;
+            _flash.LightEnergy = 3.5f;
+            if (hit >= 0) _hud.Marked(!_m.Fighters[hit].Alive);
+        }
+        var end = to.ToGd();
+        if (++_shots % 2 == 0 && muzzle.DistanceTo(end) > 4) Tracer(muzzle, end);
+        if (!stopped || hit >= 0 || _cam.Position.DistanceTo(end) > 60) return;
+        var p = _puffs[_puff++ % _puffs.Length];
+        p.Position = end;
+        p.Restart();
+    }
+
+    private static StandardMaterial3D? _tracer;
+
+    private void Tracer(Vector3 from, Vector3 to)
+    {
+        _tracer ??= new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(1f, 0.75f, 0.4f, 0.5f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha, BlendMode = BaseMaterial3D.BlendModeEnum.Add };
+        float length = from.DistanceTo(to);
+        var line = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.018f, 0.018f, length), Material = _tracer }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        _world.AddChild(line);
+        var up = Mathf.Abs((to - from).Normalized().Y) > 0.99f ? Vector3.Right : Vector3.Up;
+        line.Transform = new Transform3D(Basis.LookingAt(to - from, up), (from + to) / 2);
+        _tracers.Add((line, 0.045f));
+    }
+
+    private void OnCannon(int i)
+    {
+        var c = _m.Cannons[i];
+        var dir = SiegeMatch.Direction(c.Yaw, c.Pitch).ToGd();
+        var flash = MuzzleFlash.Create(0.35f);
+        flash.Position = c.Pivot.ToGd() + dir * 1.7f;
+        _world.AddChild(flash);
+        Audio.Sfx.At(_world, Audio.SoundBank.FireHeavy, _world.ToGlobal(flash.Position), 45, -3);
+        if (c.Gunner == 0) _shake = Mathf.Max(_shake, 0.7f);
+    }
+
+    private void OnBurst(Vec3 at)
+    {
+        var p = at.ToGd();
+        var burst = BallBurst.Create();
+        burst.Position = p;
+        _world.AddChild(burst);
+        float far = p.DistanceTo(_cam.Position);
+        Audio.Sfx.At(_world, Audio.SoundBank.BoomNear, _world.ToGlobal(p), 40, -4, delay: far / 340f);
+        _shake = Mathf.Max(_shake, Mathf.Clamp(1.3f - far / 28, 0, 1));
+    }
+
+    private void OnHurt(int who, int by, double damage)
+    {
+        if (who != 0) return;
+        var from = _m.Fighters[by].Body.Feet - Me.Body.Feet;
+        _hud.Hurt((float)Math.IEEERemainder(Math.Atan2(from.X, -from.Z) - _yaw, Math.Tau), (float)damage);
+        _shake = Mathf.Max(_shake, 0.25f);
+    }
+
+    private void OnDied(int who, int by, bool head)
+    {
+        _hud.Fell(_m.Fighters[by], _m.Fighters[who], head);
+        if (by == 0) Audio.Sfx.Ui(Audio.SoundBank.HitConfirm, -4);
+    }
+
+    // ───────────── Dev: pictures ─────────────
+
+    /// <summary>--siege-shots DIR: a walk round the castle and one battle, saved as PNG files.</summary>
+    private async Task Pictures(string dir)
+    {
+        try
+        {
+            DirAccess.MakeDirRecursiveAbsolute(dir);
+            async Task Frames(int n) { for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+            async Task Shot(string name, Vector3 from, Vector3 to, float fov = 74, bool gun = false, bool aimed = false)
+            {
+                if (_app.Cli.ShotsOnly is { } only && !only.Split(',').Any(name.StartsWith)) return;
+                _cam.Fov = fov;
+                _gun.Visible = gun;
+                _gun.Position = aimed ? new Vector3(0, -0.147f, -0.4f) : Hip;
+                _cam.LookAtFromPosition(_world.ToGlobal(from), _world.ToGlobal(to));
+                await Frames(2);
+                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                GetViewport().GetTexture().GetImage().SavePng($"{dir}/{name}.png");
+                GD.Print($"Saved {name}: {Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame)} draw calls, {Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame)} triangles");
+            }
+            void Step(double seconds) { for (int i = 0; i < seconds * 60 && _m.Winner == null; i++) _m.Tick(); }
+            float M = (float)Palace.Main + 1.65f, U = (float)Palace.Upper + 1.65f;
+            _hud.Visible = false;
+            await Frames(4);
+            await Shot("01_front", new(38, 26, 98), new(0, 9, 10), 60);
+            await Shot("02_camp", new(-8, 1.7f, 97), new(0, 6, 40), gun: true);
+            await Shot("03_hall", new(0, M, 8), new(0, M + 1.2f, -20), gun: true);
+            await Shot("04_gallery", new(-13, U, 8), new(6, U - 2.5f, -16));
+            await Shot("05_entrance", new(8, M, 24), new(-8, M + 2, 12));
+            await Shot("06_library", new(-18.5f, M, -8), new(-33, M, -22));
+            await Shot("07_ballroom", new(17.5f, U, 2), new(32, U - 0.5f, -22));
+            await Shot("08_crypt", new(0, 1.7f, 8), new(-4, 1.4f, -20));
+            await Shot("09_kitchen", new(18, M, 10), new(30, M - 0.6f, 24));
+            await Shot("10_chapel", new(-26, M, 11.5f), new(-26, M, 24));
+            await Shot("11_roof", new(-33, (float)Palace.Roof + 1.7f, 23), new(10, (float)Palace.Roof + 1, 10));
+            await Shot("12_tower", new(-37.4f, U - 5.5f + 0.2f, 20), new(-41.5f, U - 5.5f + 0.4f, 23.5f), 85);
+            await Shot("17_aim", new(0, M, 8), new(0, M, -20), AimFov, gun: true, aimed: true);
+            Step(40);
+            _hud.Visible = true;
+            await Frames(8);
+            var fight = _m.Fighters.Where(f => f.Alive && f.Side == SiegeSide.Attack && f.Cannon < 0).OrderBy(f => f.Body.Feet.Z).FirstOrDefault() ?? Me;
+            var at = fight.Body.Feet.ToGd();
+            await Shot("13_battle", at + new Vector3(4, 2.6f, 6), at + new Vector3(0, 1.2f, -2));
+            Step(50);
+            _hud.Visible = false;
+            await Frames(14);
+            await Shot("14_broken", new(12, 9, 62), new(0, 7, 26), 60);
+            var hole = Enumerable.Range(0, _m.World.Blocks.Count).FirstOrDefault(i => !_m.World.Stands(i) && _m.World.Blocks[i] is { Stuff: Stuff.Stone } b && Math.Abs(b.Middle.Z - Palace.HalfZ) < 1 && b.Middle.Y < 8 && b.Middle.Y > 5);
+            var inside = _m.World.Blocks[hole].Middle.ToGd();
+            await Shot("15_breach", inside + new Vector3(2, 0.4f, -7), inside);
+            var man = _m.Fighters.Skip(1).First(f => f.Alive && f.Cannon < 0);
+            var stands = man.Body.Feet.ToGd();
+            await Shot("18_man", stands + SiegeMatch.Direction(man.Orders.Steps.Yaw + 0.6, 0).ToGd() * 2.2f + Vector3.Up * 1.6f, stands + Vector3.Up * 1.1f, 60);
+            var gunner = _m.Fighters.FirstOrDefault(f => f.Cannon >= 4);
+            var c = _m.Cannons[gunner?.Cannon ?? 5].At.Foot.ToGd();
+            await Shot("16_cannon", c + new Vector3(3, 2, 4), c + new Vector3(0, 1, -2));
+            GetTree().Quit();
+        }
+        catch (Exception e)
+        {
+            GD.PushError($"Pictures failed: {e}");
+            GetTree().Quit(1);
+        }
+    }
+}

@@ -29,6 +29,9 @@ public static class UiShots
             menu.OpenForm(settings: false);
             await Frames(6);
             Shot("menu_new_game");
+            menu.OpenSiege();
+            await Frames(6);
+            Shot("menu_siege");
             menu.OpenAchievements();
             await Frames(6);
             Shot("menu_achievements");
