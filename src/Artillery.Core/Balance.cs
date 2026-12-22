@@ -347,7 +347,24 @@ public static class Balance
         [BotSkill.Hard] = new(ErrorDecay: 0.68, Scatter: 18, WindMin: 0.65, WindMax: 0.95, Forget: 0.02, Slack: 0.4, Infantry: 0.65),
         [BotSkill.Veteran] = new(ErrorDecay: 0.55, Scatter: 6, WindMin: 0.8, WindMax: 1.0, Forget: 0.0, Slack: 0.0, Infantry: 0.75),
     };
+
+    /// <summary>
+    /// How a bot of each <see cref="BotSkill"/> fights in a siege. Reaction: seconds from seeing an enemy to the first shot.
+    /// FirstError: how far off it aims at first, radians (times 1–2). Steady: the error that always stays. Settle: how much
+    /// better it gets per second. Turn: how fast it turns, radians per second. Shell: how far a cannon shot strays, share of the distance.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<BotSkill, SiegeBotStats> SiegeBotSkills = new Dictionary<BotSkill, SiegeBotStats>
+    {
+        [BotSkill.Recruit] = new(Reaction: 1.0, FirstError: 0.16, Steady: 0.05, Settle: 0.035, Turn: 4, Shell: 0.04),
+        [BotSkill.Easy] = new(Reaction: 0.7, FirstError: 0.12, Steady: 0.03, Settle: 0.05, Turn: 5.5, Shell: 0.028),
+        [BotSkill.Normal] = new(Reaction: 0.45, FirstError: 0.09, Steady: 0.016, Settle: 0.07, Turn: 7, Shell: 0.018),
+        [BotSkill.Hard] = new(Reaction: 0.32, FirstError: 0.07, Steady: 0.011, Settle: 0.1, Turn: 9, Shell: 0.012),
+        [BotSkill.Veteran] = new(Reaction: 0.2, FirstError: 0.045, Steady: 0.007, Settle: 0.15, Turn: 12, Shell: 0.007),
+    };
 }
+
+/// <summary>How a siege bot sees, aims and turns; see <see cref="Balance.SiegeBotSkills"/>.</summary>
+public sealed record SiegeBotStats(double Reaction, double FirstError, double Steady, double Settle, double Turn, double Shell);
 
 /// <summary>Weapon stats after the player's upgrades.</summary>
 public readonly record struct WeaponStats(

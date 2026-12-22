@@ -107,9 +107,9 @@ public sealed partial class SiegeMatch
         return seats;
     }
 
-    public SiegeMatch(ulong seed, IReadOnlyList<SiegeSeat> seats, SiegeMapId map = SiegeMapId.Palace) : this(seed, seats, map, -1) { }
+    public SiegeMatch(ulong seed, IReadOnlyList<SiegeSeat> seats, SiegeMapId map = SiegeMapId.Palace, BotSkill skill = BotSkill.Normal) : this(seed, seats, map, -1, skill) { }
 
-    private SiegeMatch(ulong seed, IReadOnlyList<SiegeSeat> seats, SiegeMapId map, int you)
+    private SiegeMatch(ulong seed, IReadOnlyList<SiegeSeat> seats, SiegeMapId map, int you, BotSkill skill = BotSkill.Normal)
     {
         World = SiegeMap.Create(map);
         You = you;
@@ -117,7 +117,7 @@ public sealed partial class SiegeMatch
         Cannons = World.Cannons.Select(c => new CannonState { At = c, Yaw = c.Yaw, Reload = Balance.CannonsReadyIn }).ToArray();
         foreach (var s in seats) _fighters.Add(new Fighter { Id = _fighters.Count, Name = s.Name, Side = s.Side, Group = s.Group, IsBot = s.Bot });
         if (you >= 0) return;
-        _bots = new SiegeBots(this, new Rng(Rng.Hash(seed, 0xB075)));
+        _bots = new SiegeBots(this, new Rng(Rng.Hash(seed, 0xB075)), Balance.SiegeBotSkills[skill]);
         foreach (var f in _fighters) Appear(f);
         World.Changed += OnFell;
         Remember();
@@ -142,21 +142,22 @@ public sealed partial class SiegeMatch
 
     /// <summary>The local player on one side; bots take all the other places on both.</summary>
     public static SiegeMatch WithBots(ulong seed, string name, SiegeSide side, SiegeMapId map = SiegeMapId.Palace)
-    {
-        return WithBots(seed, new[] { new SiegeSeat(name, side, 0, false) }, map);
-    }
+        => WithBots(seed, new[] { new SiegeSeat(name, side, 0, false) }, map);
 
-    /// <summary>These people first, in this order; bots fill every group up.</summary>
-    public static SiegeMatch WithBots(ulong seed, IReadOnlyList<SiegeSeat> people, SiegeMapId map = SiegeMapId.Palace)
+    /// <summary>These people first, in this order; bots fill the groups up one after another, as many as there are to be.</summary>
+    public static SiegeMatch WithBots(ulong seed, IReadOnlyList<SiegeSeat> people, SiegeMapId map = SiegeMapId.Palace, SiegeBotCount bots = default, BotSkill skill = BotSkill.Normal)
     {
         var names = new Queue<string>(BotNames.Where(n => people.All(p => !string.Equals(p.Name, n, StringComparison.OrdinalIgnoreCase))));
         var seats = people.ToList();
         var first = people.Count > 0 ? people[0].Side : SiegeSide.Defence;
         foreach (var side in new[] { first, Other(first) })
+        {
+            int left = bots.Beside(people.Count(p => p.Side == side), side);
             for (int g = 0; g < Balance.GroupsPerSide; g++)
-                for (int n = people.Count(p => p.Side == side && p.Group == g); n < Balance.GroupSize; n++)
+                for (int n = people.Count(p => p.Side == side && p.Group == g); n < Balance.GroupSize && left > 0; n++, left--)
                     seats.Add(new SiegeSeat(names.TryDequeue(out var name) ? name : $"Bot {seats.Count}", side, g, true));
-        return new SiegeMatch(seed, seats, map);
+        }
+        return new SiegeMatch(seed, seats, map, skill);
     }
 
     public static SiegeSide Other(SiegeSide side) => side == SiegeSide.Attack ? SiegeSide.Defence : SiegeSide.Attack;

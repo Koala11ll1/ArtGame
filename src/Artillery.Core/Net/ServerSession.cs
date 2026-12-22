@@ -245,6 +245,7 @@ public sealed partial class ServerSession
                 SetBotSkill(s.BotSkill);
                 SetMode(s.Mode);
                 SetSiegeMap(s.Map);
+                SetSiegeBots(s.Bots);
                 break;
             case StartRequest when p == Leader && Current == Phase.Lobby && Lobby().Problem() == StartProblem.None:
                 StartMatch();
@@ -472,6 +473,15 @@ public sealed partial class ServerSession
         if (Current == Phase.Lobby) BroadcastLobby();
     }
 
+    /// <summary>How many bots fight in the next siege.</summary>
+    public SiegeBotCount SiegeBots { get; private set; }
+    public void SetSiegeBots(SiegeBotCount bots)
+    {
+        if (SiegeBots == bots) return;
+        SiegeBots = bots;
+        if (Current == Phase.Lobby) BroadcastLobby();
+    }
+
     /// <summary>Starts the match with everyone in the lobby plus bots. Returns false if nobody is there.</summary>
     public bool StartMatch()
     {
@@ -638,7 +648,7 @@ public sealed partial class ServerSession
 
     private LobbyInfo Lobby() => new(ServerName, FillTo,
         _peers.Where(x => x.Name != null).Select(x => new LobbyPlayer(x.Name!, x.Ready, x == Leader, (x.Commander ?? x).Team, x.Look, x.Commander?.Name ?? "", x.Side, x.Group)).ToArray(),
-        -1, Style, BotSkill, Mode, SiegeMap);
+        -1, Style, BotSkill, Mode, SiegeMap, SiegeBots);
 
     private void Send(Peer p, NetMessage m) => _out.Add((p.Id, m));
 }

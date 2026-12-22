@@ -7,7 +7,8 @@ namespace Artillery.Core;
 /// </summary>
 internal sealed class SiegeBots
 {
-    private const double Sight = 75, Reaction = 0.45;
+    private const double Sight = 75;
+    private readonly SiegeBotStats _skill;
     private readonly SiegeMatch _m;
     private readonly Rng _rng;
     private readonly SiegePaths _paths;
@@ -37,9 +38,10 @@ internal sealed class SiegeBots
         public readonly HashSet<int> Hopeless = new();
     }
 
-    public SiegeBots(SiegeMatch match, Rng rng)
+    public SiegeBots(SiegeMatch match, Rng rng, SiegeBotStats skill)
     {
         _m = match;
+        _skill = skill;
         var map = match.World;
         _paths = SiegePaths.Of(map.Id);
         _rng = rng;
@@ -86,17 +88,19 @@ internal sealed class SiegeBots
         _intruders = _m.Fighters.Any(f => f.Alive && f.Side == SiegeSide.Attack && In(_m.World.Heart, f.Body.Feet));
         int gunners = 0, builders = 0, guards = 0;
         bool open = FirstWall() < 0;
-        int side = _m.Fighters.Count(f => f.Side == SiegeSide.Defence), crews = Math.Clamp(_m.Fighters.Count(f => f.Side == SiegeSide.Attack) / 6, 2, 3);
+        int side = _m.Fighters.Count(f => f.Side == SiegeSide.Defence), attackers = _m.Fighters.Count(f => f.Side == SiegeSide.Attack);
+        // A handful cannot spare many hands: someone has to go for the throne, or stand by it
+        int crews = attackers < 6 ? 1 : Math.Clamp(attackers / 6, 2, 3), batteries = side < 3 ? 0 : side < 6 ? 1 : 2, masons = side < 3 ? 0 : Math.Max(1, side / 6);
         for (int i = 0; i < _minds.Length; i++)
         {
             if (_minds[i] is not { } mind) continue;
             var f = _m.Fighters[i];
-            int want = f.Side == SiegeSide.Attack ? open ? 1 : crews : 2;
+            int want = f.Side == SiegeSide.Attack ? !open ? crews : attackers < 6 ? 0 : 1 : batteries;
             // The roles go by order on the side, whether alive or not, so that nobody drops a task to replace the dead
             bool gunner = f.Side == SiegeSide.Attack ? _m.Fighters.Count(o => o.IsBot && o.Side == f.Side && o.Id < i) < want : gunners++ < want;
-            bool builder = f.Side == SiegeSide.Defence && !gunner && builders++ < Math.Max(1, side / 6);
+            bool builder = f.Side == SiegeSide.Defence && !gunner && builders++ < masons;
             bool guard = f.Side == SiegeSide.Defence && !gunner && !builder && guards++ < Math.Max(1, side / 3);
-            if (f.Alive) f.Orders = Decide(f, mind, gunner, gunners == 2, builder, guard);
+            if (f.Alive) f.Orders = Decide(f, mind, gunner, gunners == batteries, builder, guard);
             else mind.Waited = 0;
         }
     }
@@ -183,7 +187,7 @@ internal sealed class SiegeBots
             double ahead = (to.X * Math.Sin(m.Yaw) - to.Z * Math.Cos(m.Yaw)) / Math.Max(0.1, to.HorizontalLength);
             if (d < near && (ahead > 0.2 || d < 9) && _m.World.Sees(f.Eye, e.Chest)) (best, near) = (e.Id, d);
         }
-        if (best != m.Enemy) (m.SeenFor, m.AimError, m.AimTurn) = (0, _rng.Range(0.09, 0.18), _rng.Range(0, Math.Tau));
+        if (best != m.Enemy) (m.SeenFor, m.AimError, m.AimTurn) = (0, _rng.Range(_skill.FirstError, _skill.FirstError * 2), _rng.Range(0, Math.Tau));
         m.Enemy = best;
     }
 
@@ -211,14 +215,14 @@ internal sealed class SiegeBots
         if (m.Enemy >= 0 && _m.Fighters[m.Enemy] is { Alive: true } e)
         {
             m.SeenFor += dt;
-            m.AimError = Math.Max(0.016, m.AimError - 0.07 * dt);
+            m.AimError = Math.Max(_skill.Steady, m.AimError - _skill.Settle * dt);
             m.AimTurn += dt * 2.3;
             var to = e.Chest - f.Eye;
             wantYaw = Math.Atan2(to.X, -to.Z) + Math.Cos(m.AimTurn) * m.AimError;
             wantPitch = Math.Atan2(to.Y, to.HorizontalLength) + Math.Sin(m.AimTurn * 1.3) * m.AimError * 0.5;
             m.Burst -= dt;
             if (m.Burst < -_rng.Range(0.3, 0.7)) m.Burst = _rng.Range(0.3, 0.8);
-            fire = m.SeenFor > Reaction && m.Burst > 0 && Math.Abs(Math.IEEERemainder(wantYaw - m.Yaw, Math.Tau)) < 0.12;
+            fire = m.SeenFor > _skill.Reaction && m.Burst > 0 && Math.Abs(Math.IEEERemainder(wantYaw - m.Yaw, Math.Tau)) < 0.12;
             // Sidesteps in a fight; the besiegers keep pressing on
             if ((m.Strafe -= dt) < -1) m.Strafe = 1;
             double side = m.Strafe > 0 ? 1 : -1, press = f.Side == SiegeSide.Attack || way == null ? 0.7 : 0.25;
@@ -230,7 +234,7 @@ internal sealed class SiegeBots
             (wantYaw, wantPitch) = (Math.Atan2(to.X, -to.Z), Math.Atan2(to.Y, to.HorizontalLength));
             fire = Math.Abs(Math.IEEERemainder(wantYaw - m.Yaw, Math.Tau)) < 0.05 && Math.Abs(wantPitch - m.Pitch) < 0.05;
         }
-        double turn = (m.Enemy >= 0 ? 7 : 9) * dt;
+        double turn = (m.Enemy >= 0 ? _skill.Turn : 9) * dt;
         m.Yaw += Math.Clamp(Math.IEEERemainder(wantYaw - m.Yaw, Math.Tau), -turn, turn);
         m.Pitch += Math.Clamp(wantPitch - m.Pitch, -turn, turn);
 
@@ -262,7 +266,7 @@ internal sealed class SiegeBots
                 m.Shell = f.Side == SiegeSide.Attack ? WallToBreak() : PeopleToHit(c);
                 if (m.Shell is { } t)
                 {
-                    double miss = (t - c.Pivot).Length * 0.018;
+                    double miss = (t - c.Pivot).Length * _skill.Shell;
                     m.Shell = t + new Vec3(_rng.NextGaussian() * miss, _rng.NextGaussian() * miss * 0.6, _rng.NextGaussian() * miss);
                 }
             }

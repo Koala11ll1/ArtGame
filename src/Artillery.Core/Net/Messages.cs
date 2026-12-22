@@ -21,7 +21,17 @@ public sealed record AimMsg(double Azimuth, double Distance) : NetMessage;
 /// <summary>A point on the map for the whole side. The server fills in who set it.</summary>
 public sealed record MarkMsg(string From, double X, double Z) : NetMessage;
 /// <summary>Lobby, leader only: map, bots and rules of the next match.</summary>
-public sealed record SetUpMatch(MapStyle Style, BotSkill BotSkill, GameMode Mode = GameMode.Battle, SiegeMapId Map = SiegeMapId.Palace) : NetMessage;
+/// <param name="Bots">Siege only.</param>
+public sealed record SetUpMatch(MapStyle Style, BotSkill BotSkill, GameMode Mode = GameMode.Battle, SiegeMapId Map = SiegeMapId.Palace, SiegeBotCount Bots = default) : NetMessage;
+
+/// <summary>Siege: at most this many bots on each side; people come first. Counted down from a full side, so that the default fills it up.</summary>
+public readonly record struct SiegeBotCount(int FewerDefenders, int FewerAttackers)
+{
+    public static SiegeBotCount Of(int defenders, int attackers) => new(Balance.FightersPerSide - defenders, Balance.FightersPerSide - attackers);
+    public int Of(SiegeSide side) => Balance.FightersPerSide - (side == SiegeSide.Defence ? FewerDefenders : FewerAttackers);
+    /// <summary>Bots that really play beside so many people.</summary>
+    public int Beside(int people, SiegeSide side) => Math.Clamp(Of(side), 0, Math.Max(0, Balance.FightersPerSide - people));
+}
 /// <summary>Lobby, leader only: start the match if <see cref="LobbyInfo.Problem"/> allows it.</summary>
 public sealed record StartRequest : NetMessage;
 /// <summary>Leader only, lobby or match: this person goes and stays out for a while.</summary>
@@ -58,7 +68,7 @@ public sealed record LobbyPlayer(string Name, bool Ready, bool IsLeader, Team Te
     SiegeSide Side = SiegeSide.Defence, int Group = 0);
 public enum StartProblem { None, NotReady, NoOpponents, TooManyCastles, TooManyPeople }
 /// <param name="FillTo">The match is filled with bots up to this many players.</param>
-public sealed record LobbyInfo(string ServerName, int FillTo, LobbyPlayer[] Players, int You, MapStyle Style = default, BotSkill BotSkill = BotSkill.Normal, GameMode Mode = GameMode.Battle, SiegeMapId Map = SiegeMapId.Palace) : NetMessage
+public sealed record LobbyInfo(string ServerName, int FillTo, LobbyPlayer[] Players, int You, MapStyle Style = default, BotSkill BotSkill = BotSkill.Normal, GameMode Mode = GameMode.Battle, SiegeMapId Map = SiegeMapId.Palace, SiegeBotCount Bots = default) : NetMessage
 {
     /// <summary>Players with a castle of their own (the others serve in one of these).</summary>
     public IEnumerable<LobbyPlayer> Castles => Players.Where(p => p.CrewOf.Length == 0);
@@ -66,12 +76,16 @@ public sealed record LobbyInfo(string ServerName, int FillTo, LobbyPlayer[] Play
     /// <summary>People the next match has room for.</summary>
     public int Places => Mode == GameMode.Siege ? Balance.FightersPerSide * 2 : Balance.MaxPlayers;
 
+    /// <summary>Siege.</summary>
+    public int PeopleOn(SiegeSide side) => Players.Count(p => p.Side == side);
+    public int BotsOn(SiegeSide side) => Bots.Beside(PeopleOn(side), side);
+
     /// <summary>What keeps the leader from starting. The leader starts the match, so they need not be ready.</summary>
     public StartProblem Problem()
     {
         if (Players.Any(p => !p.Ready && !p.IsLeader)) return StartProblem.NotReady;
         if (Players.Length > Places) return StartProblem.TooManyPeople;
-        if (Mode == GameMode.Siege) return StartProblem.None;
+        if (Mode == GameMode.Siege) return Enum.GetValues<SiegeSide>().Any(s => PeopleOn(s) + BotsOn(s) == 0) ? StartProblem.NoOpponents : StartProblem.None;
         if (Mode == GameMode.Waves) return Castles.Count() > Balance.MaxWaveDefenders ? StartProblem.TooManyCastles : StartProblem.None;
         var castles = Castles.ToList();
         bool bots = FillTo > castles.Count;
