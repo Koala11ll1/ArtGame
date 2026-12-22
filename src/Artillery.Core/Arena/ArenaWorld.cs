@@ -223,17 +223,20 @@ public partial class ArenaWorld
             .Where(i => _blocks[i].Strength > 0 && _blocks[i].DistanceTo(p) < radius).Order().ToList();
 
     /// <summary>Breakable walls and things a body here would touch, standing or not.</summary>
-    /// <param name="frame">With what carries the house, and stairs and towers.</param>
-    internal IEnumerable<int> InTheWay(double x, double z, double radius, double low, double high, bool frame = false)
+    internal IEnumerable<int> InTheWay(double x, double z, double radius, double low, double high)
     {
-        foreach (int i in frame ? (IEnumerable<int>)Around(new Block(Stuff.Stone, new(x - radius, low, z - radius), new(x + radius, high, z + radius))) : Near(x, z))
+        foreach (int i in Near(x, z))
         {
             var b = _blocks[i];
-            if (b.Strength <= 0 || b.Frame && !frame || b.Max.Y <= low || b.Min.Y >= high) continue;
+            if (b.Strength <= 0 || b.Frame || b.Max.Y <= low || b.Min.Y >= high) continue;
             double dx = Outside(x, b.Min.X, b.Max.X), dz = Outside(z, b.Min.Z, b.Max.Z);
             if (dx * dx + dz * dz < radius * radius) yield return i;
         }
     }
+
+    /// <summary>Everything breakable that reaches into a box, standing or not, stairs and towers too.</summary>
+    internal int[] Filling(Vec3 min, Vec3 max) => Around(new Block(Stuff.Stone, min, max))
+        .Where(i => _blocks[i] is { Strength: > 0 } b && b.Min.X < max.X && b.Max.X > min.X && b.Min.Y < max.Y && b.Max.Y > min.Y && b.Min.Z < max.Z && b.Max.Z > min.Z).Order().ToArray();
 
     // ───────────── Bullets ─────────────
 

@@ -25,6 +25,15 @@ public sealed class SiegePaths
     /// <summary>A map is always the same, so its paths are made once.</summary>
     public static SiegePaths Of(SiegeMapId id) => Shared[(int)id].Value;
 
+    /// <summary>
+    /// Works the paths out ahead of the battle, in the background: it takes a second or more, and a host that stands still
+    /// that long at the start loses everyone who is connected.
+    /// </summary>
+    public static void Prepare(SiegeMapId id)
+    {
+        if (Enum.IsDefined(id) && !Shared[(int)id].IsValueCreated) Task.Run(() => Of(id));
+    }
+
     public int Count => _points.Count;
     public Vec3 this[int point] => _points[point];
 
@@ -81,8 +90,11 @@ public sealed class SiegePaths
             {
                 double x = from.X + dx * Grid, z = from.Z + dz * Grid, y = from.Y;
                 if (Math.Abs(x) > SiegeMap.EdgeX - 1 || z < SiegeMap.EdgeNorth + 1 || z > SiegeMap.EdgeSouth - 1) continue;
+                // Mostly the way is known already
+                var (kx, _, kz) = KeyOf(new Vec3(x, 0, z));
+                if (_steps[at].Any(s => KeyOf(_points[s.To]) is var k && k.Item1 == kx && k.Item3 == kz)) continue;
                 bool ok = true;
-                var blocks = new SortedSet<int>();
+                double low = y, high = y;
                 for (int i = 1; i <= 5 && ok; i++)
                 {
                     double px = from.X + (x - from.X) * i / 5, pz = from.Z + (z - from.Z) * i / 5, qx = px, qz = pz;
@@ -90,11 +102,12 @@ public sealed class SiegePaths
                     ok = p.PushOut(ref qx, ref qz, Balance.BodyRadius, y + Balance.StepUp, y + Balance.BodyHeight) && Math.Abs(px - qx) + Math.Abs(pz - qz) < 1e-9
                         && floor >= y - Balance.StepUp && p.CeilingAt(px, pz, 0.3, floor + 1) >= floor + Balance.BodyHeight;
                     y = floor;
-                    blocks.UnionWith(p.InTheWay(px, pz, Balance.BodyRadius, y + Balance.StepUp, y + Balance.BodyHeight, frame: true));
+                    (low, high) = (Math.Min(low, y), Math.Max(high, y));
                 }
                 if (!ok) continue;
-                int to = Point(new Vec3(x, y, z));
-                if (_steps[at].All(s => s.To != to)) _steps[at].Add(new Step(to, blocks.ToArray()));
+                double r = Balance.BodyRadius;
+                _steps[at].Add(new Step(Point(new Vec3(x, y, z)), p.Filling(new(Math.Min(from.X, x) - r, low + Balance.StepUp, Math.Min(from.Z, z) - r),
+                    new(Math.Max(from.X, x) + r, high + Balance.BodyHeight, Math.Max(from.Z, z) + r))));
             }
         }
     }

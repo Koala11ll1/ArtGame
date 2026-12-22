@@ -81,6 +81,18 @@ public class SiegeRuinTests
         Assert.True(m.Capture > 0);
     }
 
+    [Theory, MemberData(nameof(Maps))]
+    public void PathsLeadOverTheGroundUnderTheWalls(SiegeMapId id)
+    {
+        // What the host works out ahead in the lobby is the same thing the battle uses
+        SiegePaths.Prepare(id);
+        var (paths, w) = (SiegePaths.Of(id), SiegeMap.Create(id));
+        Assert.Same(paths, SiegePaths.Of(id));
+        Level(w);
+        var way = paths.To(w, paths.Near(w.ThroneNow), false);
+        Assert.All(w.Attack, s => Assert.True(paths.Near(s.Feet, way) >= 0, $"{s.Feet}"));
+    }
+
     [Fact]
     public void PillarsCarryTheCeiling()
     {
