@@ -25,6 +25,7 @@ public partial class BaseView : Node3D
     private RuinModel? _fort;
     private Node3D? _scaffold;
     private int _scaffoldLevel;
+    public SentryView Sentries = null!;
     public WallView Walls = null!;
     private List<(Vector3 at, Vector3 inward)> _workSpots = new();
     private int _workVersion = -1;
@@ -38,7 +39,7 @@ public partial class BaseView : Node3D
         v.Castle = CastleModel.Build(team, Rng.Hash(seed, (ulong)(playerId * 7919 + 13)), look, night);
         v.AddChild(v.Castle);
         v.AddChild(v.Walls = WallView.Create(v.Ruins, team, look));
-        v.AddChild(SentryView.Create(team, (ulong)(playerId * 31 + 5), v.Ruins, look));
+        v.AddChild(v.Sentries = SentryView.Create(team, (ulong)(playerId * 31 + 5), v.Ruins, look));
         v.Crew = CrewView.Create(team, look);
         v.AddChild(v.Crew);
         v.Ammo = AmmoView.Create(team, look);
@@ -198,6 +199,7 @@ public partial class Battlefield : Node3D
     private readonly Dictionary<(int shot, int shell), ShellView> _shells = new();
     private readonly Queue<Node3D> _craters = new();
     private Vector3 _lastImpact;
+    private SquadView _squads = null!;
     public CameraRig? Camera;
     /// <summary>Show every base regardless of fog (debug, screenshots).</summary>
     public bool RevealAll;
@@ -220,6 +222,7 @@ public partial class Battlefield : Node3D
         {
             Position = new Vector3(0, 5.5f, 0), LightColor = new Color(1f, 0.82f, 0.6f), LightEnergy = 7f, OmniRange = 19,
         });
+        b.AddChild(b._squads = SquadView.Create(match, localId));
         b.SyncBases();
         return b;
     }
@@ -250,7 +253,7 @@ public partial class Battlefield : Node3D
         man.Rotation = new Vector3(0, Random.Shared.NextSingle() * Mathf.Tau, 0);
         var fall = man.CreateTween();
         fall.TweenProperty(man, "rotation:x", -Mathf.Pi / 2, 0.5f).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.In);
-        fall.Parallel().TweenProperty(man, "position:y", 0.3f, 0.5f);
+        fall.Parallel().TweenProperty(man, "position:y", at.Y + 0.3f, 0.5f);
         fall.TweenInterval(8);
         fall.TweenCallback(Callable.From(man.QueueFree));
     }
@@ -335,6 +338,18 @@ public partial class Battlefield : Node3D
             case BaseDamaged d when IsVisibleToLocal(d.TargetId): // always after the impact that did it
                 _bases[d.TargetId].Hit(_lastImpact, _match.Player(d.TargetId), d.HpLeft, d.WallHpLeft);
                 break;
+            case SquadVolley v when IsVisibleToLocal(v.TargetId):
+            {
+                // The breach opens where the squad stands
+                var castle = _bases[v.TargetId].Position;
+                var from = _match.Squads.FirstOrDefault(q => q.Id == v.SquadId) is { } q ? new Vector3((float)q.Position.X, 0, (float)q.Position.Z) : castle + Vector3.Back;
+                var side = ((from - castle) with { Y = 0 }).Normalized() * (float)Balance.WallHalf;
+                _bases[v.TargetId].Hit(castle + side, _match.Player(v.TargetId), v.HpLeft, v.WallHpLeft);
+                break;
+            }
+            case GuardKilled g when _bases[g.TargetId].Visible:
+                Fallen(_bases[g.TargetId], ColorOf(_match, _match.Player(g.TargetId)), Models.Outfit.Sentry, _bases[g.TargetId].Sentries.PlaceOf(g.Guards));
+                break;
             case BaseDestroyed d:
             {
                 var v = _bases[d.TargetId];
@@ -349,6 +364,7 @@ public partial class Battlefield : Node3D
                 break;
             }
         }
+        _squads.OnEvent(e);
         SyncBases();
     }
 
@@ -363,6 +379,7 @@ public partial class Battlefield : Node3D
                 b.Defense = p.AirDefense > 0 ? AirDefenseRig.Create(p.AirDefense) : null;
                 if (b.Defense != null) b.AddChild(b.Defense);
             }
+            b.Sentries.Count = p.InCover ? 0 : p.Guards;
             int men = p.InCover ? 0 : (p.Id == _localId ? LocalMen : 1) + p.Crew;
             b.SetDamage(p.Hp / p.MaxHp, p.Fire > 0);
             float? trip = p.RestockTimer > 0 && !p.InCover ? 1 - (float)(p.RestockTimer / Balance.RestockTime) : null;

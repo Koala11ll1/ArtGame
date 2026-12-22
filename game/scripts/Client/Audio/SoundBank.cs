@@ -8,7 +8,7 @@ namespace NightArtillery.Client.Audio;
 /// <summary>Recipes for every game sound. Built once on first use and cached as Godot streams.</summary>
 public static class SoundBank
 {
-    public const string FireMortar = "fire_mortar", FireHeavy = "fire_heavy", FireHowitzer = "fire_howitzer", Rocket = "rocket_launch";
+    public const string FireMortar = "fire_mortar", FireHeavy = "fire_heavy", FireHowitzer = "fire_howitzer", Rocket = "rocket_launch", Rifle = "rifle";
     public const string BoomNear = "boom_near", BoomFar = "boom_far", BoomBig = "boom_base";
     public const string Whistle = "whistle_loop", RocketBurn = "rocket_burn_loop";
     public const string Wind = "ambient_wind_loop", Crickets = "ambient_crickets_loop";
@@ -22,6 +22,7 @@ public static class SoundBank
         [FireHeavy] = () => (Gun(1.45, 12), -1),
         [FireHowitzer] = () => (Gun(2.3, 13), -1),
         [Rocket] = () => (RocketLaunch(), -1),
+        [Rifle] = () => (RifleShot(), -1),
         [BoomNear] = () => (Boom(2.8, 21, far: false), -1),
         [BoomFar] = () => (Boom(3.6, 22, far: true), -1),
         [BoomBig] = () => (BaseBlast(), -1),
@@ -102,6 +103,17 @@ public static class SoundBank
         s.Noise(0.35 * size, t => Decay(0.45 * size, 0.05)(t), highCut: Const(220), poles: 2, start: 0.04);
         if (size > 2) s.Crackle(0.25, 0.05, 0.5, 30, Decay(0.25), brightness: 2500);
         return s.Saturate(1.6).Normalize().Fades();
+    }
+
+    /// <summary>A rifle: a dry crack and a short echo.</summary>
+    private static Synth RifleShot()
+    {
+        var s = new Synth(0.7, 15);
+        s.Noise(1.0, Decay(0.012), lowCut: Const(700), highCut: Const(9000));
+        s.Noise(0.7, Decay(0.045, 0.001), highCut: Sweep(4200, 700, 0.03), poles: 2);
+        s.Tone(0.4, Sweep(220, 90, 0.02), Decay(0.03, 0.001));
+        s.Noise(0.16, Decay(0.18, 0.03), highCut: Const(900), start: 0.05);
+        return s.Saturate(1.5).Normalize().Fades();
     }
 
     /// <summary>One rocket leaving the rail: hiss rising to a roar, then the motor fading downrange.</summary>

@@ -11,7 +11,7 @@ public sealed partial class MatchState
 
     /// <summary>Own and allied squads, and enemy ones close to this player's castle.</summary>
     public IEnumerable<Squad> VisibleSquads(int playerId) =>
-        _squads.Where(q => AreAllies(q.OwnerId, playerId) || IsNear(q, _players[playerId], Balance.InfantryVisibleRange));
+        _squads.Where(q => IsReplica || AreAllies(q.OwnerId, playerId) || IsNear(q, _players[playerId], Balance.InfantryVisibleRange));
 
     private bool IsNear(Squad q, PlayerState p, double range) => p.Alive && (q.Position - CastleOf(p)).Length < range;
 

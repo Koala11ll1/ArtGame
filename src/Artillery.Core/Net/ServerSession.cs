@@ -321,6 +321,7 @@ public sealed class ServerSession
             if (!taken.Contains(bot)) slots.Add(new PlayerSlot(bot, true, TeamForBot(slots)));
         }
         Match = new MatchState(_newSeed(), slots, Style, BotSkill, Mode, _secret);
+        Match.Map.PreparePaths();
         Current = Phase.Match;
         _tick = 0;
         _overFor = 0;

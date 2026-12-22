@@ -26,7 +26,13 @@ public partial class ScreenshotDirector : Node
     {
         try
         {
-            await Run();
+            if (_main.Args.ShotsOnly == "squads") await Squads();
+            else if (_main.Args.ShotsOnly == "assault") await Assault();
+            else
+            {
+                await Run();
+                await Squads();
+            }
             GetTree().Quit();
         }
         catch (System.Exception e)
@@ -59,6 +65,78 @@ public partial class ScreenshotDirector : Node
     {
         _main.Cam.Fov = fov;
         _main.Cam.SetFree(from, lookAt);
+    }
+
+    /// <summary>Infantry: the shop tab, picking a circle, the truck, the march, the assault on the enemy's castle and on mine.</summary>
+    private async Task Squads()
+    {
+        var m = _main.Host.Match;
+        var me = m.Player(_main.LocalId);
+        await Frames(8);
+        PlayerState Nearest() => m.Players.Where(p => p.Alive && p.Id != me.Id)
+            .MinBy(p => Vec3.HorizontalDistance(m.SpotOf(p).Position, m.SpotOf(me).Position))!;
+        m.Apply(new CoinsChanged(me.Id, 5000, 5000));
+        _main.Host.Flush();
+        m.HireSquad(me.Id, SquadKind.Assault, Nearest().SpotIndex);
+        var q = m.Squads.Last(x => x.OwnerId == me.Id);
+        Vector3 At() => new((float)q.Position.X, (float)m.Map.Terrain.HeightAt(q.Position.X, q.Position.Z), (float)q.Position.Z);
+        _main.Shop.Visible = true;
+        _main.Shop.OpenTab(true);
+        await Frames(4);
+        await Shot("42_squad_shop");
+        _main.Shop.Visible = false;
+
+        async Task Watch(string name, Vector3 from, float up = 1.2f)
+        {
+            for (int i = 0; i < 20; i++) { _main.Host.Run(0.05); await Frames(1); }
+            FreeCam(At() + from, At() + Vector3.Up * up, 60);
+            for (int i = 0; i < 3; i++) { _main.Host.Run(0.05); await Frames(1); }
+            await Shot(name);
+        }
+        await Watch("42b_truck", new Vector3(12, 5, 9));
+        StepUntil(() => q.State == SquadState.Marching, 120);
+        _main.Host.Run(4);
+        await Watch("42c_march", new Vector3(11, 5, 11));
+        _main.Map.Pick = SquadKind.Scouts;
+        _main.Map.Visible = true;
+        _main.Map.ShowAll();
+        await Frames(3);
+        await Shot("42d_map");
+        _main.Map.Pick = null;
+        _main.Map.Visible = false;
+        await Assault();
+    }
+
+    /// <summary>Squads under the walls: mine at an enemy castle, then an enemy one at mine. Many fall on the way, so it sends new ones.</summary>
+    private async Task Assault()
+    {
+        var m = _main.Host.Match;
+        var me = m.Player(_main.LocalId);
+        await Frames(4);
+        foreach (bool mine in new[] { true, false })
+        {
+            Squad? There() => m.Squads.FirstOrDefault(q => q.State == SquadState.Assaulting && q.MenLeft >= 3
+                && (mine ? q.OwnerId == me.Id : m.EnemyAt(q.OwnerId, q.SpotIndex) == me));
+            for (int i = 0; i < 40 && There() == null && !m.IsOver; i++)
+            {
+                foreach (var p in m.Players.Where(p => p.Alive && (p.Id == me.Id) == mine))
+                {
+                    m.Apply(new CoinsChanged(p.Id, 5000, 0));
+                    var to = mine ? m.Players.Where(x => x.Alive && x.Id != me.Id)
+                        .MinBy(x => Vec3.HorizontalDistance(m.SpotOf(x).Position, m.SpotOf(me).Position)) : me;
+                    if (to != null) m.HireSquad(p.Id, SquadKind.Assault, to.SpotIndex);
+                }
+                StepUntil(() => There() != null, 15);
+            }
+            _main.Host.Run(4);
+            if (There() is not { } squad || m.EnemyAt(squad.OwnerId, squad.SpotIndex) is not { } target) continue;
+            var castle = m.SpotOf(target).Position.ToGd();
+            var at = new Vector3((float)squad.Position.X, castle.Y, (float)squad.Position.Z);
+            var back = (at - castle).Normalized();
+            FreeCam(at + back * 14 + back.Cross(Vector3.Up) * 12 + Vector3.Up * 7, castle + back * 26 + Vector3.Up * 3, 65);
+            for (int i = 0; i < 24; i++) { _main.Host.Run(0.05); await Frames(1); }
+            await Shot(mine ? "42e_assault" : "42f_defence");
+        }
     }
 
     private async Task Run()

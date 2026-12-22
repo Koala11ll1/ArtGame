@@ -250,6 +250,21 @@ public partial class Hud : Control
             case MenKilled k when k.TargetId == _me:
                 AddFeed(MenText("hud.men_lost", k), UiStyle.Danger);
                 break;
+            case SquadSpotted s when s.PlayerId == _me:
+                AddFeed(T("squad.spotted", m.Player(s.OwnerId).Name), UiStyle.Danger);
+                break;
+            case SquadHurt { Left: 0 } h when m.AreAllies(h.AttackerId, _me):
+                AddFeed(T(h.ByGuards ? "squad.wiped_guards" : "squad.wiped", m.Player(h.OwnerId).Name), UiStyle.Good);
+                break;
+            case SquadHurt { ByGuards: false } h when h.AttackerId == _me:
+                AddFeed(T("squad.hit", h.Killed, h.Left), UiStyle.Accent);
+                break;
+            case SquadHurt { Left: 0 } h when h.OwnerId == _me:
+                AddFeed(T("squad.lost", T(Balance.Squad(h.Kind).Key)), UiStyle.Danger);
+                break;
+            case GuardKilled g when g.TargetId == _me:
+                AddFeed(T("squad.guard_lost", g.Guards), UiStyle.Danger);
+                break;
             case LoadStepped l when l.PlayerId == _me:
                 _load.Flash(l.Stage > 0);
                 if (l.Stage == Balance.LoadSteps) AddFeed(T("load.perfect"), UiStyle.Good);

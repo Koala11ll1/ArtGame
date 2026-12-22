@@ -33,6 +33,8 @@ public sealed class GameArgs
     /// <summary>Dev and players: run the fixed benchmark, write the result to this file and quit.</summary>
     public string? BenchmarkFile;
     public string? ScreenshotDir;
+    /// <summary>Only this part of the screenshot tour ("squads").</summary>
+    public string? ShotsOnly;
     public string? PreviewDir;
     /// <summary>Dev: render the menus to PNG files and quit.</summary>
     public string? UiShotsDir;
@@ -96,6 +98,7 @@ public sealed class GameArgs
                     (g.StartsMatch, g.Seed, g.Bots, g.Mode, g.BotSkill) = (true, 2024, 9, GameMode.Battle, BotSkill.Normal);
                     break;
                 case "--screenshots": g.ScreenshotDir = Next(); g.StartsMatch = true; break;
+                case "--shots": g.ShotsOnly = Next(); break;
                 case "--preview": g.PreviewDir = Next(); g.StartsMatch = true; break;
                 case "--ui-shots": g.UiShotsDir = Next(); break;
                 case "--export-sounds": g.ExportSoundsDir = Next(); break;
@@ -228,6 +231,19 @@ public partial class Main : Node3D
         ui.AddChild(_minimap);
         Shop = ShopPanel.Create(Host, LocalId);
         ui.AddChild(Shop);
+        Shop.SquadWanted = kind =>
+        {
+            Shop.Visible = false;
+            Map.Pick = kind;
+            Map.Visible = true;
+            Map.ShowAll();
+        };
+        Map.Picked = (kind, spot) =>
+        {
+            var r = match.HireSquad(LocalId, kind, spot);
+            Audio.Sfx.Ui(r == HireResult.Ok ? Audio.SoundBank.UiBuy : Audio.SoundBank.UiDeny, r == HireResult.Ok ? -3 : -6);
+            Hud.AddFeed(r == HireResult.Ok ? T("squad.sent", T(Balance.Squad(kind).Key)) : T($"squad.refused.{(int)r}"), r == HireResult.Ok ? UiStyle.Good : UiStyle.Dim);
+        };
         if (_online != null)
         {
             _chat = ChatBox.Create(_online, inMatch: true);
@@ -440,9 +456,13 @@ public partial class Main : Node3D
                 case Key.Space when !OnFoot: Fire(); break;
                 case Key.M:
                     Map.Visible = !Map.Visible;
+                    Map.Pick = null;
                     if (Map.Visible) Map.ShowAll();
                     break;
-                case Key.B: Shop.Toggle(); break;
+                case Key.B:
+                    Map.Pick = null;
+                    Shop.Toggle();
+                    break;
                 case Key.E when OnFoot: UseCrate(); break;
                 case Key.E: LoadStep(); break;
                 case Key.Q: Host.Match.SetCover(LocalId, !Host.Match.Player(LocalId).InCover); break;
@@ -463,7 +483,7 @@ public partial class Main : Node3D
                 case Key.Key3: Host.Match.EquipWeapon(LocalId, WeaponId.Howitzer152); break;
                 case Key.Key4: Host.Match.EquipWeapon(LocalId, WeaponId.RocketLauncher); break;
                 case Key.Escape:
-                    if (Map.Visible || Shop.Visible) { Map.Visible = false; Shop.Visible = false; }
+                    if (Map.Visible || Shop.Visible) { Map.Visible = false; Map.Pick = null; Shop.Visible = false; }
                     else if (_end == null)
                     {
                         CaptureMouse(false); // the battle stops under the pause menu, so _Process won't do it
