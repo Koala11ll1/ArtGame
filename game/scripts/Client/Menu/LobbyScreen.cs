@@ -180,13 +180,15 @@ public partial class LobbyScreen : Node
         var picker = new MapPicker(lobby.Style);
         var skill = lobby.BotSkill;
         var mode = lobby.Mode;
-        HBoxContainer skills = null!;
+        var castle = lobby.Map;
+        HBoxContainer skills = null!, castles = null!;
         void Send()
         {
-            Net.Client?.Send(new SetUpMatch(picker.Style, skill, mode));
+            Net.Client?.Send(new SetUpMatch(picker.Style, skill, mode, castle));
             _app.Settings.Style = picker.Style;
             _app.Settings.BotSkill = skill;
             _app.Settings.Mode = mode;
+            _app.Settings.SiegeMap = castle;
             _app.Settings.Save();
         }
         picker.Changed += _ => Send();
@@ -195,11 +197,17 @@ public partial class LobbyScreen : Node
         grid.AddThemeConstantOverride("v_separation", 6);
         SettingsPanel.AddRow(grid, "menu.mode", MapPicker.Choice(mode, MapPicker.ModeName, v => { mode = v; ShowSkill(); Send(); }, 160));
         SettingsPanel.AddRow(grid, "menu.landscape", picker.BiomeRow);
+        castles = MapPicker.Choice(castle, MapPicker.SiegeMapName, v => { castle = v; Send(); }, 100);
+        SettingsPanel.AddRow(grid, "menu.map", castles);
         SettingsPanel.AddRow(grid, "menu.daytime", picker.TimeRow);
         skills = MapPicker.Choice(skill, MapPicker.SkillName, v => { skill = v; Send(); }, 84);
         SettingsPanel.AddRow(grid, "menu.difficulty", skills);
-        // The bots of the siege are always the same
-        void ShowSkill() => skills.GetParent().GetChild<Control>(skills.GetIndex() - 1).Visible = skills.Visible = mode != GameMode.Siege;
+        // The bots of the siege are always the same, and each of its maps lies in its own land
+        void ShowSkill()
+        {
+            foreach (var (row, on) in new[] { (skills, mode != GameMode.Siege), (picker.BiomeRow, mode != GameMode.Siege), (castles, mode == GameMode.Siege) })
+                row.GetParent().GetChild<Control>(row.GetIndex() - 1).Visible = row.Visible = on;
+        }
         ShowSkill();
         _setup.AddChild(grid);
     }
@@ -247,7 +255,7 @@ public partial class LobbyScreen : Node
         _count.Text = T("lobby.players", lobby.Players.Length, lobby.Places);
         _fill.Text = T("lobby.fill", lobby.FillTo);
         _fill.Visible = lobby.Mode == GameMode.Battle && lobby.FillTo > lobby.Castles.Count();
-        _map.Text = MapPicker.ModeName(lobby.Mode) + "  ·  " + T("lobby.map", MapPicker.Describe(lobby.Style)) + (lobby.Mode == GameMode.Siege ? "" : "  ·  " + T("lobby.bot_skill", MapPicker.SkillName(lobby.BotSkill)));
+        _map.Text = MapPicker.ModeName(lobby.Mode) + "  ·  " + T("lobby.map", lobby.Mode == GameMode.Siege ? $"{MapPicker.SiegeMapName(lobby.Map)}, {MapPicker.TimeName(lobby.Style.Time).ToLowerInvariant()}" : MapPicker.Describe(lobby.Style)) + (lobby.Mode == GameMode.Siege ? "" : "  ·  " + T("lobby.bot_skill", MapPicker.SkillName(lobby.BotSkill)));
 
         string key = string.Join("|", lobby.Players.Select(p => $"{p.Name}{p.Ready}{p.IsLeader}{p.Team}{p.CrewOf}{p.Look}{p.Side}{p.Group}")) + lobby.You + (lobby.Mode == GameMode.Siege);
         if (key != _shownPlayers)

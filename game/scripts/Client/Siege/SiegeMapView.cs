@@ -8,26 +8,63 @@ using NightArtillery.Client.Models;
 namespace NightArtillery.Client.Siege;
 
 /// <summary>
-/// The great castle drawn from the same solids people walk in (<see cref="Palace"/>). Blocks are gathered into meshes of
+/// A map of the siege drawn from the same solids people walk in (<see cref="SiegeMap"/>). Blocks are gathered into meshes of
 /// about a room each; when one falls or is rebuilt, only its mesh is made again.
 /// </summary>
-public partial class PalaceView : Node3D
+public partial class SiegeMapView : Node3D
 {
     private const double ChunkSize = 18, InsideSight = 75;
-    private Palace _p = null!;
+    private SiegeMap _p = null!;
     private readonly Dictionary<(int, int, int, bool), (MeshInstance3D Mesh, List<int> Blocks)> _chunks = new();
     private readonly HashSet<(int, int, int, bool)> _stale = new();
     private readonly Queue<(int, int, int, bool)> _todo = new();
-    private static Dictionary<string, Material>? _materials;
+    private static readonly Dictionary<SiegeMapId, Dictionary<string, Material>> Sets = new();
+    private Dictionary<string, Material> Mats => Sets.TryGetValue(_p.Id, out var set) ? set : Sets[_p.Id] = CreateSet(_p.Id);
 
-    private static IReadOnlyDictionary<string, Material> Mats => _materials ??= new Dictionary<string, Material>(Materials.All)
+    /// <summary>What each place is built of: the same shaders in other colours.</summary>
+    private static Dictionary<string, Material> CreateSet(SiegeMapId id)
+    {
+        var d = Common();
+        void Stone(string key, Color color, float moss)
+        {
+            var m = (ShaderMaterial)d[key].Duplicate();
+            m.SetShaderParameter("stone_color", color);
+            m.SetShaderParameter("moss", moss);
+            d[key] = m;
+        }
+        switch (id)
+        {
+            case SiegeMapId.Monastery:
+                Stone("stone", new Color(0.5f, 0.46f, 0.39f), 0.25f);
+                Stone("stone_dark", new Color(0.36f, 0.33f, 0.29f), 0.25f);
+                d["roof_slate"] = d["roof"];
+                break;
+            case SiegeMapId.Kasbah:
+                Stone("stone", new Color(0.62f, 0.47f, 0.3f), 0);
+                Stone("stone_dark", new Color(0.47f, 0.34f, 0.21f), 0);
+                Stone("paving", new Color(0.55f, 0.43f, 0.29f), 0);
+                d["plaster"] = Plaster(new Color(0.6f, 0.43f, 0.27f), new Color(0.8f, 0.62f, 0.42f));
+                d["roof_slate"] = new StandardMaterial3D { AlbedoColor = new Color(0.1f, 0.36f, 0.4f), Roughness = 0.35f, Metallic = 0.1f };
+                break;
+            case SiegeMapId.Stronghold:
+                Stone("stone", new Color(0.36f, 0.37f, 0.39f), 0.1f);
+                Stone("stone_dark", new Color(0.23f, 0.24f, 0.26f), 0.1f);
+                break;
+            case SiegeMapId.Town:
+                d["roof_slate"] = d["roof"];
+                break;
+        }
+        return d;
+    }
+
+    private static Dictionary<string, Material> Common() => new(Materials.All)
     {
         ["glass"] = new StandardMaterial3D
         {
             AlbedoColor = new Color(0.75f, 0.5f, 0.22f, 0.34f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha, Roughness = 0.15f,
             EmissionEnabled = true, Emission = new Color(1f, 0.55f, 0.2f), EmissionEnergyMultiplier = 0.35f, CullMode = BaseMaterial3D.CullModeEnum.Disabled,
         },
-        ["plaster"] = Plaster(),
+        ["plaster"] = Plaster(new Color(0.66f, 0.6f, 0.5f), new Color(0.9f, 0.84f, 0.73f)),
         ["hedge"] = new StandardMaterial3D { AlbedoColor = new Color(0.05f, 0.11f, 0.045f), Roughness = 1 },
         ["carpet"] = Materials.Cloth(new Color(0.42f, 0.05f, 0.05f)),
         ["linen"] = Materials.Cloth(new Color(0.75f, 0.7f, 0.6f)),
@@ -35,24 +72,24 @@ public partial class PalaceView : Node3D
         ["books"] = new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 0.8f },
     };
 
-    private static StandardMaterial3D Plaster()
+    private static StandardMaterial3D Plaster(Color low, Color high)
     {
         // Lime wash, uneven and a little dirty
         var noise = new NoiseTexture2D { Width = 256, Height = 256, Seamless = true, Noise = new FastNoiseLite { Frequency = 0.02f, FractalOctaves = 5 } };
         var ramp = new Gradient();
-        ramp.SetColor(0, new Color(0.66f, 0.6f, 0.5f));
-        ramp.SetColor(1, new Color(0.9f, 0.84f, 0.73f));
+        ramp.SetColor(0, low);
+        ramp.SetColor(1, high);
         noise.ColorRamp = ramp;
         return new StandardMaterial3D { AlbedoTexture = noise, AlbedoColor = new Color(0.8f, 0.8f, 0.8f), Uv1Scale = Vector3.One * 0.3f, Roughness = 0.95f };
     }
 
-    /// <summary>Partition walls above the cellars are plastered over a stone foot; the outer walls are bare stone.</summary>
-    private static bool Plastered(Block k) => k.Stuff == Stuff.Stone && k.Repairable && k.Min.Y >= Palace.Main && k.Min.Y < Palace.Roof - 0.1
+    /// <summary>Thin walls (partitions and plain houses) are plastered; the outer walls, cellars and the stronghold are bare stone.</summary>
+    private bool Plastered(Block k) => k.Stuff == Stuff.Stone && k.Repairable && _p.Id != SiegeMapId.Stronghold && (_p is not Palace || k.Min.Y >= Palace.Main) && k.Min.Y < _p.MendTop - 0.1
         && Math.Abs(Math.Min(k.Size.X, k.Size.Z) - Palace.InnerWall) < 0.01;
 
-    public static PalaceView Create(Palace p)
+    public static SiegeMapView Create(SiegeMap p)
     {
-        var v = new PalaceView { Name = "Palace", _p = p };
+        var v = new SiegeMapView { Name = "Castle", _p = p };
         for (int i = 0; i < p.Blocks.Count; i++)
         {
             var key = KeyOf(p.Blocks[i]);
@@ -67,9 +104,13 @@ public partial class PalaceView : Node3D
         foreach (var key in v._chunks.Keys) v.Make(key);
         v.Stairs();
         v.Towers();
-        v.Roofs();
-        v.Comforts();
-        v.Lights();
+        if (p is Palace)
+        {
+            v.Roofs();
+            v.Comforts();
+            v.Lights();
+        }
+        else v.Dress();
         p.Changed += v.OnChanged;
         p.Worn += v.OnWorn;
         return v;
@@ -101,8 +142,8 @@ public partial class PalaceView : Node3D
 
     /// <summary>Furniture goes apart from the walls: nobody sees it from the camp, and it throws no moon shadow.</summary>
     private static (int, int, int, bool) KeyOf(Block b) =>
-        ((int)Math.Floor(b.Middle.X / ChunkSize), (int)Math.Floor((b.Middle.Y + 0.3) / Palace.Storey), (int)Math.Floor(b.Middle.Z / ChunkSize),
-            !(b.Repairable || b.Stuff is Stuff.Stone or Stuff.DarkStone or Stuff.Paving or Stuff.Planks or Stuff.Glass or Stuff.Palisade or Stuff.Hedge or Stuff.Chimney or Stuff.Sandbags or Stuff.Merlon));
+        ((int)Math.Floor(b.Middle.X / ChunkSize), (int)Math.Floor((b.Middle.Y + 0.3) / SiegeMap.Storey), (int)Math.Floor(b.Middle.Z / ChunkSize),
+            !(b.Repairable || b.Stuff is Stuff.Stone or Stuff.DarkStone or Stuff.Paving or Stuff.Planks or Stuff.Glass or Stuff.Palisade or Stuff.Hedge or Stuff.Chimney or Stuff.Sandbags or Stuff.Merlon or Stuff.Trunk));
 
     public override void _Process(double delta)
     {
@@ -140,7 +181,7 @@ public partial class PalaceView : Node3D
 
     private static Vector3 V(double x, double y, double z) => new((float)x, (float)y, (float)z);
 
-    private static void Draw(MeshBuilder b, int index, Block k)
+    private void Draw(MeshBuilder b, int index, Block k)
     {
         Vector3 min = k.Min.ToGd(), max = k.Max.ToGd(), mid = k.Middle.ToGd(), size = k.Size.ToGd();
         bool alongX = size.X >= size.Z;
@@ -338,14 +379,49 @@ public partial class PalaceView : Node3D
                     b.Cylinder("metal_dark", new Vector3(mid.X, min.Y, mid.Z) + along * a, 0.025f, 0.025f, size.Y, 5, capTop: false);
                 foreach (float y in new[] { 0.3f, 2.2f, size.Y - 0.3f }) Part("metal_dark", 0, y, 0, length, 0.07f, 0.09f);
                 break;
+            case Stuff.Trunk:
+            {
+                var foot = new Vector3(mid.X, min.Y, mid.Z);
+                float turn = (float)rng.NextDouble() * 6;
+                switch (_p.Id)
+                {
+                    case SiegeMapId.Kasbah: // a palm
+                        b.Cylinder("wood", foot, 0.3f, 0.18f, size.Y, 8, capTop: false);
+                        for (int i = 0; i < 9; i++)
+                        {
+                            float a = turn + Mathf.Tau * i / 9;
+                            Vector3 o = new(Mathf.Cos(a), 0, Mathf.Sin(a)), side = new Vector3(-o.Z, 0, o.X) * 0.42f, top = foot + Vector3.Up * size.Y;
+                            Vector3 bend = top + o * 1.7f + Vector3.Up * 0.75f, end = top + o * 3.4f + Vector3.Down * 0.5f;
+                            foreach (var (l, r) in new[] { (bend - side, bend + side), (bend + side, bend - side) }) // seen from both sides
+                            {
+                                b.Triangle("hedge", top, l, r, Vector2.Zero, Vector2.Right, Vector2.One);
+                                b.Triangle("hedge", end, r, l, Vector2.Zero, Vector2.Right, Vector2.One);
+                            }
+                        }
+                        break;
+                    case SiegeMapId.Stronghold: // a fir
+                        b.Cylinder("wood_dark", foot, 0.32f, 0.14f, size.Y * 0.7f, 8, capTop: false);
+                        for (int i = 0; i < 4; i++) b.Cylinder("hedge", foot + Vector3.Up * size.Y * (0.26f + i * 0.19f), 2.1f - i * 0.45f, 0.1f, size.Y * 0.32f, 9, capTop: false, capBottom: true);
+                        break;
+                    default:
+                        b.Cylinder("wood_dark", foot, 0.34f, 0.22f, size.Y * 0.6f, 8, capTop: false);
+                        for (int i = 0; i < 6; i++)
+                        {
+                            float a = turn + i * 1.05f, r = i == 0 ? 0 : 1.1f;
+                            b.Sphere("hedge", foot + new Vector3(Mathf.Cos(a) * r, size.Y * (0.66f + (float)rng.NextDouble() * 0.22f), Mathf.Sin(a) * r), Vector3.One * (1.2f + (float)rng.NextDouble() * 0.5f), 6, 9);
+                        }
+                        break;
+                }
+                break;
+            }
             case Stuff.Merlon:
                 b.Masonry("stone", min, max);
                 b.Box("stone_dark", new Vector3(mid.X, max.Y + 0.06f, mid.Z), new Vector3(size.X + 0.12f, 0.14f, size.Z + 0.12f), true);
                 break;
             case Stuff.Stone when Plastered(k):
             {
-                double floor = Math.Round(k.Min.Y / Palace.Storey) * Palace.Storey;
-                bool foot = k.Min.Y - floor < 0.1 && size.Y > 1.2f;
+                double floor = Math.Round(k.Min.Y / SiegeMap.Storey) * SiegeMap.Storey;
+                bool foot = k.Min.Y - floor < 0.1 && size.Y > 1.2f && _p.Id != SiegeMapId.Kasbah;
                 if (foot)
                 {
                     b.Masonry("wood_dark", min - across * 0.03f, new Vector3(max.X, min.Y + 1.05f, max.Z) + across * 0.03f);
@@ -370,10 +446,15 @@ public partial class PalaceView : Node3D
     }
 
     /// <summary>Which way across its length a hearth is open: towards the middle of its room.</summary>
-    private static int Open(Block k) => k.Size.X >= k.Size.Z ? (k.Middle.Z < 0 ? 1 : -1) : (k.Middle.X switch { < -20 => 1, < 0 => k.Middle.X < -16 ? -1 : 1, < 16 => -1, _ => -1 });
+    private int Open(Block k)
+    {
+        if (_p.RoomAt(k.Middle with { Y = k.Min.Y }) is not { } room) return 1;
+        var to = (room.Min + room.Max) * 0.5 - k.Middle;
+        return (k.Size.X >= k.Size.Z ? to.Z : to.X) >= 0 ? 1 : -1;
+    }
 
     /// <summary>A panel that took a hit: its stones are shoved about and some are missing.</summary>
-    private static void Battered(MeshBuilder b, int index, Block k)
+    private void Battered(MeshBuilder b, int index, Block k)
     {
         var rng = new Random(index);
         string mat = k.Stuff == Stuff.Gate ? "wood_dark" : Plastered(k) ? "plaster" : "stone";
@@ -398,7 +479,7 @@ public partial class PalaceView : Node3D
         if (!k.Repairable) return;
         var rng = new Random(index);
         Vector3 min = k.Min.ToGd(), size = k.Size.ToGd();
-        double floor = Math.Round(k.Min.Y / Palace.Storey) * Palace.Storey;
+        double floor = Math.Round(k.Min.Y / SiegeMap.Storey) * SiegeMap.Storey;
         string mat = k.Stuff == Stuff.Gate ? "wood_dark" : "stone_dark";
         if (Math.Abs(k.Min.Y - floor) < 0.1)
             for (int i = 0; i < 9; i++)
@@ -518,6 +599,120 @@ public partial class PalaceView : Node3D
         }
     }
 
+    /// <summary>What the map itself says about its roofs, spires, cloth and lamps.</summary>
+    private void Dress()
+    {
+        var b = new MeshBuilder();
+        foreach (var g in _p.Gables) Pitched(b, g);
+        Mesh(b);
+        b = new MeshBuilder();
+        foreach (var c in _p.Crowns) Topped(b, c);
+        Mesh(b);
+
+        MeshBuilder rugs = new(), air = new();
+        foreach (var c in _p.Cloths)
+        {
+            var (x0, z0, x1, z1) = c.Over;
+            if (!c.Awning)
+            {
+                rugs.Box(c.Blue ? "cloth" : "carpet", V((x0 + x1) / 2, c.Y + 0.03, (z0 + z1) / 2), V(x1 - x0, 0.024, z1 - z0));
+                continue;
+            }
+            // On four poles, sloping to the south, in stripes
+            int n = (int)Math.Round((x1 - x0) / 0.8);
+            for (int i = 0; i < n; i++)
+            {
+                double a = x0 + (x1 - x0) * i / n, e = x0 + (x1 - x0) * (i + 1) / n;
+                string mat = i % 2 == 0 ? "linen" : c.Blue ? "cloth" : "carpet";
+                air.Quad(mat, V(a, c.Y + 0.5, z0), V(a, c.Y, z1), V(e, c.Y, z1), V(e, c.Y + 0.5, z0), Vector2.Zero, Vector2.Down, Vector2.One, Vector2.Right);
+            }
+            foreach (double x in new[] { x0 + 0.1, x1 - 0.1 })
+                foreach (var (z, h) in new[] { (z0 + 0.1, c.Y + 0.5), (z1 - 0.1, c.Y) }) air.Cylinder("wood_dark", V(x, 0, z), 0.05f, 0.05f, (float)h, 6);
+        }
+        Mesh(rugs, inside: true);
+        Mesh(air);
+
+        foreach (var k in _p.Blocks)
+            if (k.Stuff == Stuff.Hearth) HearthFire(k);
+        b = new MeshBuilder();
+        foreach (var l in _p.Lamps)
+        {
+            if (l.Kind == LampKind.Campfire) { Hearth.Camp(this, l.At.ToGd()); continue; }
+            if (l.Kind == LampKind.Chandelier) Chandelier(b, l.At.X, l.At.Y + l.Drop, l.At.Z, (float)l.Drop, 1.4f);
+            Light(l.At, (float)l.Range, (float)l.Energy);
+        }
+        Mesh(b, inside: true);
+    }
+
+    private static void Pitched(MeshBuilder b, Gable g)
+    {
+        var (x0, z0, x1, z1) = g.Over;
+        // Along the ridge and across it
+        double r0 = g.RidgeAlongX ? x0 : z0, r1 = g.RidgeAlongX ? x1 : z1, c0 = g.RidgeAlongX ? z0 : x0, c1 = g.RidgeAlongX ? z1 : x1, mid = (c0 + c1) / 2;
+        const double over = 0.5;
+        r0 -= over; r1 += over; c0 -= over; c1 += over;
+        Vector3 P(double along, double y, double across) => g.RidgeAlongX ? V(along, y, across) : V(across, y, along);
+        double low = g.Eave - 0.12, top = g.Eave + g.Height;
+        float l = (float)(r1 - r0), slope = (float)Math.Sqrt((c1 - c0) * (c1 - c0) / 4 + g.Height * g.Height), w = (float)(c1 - c0);
+        // The winding turns with the direction of the ridge
+        void Quad(string mat, Vector3 p, Vector3 q, Vector3 r, Vector3 s, float u, float v)
+        {
+            if (g.RidgeAlongX) b.Quad(mat, p, q, r, s, new(0, 0), new(u, 0), new(u, v), new(0, v));
+            else b.Quad(mat, q, p, s, r, new(u, 0), new(0, 0), new(0, v), new(u, v));
+        }
+        Quad("roof_slate", P(r0, low, c1), P(r1, low, c1), P(r1, top, mid), P(r0, top, mid), l, slope);
+        Quad("roof_slate", P(r1, low, c0), P(r0, low, c0), P(r0, top, mid), P(r1, top, mid), l, slope);
+        Quad("wood", P(r1, low, c1), P(r0, low, c1), P(r0, low, c0), P(r1, low, c0), l, w);
+        // The gable walls stand back under the eaves
+        foreach (var (at, first, second) in new[] { (r1 - over, c1 - over, c0 + over), (r0 + over, c0 + over, c1 - over) })
+        {
+            Vector3 p = P(at, g.Eave - 0.05, first), q = P(at, g.Eave - 0.05, second), t = P(at, top - 0.2, mid);
+            if (!g.RidgeAlongX) (p, q) = (q, p);
+            b.Triangle("stone", p, q, t, new(0, 9), new(w, 9), new(w / 2, 9 + (float)g.Height));
+            double outwards = at > (r0 + r1) / 2 ? 0.04 : -0.04;
+            if (g.Height > 3.5) b.Box("window", P(at + outwards, g.Eave + g.Height * 0.32, mid), g.RidgeAlongX ? new Vector3(0.1f, 1.3f, 0.8f) : new Vector3(0.8f, 1.3f, 0.1f), true);
+        }
+    }
+
+    private static void Topped(MeshBuilder b, Crown c)
+    {
+        var top = V(c.X, c.Foot, c.Z);
+        float r = (float)c.Radius, h = (float)c.Height;
+        if (c.Dome)
+        {
+            b.Cylinder("stone_dark", top + Vector3.Down * 0.5f, r, r + 0.25f, 0.5f, 28);
+            const int rings = 9;
+            float At(int i) => r * Mathf.Cos(Mathf.Pi / 2 * i / rings);
+            float Up(int i) => h * Mathf.Sin(Mathf.Pi / 2 * i / rings);
+            for (int i = 0; i < rings; i++) b.Cylinder("roof_slate", top + Vector3.Up * Up(i), At(i), At(i + 1), Up(i + 1) - Up(i), 28, capTop: false);
+            b.Cylinder("brass", top + Vector3.Up * (h - 0.1f), 0.08f, 0.03f, 1.4f, 6);
+            b.Sphere("brass", top + Vector3.Up * (h + 0.5f), Vector3.One * 0.2f, 6, 8);
+            return;
+        }
+        float lip = Mathf.Min(0.7f, r * 0.2f);
+        b.Cylinder("stone_dark", top + Vector3.Down * lip * 2, r, r + lip, lip * 2, 28);
+        if (r > 4)
+            for (int i = 0; i < 16; i++)
+            {
+                float a = Mathf.Tau * i / 16;
+                b.BoxRotated("stone", top + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * (r + 0.4f) + Vector3.Up * 0.65f, new Vector3(1.3f, 1.3f, 0.55f), Mathf.Pi / 2 - a, true);
+            }
+        b.Cylinder("roof_slate", top + Vector3.Up * (r > 4 ? 1.2f : 0), r + lip * 0.8f, 0, h, 24, capTop: false, capBottom: true);
+        b.Cylinder("brass", top + Vector3.Up * (h + (r > 4 ? 1.0f : -0.2f)), 0.07f, 0.03f, 1.5f, 6);
+    }
+
+    private void Light(Vec3 at, float range, float energy, bool accent = false) =>
+        AddChild(new FireLight { Position = at.ToGd(), OmniRange = range, LightEnergy = energy * 1.7f, LightColor = new Color(1f, 0.62f, 0.32f), Accent = accent });
+
+    private void HearthFire(Block k)
+    {
+        var side = (k.Size.X >= k.Size.Z ? Vector3.Back : Vector3.Right) * Open(k);
+        var foot = V(k.Middle.X, k.Min.Y + 0.15, k.Middle.Z) + side * 0.25f;
+        Hearth.Add(this, foot, 1.1f);
+        var glow = foot + side * 1.6f + Vector3.Up * 1.1f;
+        Light(new Vec3(glow.X, glow.Y, glow.Z), 11, 5);
+    }
+
     private void Roofs()
     {
         // Corner towers: a corbelled crown, battlements and a spire
@@ -627,8 +822,7 @@ public partial class PalaceView : Node3D
     /// <summary>Lamps without shadows and only as many as a weak card can light.</summary>
     private void Lights()
     {
-        void Lamp(double x, double y, double z, float range, float energy, bool accent = false) =>
-            AddChild(new FireLight { Position = V(x, y, z), OmniRange = range, LightEnergy = energy * 1.7f, LightColor = new Color(1f, 0.62f, 0.32f), Accent = accent });
+        void Lamp(double x, double y, double z, float range, float energy, bool accent = false) => Light(new Vec3(x, y, z), range, energy, accent);
         void Torch(double x, double y, double z, double ox, double oz)
         {
             var dir = V(ox, 0, oz);
@@ -643,12 +837,7 @@ public partial class PalaceView : Node3D
         // Fires in the hearths
         foreach (var k in _p.Blocks)
         {
-            if (k.Stuff != Stuff.Hearth) continue;
-            var side = (k.Size.X >= k.Size.Z ? Vector3.Back : Vector3.Right) * Open(k);
-            var foot = V(k.Middle.X, k.Min.Y + 0.15, k.Middle.Z) + side * 0.25f;
-            Hearth.Add(this, foot, 1.1f);
-            var glow = foot + side * 1.6f + Vector3.Up * 1.1f;
-            Lamp(glow.X, glow.Y, glow.Z, 11, 5);
+            if (k.Stuff == Stuff.Hearth) HearthFire(k);
         }
         Lamp(0, Palace.Roof - 6.5, -16.5, 17, 5);
         Lamp(0, Palace.Roof - 6.5, 0, 17, 5);

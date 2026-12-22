@@ -141,6 +141,7 @@ public partial class App : Node
         Net.Server.SetStyle(style);
         Net.Server.SetBotSkill(Settings.BotSkill);
         Net.Server.SetMode(_cli.HostFromCli ? _cli.Mode : Settings.Mode);
+        Net.Server.SetSiegeMap(_cli.SiegeMap ?? Settings.SiegeMap);
         Follow(Net.Client!);
         Swap(LobbyScreen.Create(this));
         return Error.Ok;
@@ -264,6 +265,7 @@ public partial class App : Node
         Net.Server.SetStyle(_cli.Style);
         Net.Server.SetBotSkill(_cli.BotSkill);
         Net.Server.SetMode(_cli.Mode);
+        Net.Server.SetSiegeMap(_cli.SiegeMap ?? default);
         GD.Print($"Dedicated server \"{name}\" on UDP {_cli.Port}, bots ({_cli.BotSkill}) fill up to {_cli.FillTo} players, map {_cli.Style.Biome}, {_cli.Style.Time}.");
         GD.Print($"Same network: {string.Join(", ", NetNode.LocalAddresses())}. Whoever joins first leads the lobby and starts the match.");
     }
@@ -273,8 +275,8 @@ public partial class App : Node
         Swap(Main.Create(args.Copy(), this));
     }
 
-    /// <summary>The first-person siege of the great castle, against bots.</summary>
-    public void StartSiege(SiegeSide side) => Swap(Siege.SiegeGame.Create(this, side, GameArgs.NewSeed(), _cli.SiegeShotsDir));
+    /// <summary>The first-person siege, against bots.</summary>
+    public void StartSiege(SiegeSide side) => Swap(Siege.SiegeGame.Create(this, side, _cli.SiegeMap ?? Settings.SiegeMap, GameArgs.NewSeed(), _cli.SiegeShotsDir));
 
     /// <summary>Match setup from the saved settings (menu's "new game").</summary>
     public GameArgs ArgsFromSettings()

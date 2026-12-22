@@ -47,6 +47,8 @@ public sealed class MapPicker
 
     public static string ModeName(GameMode m) => T($"mode.{m}");
 
+    public static string SiegeMapName(SiegeMapId m) => T($"siegemap.{m}");
+
     public static string BiomeName(Biome b) => T($"biome.{b}");
     public static string TimeName(DayTime t) => T($"daytime.{t}");
     public static string Describe(MapStyle s) => $"{BiomeName(s.Biome)}, {TimeName(s.Time).ToLowerInvariant()}";

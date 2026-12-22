@@ -195,11 +195,24 @@ public partial class MainMenu : Node
         }
         Text(T("siege.about", Balance.FightersPerSide, (int)Balance.CaptureSeconds, (int)(Balance.SiegeSeconds / 60)));
         Text(T("siege.keys"));
+        var about = UiStyle.Label("", 17, UiStyle.Text);
+        about.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        void About() => about.Text = T($"siegemap.{_app.Settings.SiegeMap}.about");
+        About();
+        col.AddChild(MapPicker.Choice(_app.Settings.SiegeMap, MapPicker.SiegeMapName, m => { _app.Settings.SiegeMap = m; _app.Settings.Save(); About(); }, 108));
+        var times = new MapPicker(_app.Settings.Style);
+        times.Changed += st => { _app.Settings.Style = st; _app.Settings.Save(); };
+        col.AddChild(times.TimeRow);
+        col.AddChild(about);
+        var sides = new HBoxContainer();
+        sides.AddThemeConstantOverride("separation", 10);
+        col.AddChild(sides);
         foreach (var (key, side) in new[] { ("siege.defend", SiegeSide.Defence), ("siege.attack", SiegeSide.Attack) })
         {
             var b = UiStyle.Button(T(key), () => _app.StartSiege(side), 360);
             b.AddThemeFontSizeOverride("font_size", 24);
-            col.AddChild(b);
+            b.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            sides.AddChild(b);
         }
         col.AddChild(new HSeparator());
         Text(T("siege.online", Balance.GroupsPerSide, Balance.GroupSize, (int)Balance.FightersPerSide * 2));

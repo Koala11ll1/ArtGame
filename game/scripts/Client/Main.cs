@@ -12,7 +12,7 @@ namespace NightArtillery.Client;
 /// Match setup. Defaults come from the saved <see cref="Settings"/>; the command line overrides them:
 /// -- --seed 42 --bots 5 --name Vlad --map desert|forest|mountains --time day|night
 /// --difficulty recruit|easy|normal|hard|veteran --lang en --no-volumetric --trees 0.5
-/// --siege defence|attack (first person) --mode battle|waves --play --screenshots DIR --preview DIR.
+/// --siege defence|attack (first person) --siege-map palace|monastery|kasbah|stronghold|town --mode battle|waves --play --screenshots DIR --preview DIR.
 /// Any of --seed, --bots, --name, --play, --screenshots, --preview skips the main menu and starts the match at once.
 /// </summary>
 public sealed class GameArgs
@@ -43,6 +43,8 @@ public sealed class GameArgs
     public bool StartsMatch;
     /// <summary>Start the first-person siege on this side at once.</summary>
     public SiegeSide? Siege;
+    /// <summary>Which map of the siege; null = as in the settings.</summary>
+    public SiegeMapId? SiegeMap;
     /// <summary>Dev: render the siege castle to PNG files and quit.</summary>
     public string? SiegeShotsDir;
     // Multiplayer (command line)
@@ -113,6 +115,7 @@ public sealed class GameArgs
                 case "--ui-shots": g.UiShotsDir = Next(); break;
                 case "--export-sounds": g.ExportSoundsDir = Next(); break;
                 case "--siege": if (Enum.TryParse<SiegeSide>(Next(), true, out var side) && Enum.IsDefined(side)) g.Siege = side; break;
+                case "--siege-map": if (Enum.TryParse<SiegeMapId>(Next(), true, out var castle) && Enum.IsDefined(castle)) g.SiegeMap = castle; break;
                 case "--siege-shots": g.SiegeShotsDir = Next(); g.Siege ??= SiegeSide.Defence; break;
                 case "--server": g.Server = true; break;
                 case "--public": g.PublicAddress = Next(); break;

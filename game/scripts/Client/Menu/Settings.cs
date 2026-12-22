@@ -38,6 +38,7 @@ public sealed class Settings
     public Artillery.Core.MapStyle Style;
     public Artillery.Core.BotSkill BotSkill = Artillery.Core.BotSkill.Normal;
     public Artillery.Core.GameMode Mode;
+    public Artillery.Core.SiegeMapId SiegeMap;
     /// <summary>The first-match hints have been finished or skipped.</summary>
     public bool TutorialDone;
     /// <summary>Achievement id → progress over all matches.</summary>
@@ -92,6 +93,7 @@ public sealed class Settings
         if (Enum.TryParse<Artillery.Core.BotSkill>((string)cfg.GetValue("game", "bot_skill", s.BotSkill.ToString()), out var skill)
             && Enum.IsDefined(skill)) s.BotSkill = skill;
         if (Enum.TryParse<Artillery.Core.GameMode>((string)cfg.GetValue("game", "mode", s.Mode.ToString()), out var mode) && Enum.IsDefined(mode)) s.Mode = mode;
+        if (Enum.TryParse<Artillery.Core.SiegeMapId>((string)cfg.GetValue("game", "siege_map", s.SiegeMap.ToString()), out var siege) && Enum.IsDefined(siege)) s.SiegeMap = siege;
         s.TutorialDone = (bool)cfg.GetValue("game", "tutorial_done", false);
         foreach (var a in Artillery.Core.Achievements.All) s.Achievements[a.Id] = Math.Max(0, (double)cfg.GetValue("achievements", a.Id, 0.0));
         s.Port = Math.Clamp((int)cfg.GetValue("net", "port", s.Port), 1024, 65535);
@@ -140,6 +142,7 @@ public sealed class Settings
         cfg.SetValue("game", "time", Style.Time.ToString());
         cfg.SetValue("game", "bot_skill", BotSkill.ToString());
         cfg.SetValue("game", "mode", Mode.ToString());
+        cfg.SetValue("game", "siege_map", SiegeMap.ToString());
         cfg.SetValue("game", "tutorial_done", TutorialDone);
         cfg.SetValue("net", "port", Port);
         cfg.SetValue("net", "fill_to", FillTo);

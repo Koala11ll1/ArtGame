@@ -22,6 +22,7 @@ public partial class SiegeGame : Node3D
     private App _app = null!;
     private SiegeSide _side;
     private ulong _seed;
+    private SiegeMapId _map;
     private SiegeMatch _m = null!;
     /// <summary>The network game this one is a part of; null = the rules run here.</summary>
     private ClientSession? _online;
@@ -53,8 +54,8 @@ public partial class SiegeGame : Node3D
     private string? _shotsDir;
     private Input.MouseModeEnum? _mouse;
 
-    public static SiegeGame Create(App app, SiegeSide side, ulong seed, string? shotsDir = null) =>
-        new() { Name = "Siege", _app = app, _side = side, _seed = seed, _shotsDir = shotsDir, ProcessMode = ProcessModeEnum.Pausable };
+    public static SiegeGame Create(App app, SiegeSide side, SiegeMapId map, ulong seed, string? shotsDir = null) =>
+        new() { Name = "Siege", _app = app, _side = side, _map = map, _seed = seed, _shotsDir = shotsDir, ProcessMode = ProcessModeEnum.Pausable };
 
     public static SiegeGame CreateOnline(App app, ClientSession client) =>
         new() { Name = "Siege", _app = app, _online = client, _m = client.Siege!, _me = client.LocalId, _side = client.Siege!.Fighters[client.LocalId].Side };
@@ -65,7 +66,8 @@ public partial class SiegeGame : Node3D
         // The pictures take their quality from the command line
         var (style, fog, trees, quality) = _shotsDir != null ? (_app.Cli.Style, _app.Cli.VolumetricFog, _app.Cli.TreeDensity, _app.Cli.Quality) : (s.Style, s.VolumetricFog, s.TreeDensity, s.Quality);
         if (_online != null) style = _online.Style;
-        else _m = SiegeMatch.WithBots(_seed, s.Name, _side);
+        else _m = SiegeMatch.WithBots(_seed, s.Name, _side, _map);
+        style = style with { Biome = SiegeMap.BiomeOf(_m.World.Id) };
 
         AddChild(NightEnvironment.Create(fog, style));
         var map = GameMap.Generate(7, style);
@@ -75,7 +77,7 @@ public partial class SiegeGame : Node3D
         AddChild(Vegetation.Create(map, terrain, trees, p => Mathf.Abs(p.X - middle.X) < 72 && p.Z - middle.Z is > -84 and < 84));
         _world = new Node3D { Position = middle + Offset };
         AddChild(_world);
-        _world.AddChild(PalaceView.Create(_m.World));
+        _world.AddChild(SiegeMapView.Create(_m.World));
         foreach (var c in _m.Cannons) _cannons.Add(SiegeModels.Cannon(_world, c.At));
         foreach (var f in _m.Fighters)
         {
@@ -477,18 +479,40 @@ public partial class SiegeGame : Node3D
             _hud.Visible = false;
             await Frames(4);
             await Shot("01_front", new(38, 26, 98), new(0, 9, 10), 60);
-            await Shot("02_camp", new(-8, 1.7f, 97), new(0, 6, 40), gun: true);
-            await Shot("03_hall", new(0, M, 8), new(0, M + 1.2f, -20), gun: true);
-            await Shot("04_gallery", new(-13, U, 8), new(6, U - 2.5f, -16));
-            await Shot("05_entrance", new(8, M, 24), new(-8, M + 2, 12));
-            await Shot("06_library", new(-18.5f, M, -8), new(-33, M, -22));
-            await Shot("07_ballroom", new(17.5f, U, 2), new(32, U - 0.5f, -22));
-            await Shot("08_crypt", new(0, 1.7f, 8), new(-4, 1.4f, -20));
-            await Shot("09_kitchen", new(18, M, 10), new(30, M - 0.6f, 24));
-            await Shot("10_chapel", new(-26, M, 11.5f), new(-26, M, 24));
-            await Shot("11_roof", new(-33, (float)Palace.Roof + 1.7f, 23), new(10, (float)Palace.Roof + 1, 10));
-            await Shot("12_tower", new(-37.4f, U - 5.5f + 0.2f, 20), new(-41.5f, U - 5.5f + 0.4f, 23.5f), 85);
-            await Shot("17_aim", new(0, M, 8), new(0, M, -20), AimFov, gun: true, aimed: true);
+            if (_m.World is Palace)
+            {
+                await Shot("02_camp", new(-8, 1.7f, 97), new(0, 6, 40), gun: true);
+                await Shot("03_hall", new(0, M, 8), new(0, M + 1.2f, -20), gun: true);
+                await Shot("04_gallery", new(-13, U, 8), new(6, U - 2.5f, -16));
+                await Shot("05_entrance", new(8, M, 24), new(-8, M + 2, 12));
+                await Shot("06_library", new(-18.5f, M, -8), new(-33, M, -22));
+                await Shot("07_ballroom", new(17.5f, U, 2), new(32, U - 0.5f, -22));
+                await Shot("08_crypt", new(0, 1.7f, 8), new(-4, 1.4f, -20));
+                await Shot("09_kitchen", new(18, M, 10), new(30, M - 0.6f, 24));
+                await Shot("10_chapel", new(-26, M, 11.5f), new(-26, M, 24));
+                await Shot("11_roof", new(-33, (float)Palace.Roof + 1.7f, 23), new(10, (float)Palace.Roof + 1, 10));
+                await Shot("12_tower", new(-37.4f, U - 5.5f + 0.2f, 20), new(-41.5f, U - 5.5f + 0.4f, 23.5f), 85);
+                await Shot("17_aim", new(0, M, 8), new(0, M, -20), AimFov, gun: true, aimed: true);
+            }
+            else
+            {
+                // Down on it, from the camp, up to the throne, and a look into every room
+                var world = _m.World;
+                await Shot("02_above", new(46, 62, 74), new(0, 0, 4), 60);
+                await Shot("03_camp", new(-8, 1.7f, 97), new(0, 6, 40), gun: true);
+                var throne = world.Throne.ToGd();
+                await Shot("04_throne", throne + new Vector3(3, 1.65f, 14), throne + new Vector3(0, 1.6f, -6), gun: true);
+                int n = 0;
+                foreach (var r in world.Rooms.Where(r => r.Key is not ("camp" or "tower")))
+                {
+                    var place = world.Defence.Select(d => d.Feet).Concat(world.Posts).Where(r.Holds).Select(p => (Vector3?)p.ToGd()).FirstOrDefault();
+                    var middle = ((r.Min + r.Max) * 0.5).ToGd() with { Y = (float)r.Min.Y };
+                    if (place is not { } eye) continue;
+                    var look = middle - eye;
+                    if (look.Length() < 2) look = Vector3.Forward * 8;
+                    await Shot($"r{n++:00}_{r.Key}", eye + Vector3.Up * 1.65f, eye + look + Vector3.Up * 1.3f);
+                }
+            }
             Step(6);
             await Frames(10);
             await Shot("19_storm", new(4, 3.4f, 80), new(8, 1, 64), gun: true);
@@ -502,7 +526,7 @@ public partial class SiegeGame : Node3D
             _hud.Visible = false;
             await Frames(14);
             await Shot("14_broken", new(12, 9, 62), new(0, 7, 26), 60);
-            var hole = Enumerable.Range(0, _m.World.Blocks.Count).FirstOrDefault(i => !_m.World.Stands(i) && _m.World.Blocks[i] is { Stuff: Stuff.Stone } b && Math.Abs(b.Middle.Z - Palace.HalfZ) < 1 && b.Middle.Y < 8 && b.Middle.Y > 5);
+            var hole = Enumerable.Range(0, _m.World.Blocks.Count).FirstOrDefault(i => !_m.World.Stands(i) && _m.World.Blocks[i] is { Stuff: Stuff.Stone } b && Math.Abs(b.Middle.Z - _m.World.FrontZ) < 1 && b.Middle.Y - _m.World.FrontFrom is > -0.1 and < 9);
             var inside = _m.World.Blocks[hole].Middle.ToGd();
             await Shot("15_breach", inside + new Vector3(2, 0.4f, -7), inside);
             var man = _m.Fighters.Skip(1).First(f => f.Alive && f.Cannon < 0);
