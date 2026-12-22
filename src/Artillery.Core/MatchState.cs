@@ -23,7 +23,7 @@ public sealed class ActiveShell
 /// Authoritative match: players, bases, coins, reloads, shells, deaths and respawns.
 /// Advance it with <see cref="Tick"/> using a fixed step; read and clear <see cref="Events"/> afterwards.
 /// </summary>
-public sealed class MatchState
+public sealed partial class MatchState
 {
     private readonly List<PlayerState> _players = new();
     private readonly List<ActiveShell> _shells = new();
@@ -31,7 +31,7 @@ public sealed class MatchState
     private readonly List<Intent> _outbox = new();
     private readonly Dictionary<int, BotBrain> _bots = new();
     private readonly HashSet<(int observer, int target)> _revealed = new();
-    private readonly Rng _rng, _defenseRng, _fireRng, _placeRng;
+    private readonly Rng _rng, _defenseRng, _fireRng, _placeRng, _squadRng;
     private int _nextShotId = 1;
     private double _accumulator;
 
@@ -83,6 +83,7 @@ public sealed class MatchState
         _defenseRng = Stream(0xAD01);
         _fireRng = Stream(0xF14E);
         _placeRng = Stream(0x0FF5E7);
+        _squadRng = Stream(0x50AD);
 
         // Random distinct spots
         var free = Enumerable.Range(0, map.Spots.Count).ToList();
@@ -526,6 +527,8 @@ public sealed class MatchState
         RestockIntent => Restock(playerId),
         TakeCrateIntent => TakeCrate(playerId),
         PlaceCrateIntent => PlaceCrate(playerId),
+        HireSquadIntent h => HireSquad(playerId, h.Kind, h.SpotIndex),
+        RecallSquadIntent r => Do(() => RecallSquad(playerId, r.SquadId)),
         _ => ShopResult.UnknownItem,
     };
 
@@ -561,7 +564,7 @@ public sealed class MatchState
     {
         var s = p.Id == viewerId ? PlayerSnapshot.Of(p) : PlayerSnapshot.Of(p).ForOthers();
         return IsRevealed(viewerId, p.Id) ? s : s with { Offset = default };
-    }).ToArray(), Wave);
+    }).ToArray(), Wave, VisibleSquads(viewerId).Select(q => q.Snapshot(orders: AreAllies(q.OwnerId, viewerId))).ToArray());
 
     /// <summary>Server: the event as this player's client may get it.</summary>
     public GameEvent AsSeenBy(GameEvent e, int viewerId) => e switch
@@ -577,6 +580,7 @@ public sealed class MatchState
         // Small clock differences are latency; only jump on a real gap.
         if (Math.Abs(s.Time - Time) > 0.5) Time = s.Time;
         Wave = s.Wave;
+        ApplySquads(s.Squads ?? []);
         for (int i = 0; i < s.Players.Length && i < _players.Count; i++)
         {
             var p = _players[i];
@@ -651,6 +655,15 @@ public sealed class MatchState
             case MenKilled k:
                 _players[k.TargetId].Crew = Math.Clamp(k.Crew, 0, Balance.MaxCrew);
                 _players[k.TargetId].Builders = Math.Clamp(k.Builders, 0, Balance.MaxBuilders);
+                break;
+            case SquadVolley v:
+                _players[v.TargetId].Hp = v.HpLeft;
+                _players[v.TargetId].WallHp = v.WallHpLeft;
+                _players[v.TargetId].LastDamagedAt = Time;
+                _players[v.AttackerId].DamageDealt += v.Damage;
+                break;
+            case GuardKilled g:
+                _players[g.TargetId].Guards = Math.Clamp(g.Guards, 0, Balance.GuardCount);
                 break;
             case BaseDestroyed d:
             {
@@ -809,6 +822,7 @@ public sealed class MatchState
             }
         }
 
+        SquadTick(dt);
         foreach (var bot in _bots.Values) bot.Tick(this, dt);
 
         for (int i = _shells.Count - 1; i >= 0; i--)
@@ -833,6 +847,7 @@ public sealed class MatchState
             else if (rising && s.Sim.Velocity.Y <= 0) Sight(s);
         }
 
+        _squads.RemoveAll(q => q.MenLeft == 0);
         if (Mode == GameMode.Waves) WaveTick(dt);
         else if (Time >= Balance.MatchDuration) EndMatch();
     }
@@ -959,8 +974,7 @@ public sealed class MatchState
             target.Hp -= hit.KeepDamage;
             target.WallHp -= hit.WallDamage;
             target.LastDamagedAt = Time;
-            if (_revealed.Add((attacker.Id, target.Id)))
-                _events.Add(new BaseRevealed(attacker.Id, target.Id, target.SpotIndex, basePos));
+            Reveal(attacker, target);
             attacker.DamageDealt += dmg;
             _events.Add(new BaseDamaged(target.Id, attacker.Id, dmg, target.Hp, target.WallHp));
             AddCoins(attacker, Balance.CoinsPerDamage * dmg);
@@ -974,6 +988,10 @@ public sealed class MatchState
                 AddCoins(attacker, Balance.CoinsPerManKilled * (crew + builders));
             }
 
+            if (target.Guards > 0 && !target.InCover
+                && Math.Abs(Math.Max(Math.Abs(at.X - basePos.X), Math.Abs(at.Z - basePos.Z)) - Balance.WallHalf) < Balance.CasualtyRadius(s.Stats.BlastRadius))
+                KillGuard(target, attacker);
+
             if (target.Hp <= 1e-9) Destroy(target, attacker);
             else if (hit.KeepDamage >= Balance.FireMinHit && target.Fire <= 0 && _fireRng.NextDouble() < Balance.FireChance)
             {
@@ -981,7 +999,14 @@ public sealed class MatchState
                 _events.Add(new FireStarted(target.Id));
             }
         }
+        ShellSquads(s, new Vec2(at.X, at.Z), attacker);
         if (s.ShellIndex == 0) Spot(attacker, s.Shot, at);
+    }
+
+    private void Reveal(PlayerState observer, PlayerState target)
+    {
+        if (_revealed.Add((observer.Id, target.Id)))
+            _events.Add(new BaseRevealed(observer.Id, target.Id, target.SpotIndex, SpotOf(target).Position));
     }
 
     /// <summary>Correction for the spotter: the nearest enemy base seen from the splash, along the line of fire.</summary>
@@ -1051,6 +1076,7 @@ public sealed class MatchState
         Settle(p);
         p.Hp = p.MaxHp;
         p.WallHp = p.MaxWallHp;
+        p.Guards = Balance.GuardCount;
         p.LastDamagedAt = double.NegativeInfinity;
         p.Alive = true;
         p.ReloadTimer = 0;

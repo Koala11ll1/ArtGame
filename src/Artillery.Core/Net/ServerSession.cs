@@ -383,6 +383,8 @@ public sealed class ServerSession
                 // Fog of war: only the observer's side learns where the base is, and coins are the owner's business.
                 bool sees = e switch { BaseRevealed r => m.AreAllies(r.ObserverId, p.PlayerId), CoinsChanged c => c.PlayerId == p.PlayerId,
                     SpotReport s => s.PlayerId == p.PlayerId && p.Station == Station.Spotter,
+                    SquadSpotted s => s.PlayerId == p.PlayerId,
+                    SquadHurt h => m.AreAllies(h.OwnerId, p.PlayerId) || m.AreAllies(h.AttackerId, p.PlayerId),
                     ShellSighted g => !m.AreAllies(g.ShooterId, p.PlayerId), _ => true };
                 if (sees) Send(p, new EventMsg(m.AsSeenBy(e, p.PlayerId)));
             }

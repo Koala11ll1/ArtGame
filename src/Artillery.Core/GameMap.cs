@@ -11,6 +11,9 @@ public sealed class GameMap
     public MapStyle Style { get; }
     public IReadOnlyList<Spot> Spots { get; }
     public Terrain Terrain { get; }
+    private PathGrid? _paths;
+    /// <summary>Ways for infantry, built when the first squad marches.</summary>
+    public PathGrid Paths => _paths ??= new PathGrid(this);
 
     private GameMap(ulong seed, MapStyle style, IReadOnlyList<Spot> spots, Terrain terrain)
     {

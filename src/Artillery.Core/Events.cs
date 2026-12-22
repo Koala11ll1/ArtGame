@@ -54,6 +54,15 @@ public sealed record WaveStarted(int Wave, int Attackers) : GameEvent;
 /// <param name="Reward">Coins for every defender; 0 when the attackers just withdrew.</param>
 public sealed record WaveEnded(int Wave, double Reward) : GameEvent;
 
+/// <summary>An enemy squad came close enough to this player's castle to be seen.</summary>
+public sealed record SquadSpotted(int PlayerId, int SquadId, int OwnerId) : GameEvent;
+/// <summary>Men of a squad fell; Left = 0 when it was the last of them. AttackerId owns the gun or the sentries.</summary>
+public sealed record SquadHurt(int SquadId, int OwnerId, int AttackerId, SquadKind Kind, int Killed, int Left, bool ByGuards) : GameEvent;
+/// <summary>A squad under the walls shot at the castle. Damage is the total, like in <see cref="BaseDamaged"/>.</summary>
+public sealed record SquadVolley(int SquadId, int TargetId, int AttackerId, double Damage, double HpLeft, double WallHpLeft) : GameEvent;
+/// <summary>A sentry on the walls fell; Guards is the count left.</summary>
+public sealed record GuardKilled(int TargetId, int AttackerId, int Guards) : GameEvent;
+
 public enum FireResult { Ok, Dead, Reloading, OutOfRange, TooClose, MatchOver, Busy, NoAmmo }
 
 public enum ShopResult { Ok, NotEnoughCoins, AlreadyOwned, NotOwned, MaxLevel, UnknownItem, NoBuilders, Busy }

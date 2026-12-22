@@ -58,6 +58,9 @@ public sealed class PlayerState
 
     public int AirDefense { get; internal set; }
     public int Builders { get; internal set; }
+    /// <summary>Sentries on the walls, they shoot at enemy squads.</summary>
+    public int Guards { get; internal set; } = Balance.GuardCount;
+    internal double GuardTimer;
     public int FortLevel { get; internal set; }
     /// <summary>Fortification level under construction, 0 if none.</summary>
     public int BuildingLevel { get; internal set; }

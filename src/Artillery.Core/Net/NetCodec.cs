@@ -9,14 +9,14 @@ namespace Artillery.Core;
 public static class NetCodec
 {
     /// <summary>Bump on any change to the messages or the rules, so old builds can't join.</summary>
-    public const int Protocol = 13;
+    public const int Protocol = 14;
 
     public const int MaxNameLength = 16;
     public const int MaxChatLength = 200;
 
     private enum M : byte { Hello = 1, SetReady, Intent, Rejected, Lobby, Start, Event, Snapshot, Profile, SetUp, StartRequest, Say, Chat, JoinCrew, Station, Aim, Mark, Crew, Walker }
-    private enum E : byte { Shot = 1, Impact, Damaged, Destroyed, Revealed, Repaired, FortStarted, FortDone, Coins, Respawned, Ended, MenKilled, Loaded, Fire, Moved, Spot, WaveStart, WaveEnd, Sighted, Intercept }
-    private enum I : byte { Fire = 1, BuyWeapon, Equip, Upgrade, Crew, Hold, Builder, Fort, Load, Cover, Douse, Move, Restock, TakeCrate, PlaceCrate, AirDefense }
+    private enum E : byte { Shot = 1, Impact, Damaged, Destroyed, Revealed, Repaired, FortStarted, FortDone, Coins, Respawned, Ended, MenKilled, Loaded, Fire, Moved, Spot, WaveStart, WaveEnd, Sighted, Intercept, SquadSeen, SquadHurt, Volley, Guard }
+    private enum I : byte { Fire = 1, BuyWeapon, Equip, Upgrade, Crew, Hold, Builder, Fort, Load, Cover, Douse, Move, Restock, TakeCrate, PlaceCrate, AirDefense, HireSquad, RecallSquad }
 
     public static byte[] Encode(NetMessage m)
     {
@@ -241,6 +241,8 @@ public static class NetCodec
             case RestockIntent: w.Write((byte)I.Restock); break;
             case TakeCrateIntent: w.Write((byte)I.TakeCrate); break;
             case PlaceCrateIntent: w.Write((byte)I.PlaceCrate); break;
+            case HireSquadIntent h: w.Write((byte)I.HireSquad); w.Write((byte)h.Kind); w.Write(h.SpotIndex); break;
+            case RecallSquadIntent b: w.Write((byte)I.RecallSquad); w.Write(b.SquadId); break;
             default: throw new ArgumentException($"Unknown intent {i.GetType().Name}");
         }
     }
@@ -262,6 +264,8 @@ public static class NetCodec
         I.Restock => new RestockIntent(),
         I.TakeCrate => new TakeCrateIntent(),
         I.PlaceCrate => new PlaceCrateIntent(),
+        I.HireSquad => new HireSquadIntent(ReadSquadKind(r), r.ReadInt32()),
+        I.RecallSquad => new RecallSquadIntent(r.ReadInt32()),
         I.Fort => new StartFortificationIntent(),
         var t => throw new InvalidDataException($"Unknown intent {t}"),
     };
@@ -271,6 +275,12 @@ public static class NetCodec
         byte b = r.ReadByte();
         if (b >= Balance.Weapons.Length) throw new InvalidDataException("Bad weapon");
         return (WeaponId)b;
+    }
+
+    private static SquadKind ReadSquadKind(BinaryReader r)
+    {
+        var k = (SquadKind)r.ReadByte();
+        return Enum.IsDefined(k) ? k : throw new InvalidDataException("Bad squad");
     }
 
     private static double Finite(double d) => double.IsFinite(d) ? d : throw new InvalidDataException("Not a number");
@@ -320,6 +330,15 @@ public static class NetCodec
             case SpotReport s: w.Write((byte)E.Spot); w.Write(s.PlayerId); w.Write(s.TargetId); w.Write(s.Add); w.Write(s.Right); break;
             case WaveStarted v: w.Write((byte)E.WaveStart); w.Write(v.Wave); w.Write(v.Attackers); break;
             case WaveEnded v: w.Write((byte)E.WaveEnd); w.Write(v.Wave); w.Write(v.Reward); break;
+            case SquadSpotted s: w.Write((byte)E.SquadSeen); w.Write(s.PlayerId); w.Write(s.SquadId); w.Write(s.OwnerId); break;
+            case SquadHurt h:
+                w.Write((byte)E.SquadHurt); w.Write(h.SquadId); w.Write(h.OwnerId); w.Write(h.AttackerId); w.Write((byte)h.Kind);
+                w.Write(h.Killed); w.Write(h.Left); w.Write(h.ByGuards);
+                break;
+            case SquadVolley v:
+                w.Write((byte)E.Volley); w.Write(v.SquadId); w.Write(v.TargetId); w.Write(v.AttackerId); w.Write(v.Damage); w.Write(v.HpLeft); w.Write(v.WallHpLeft);
+                break;
+            case GuardKilled g: w.Write((byte)E.Guard); w.Write(g.TargetId); w.Write(g.AttackerId); w.Write(g.Guards); break;
             default: throw new ArgumentException($"Unknown event {e.GetType().Name}");
         }
     }
@@ -347,6 +366,10 @@ public static class NetCodec
         E.WaveStart => new WaveStarted(r.ReadInt32(), r.ReadInt32()),
         E.WaveEnd => new WaveEnded(r.ReadInt32(), r.ReadDouble()),
         E.MenKilled => new MenKilled(r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32()),
+        E.SquadSeen => new SquadSpotted(r.ReadInt32(), r.ReadInt32(), r.ReadInt32()),
+        E.SquadHurt => new SquadHurt(r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), ReadSquadKind(r), r.ReadInt32(), r.ReadInt32(), r.ReadBoolean()),
+        E.Volley => new SquadVolley(r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadDouble(), r.ReadDouble(), r.ReadDouble()),
+        E.Guard => new GuardKilled(r.ReadInt32(), r.ReadInt32(), r.ReadInt32()),
         var t => throw new InvalidDataException($"Unknown event {t}"),
     };
 
@@ -371,7 +394,14 @@ public static class NetCodec
             w.Write(p.LoadStage); w.Write(p.InCover); w.Write(p.Fire); w.Write(p.MoveTimer);
             w.Write(p.Ammo?.Length ?? 0);
             foreach (int n in p.Ammo ?? []) w.Write(n);
-            w.Write(p.RestockTimer); w.Write(p.Carrying); w.Write(p.Offset.X); w.Write(p.Offset.Z); w.Write(p.AirDefense);
+            w.Write(p.RestockTimer); w.Write(p.Carrying); w.Write(p.Offset.X); w.Write(p.Offset.Z); w.Write(p.AirDefense); w.Write(p.Guards);
+        }
+        w.Write(s.Squads?.Length ?? 0);
+        foreach (var q in s.Squads ?? [])
+        {
+            w.Write(q.Id); w.Write(q.OwnerId); w.Write((byte)q.Kind); w.Write((byte)q.State); w.Write(q.SpotIndex);
+            w.Write(q.Men.Length);
+            foreach (var man in q.Men) { w.Write(man.X); w.Write(man.Z); w.Write(man.Alive); }
         }
     }
 
@@ -407,8 +437,23 @@ public static class NetCodec
             for (int k = 0; k < ups.Length; k++) ups[k] = r.ReadInt32();
             players[i] = new PlayerSnapshot(spot, hp, wall, coins, alive, bot, respawn, reload, ready, weapon, kills, deaths, dmg, crew, hold,
                 order, builders, fort, building, progress, lastDamaged, owned, ups,
-                r.ReadInt32(), r.ReadBoolean(), r.ReadDouble(), r.ReadDouble(), ReadAmmo(r), r.ReadDouble(), r.ReadBoolean(), new Vec2(Finite(r.ReadDouble()), Finite(r.ReadDouble())), Count(r, Balance.MaxAirDefense));
+                r.ReadInt32(), r.ReadBoolean(), r.ReadDouble(), r.ReadDouble(), ReadAmmo(r), r.ReadDouble(), r.ReadBoolean(), new Vec2(Finite(r.ReadDouble()), Finite(r.ReadDouble())), Count(r, Balance.MaxAirDefense), Count(r, Balance.GuardCount));
         }
-        return new MatchSnapshot(time, players, wave);
+        var squads = new SquadSnapshot[Count(r, Balance.MaxPlayers * Balance.SquadLimit)];
+        for (int i = 0; i < squads.Length; i++) squads[i] = ReadSquad(r, players.Length);
+        return new MatchSnapshot(time, players, wave, squads);
+    }
+
+    private static SquadSnapshot ReadSquad(BinaryReader r, int players)
+    {
+        int id = r.ReadInt32(), owner = r.ReadInt32();
+        if (owner < 0 || owner >= players) throw new InvalidDataException("Bad squad owner");
+        var kind = ReadSquadKind(r);
+        var state = (SquadState)r.ReadByte();
+        int spot = r.ReadInt32();
+        if (!Enum.IsDefined(state) || spot < -1 || spot >= Balance.SpotCount) throw new InvalidDataException("Bad squad");
+        var men = new ManSnapshot[Count(r, Balance.Squad(kind).Men)];
+        for (int i = 0; i < men.Length; i++) men[i] = new ManSnapshot((float)Finite(r.ReadSingle()), (float)Finite(r.ReadSingle()), r.ReadBoolean());
+        return new SquadSnapshot(id, owner, kind, state, spot, men);
     }
 }

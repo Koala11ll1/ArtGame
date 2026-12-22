@@ -2,6 +2,12 @@ namespace Artillery.Core;
 
 public enum WeaponId { Mortar82 = 0, Mortar120 = 1, Howitzer152 = 2, RocketLauncher = 3 }
 
+public enum SquadKind : byte { Scouts, Assault }
+
+/// <param name="WallDamage">Integrity the whole squad takes off a castle per second while it stands under the walls.</param>
+/// <param name="Exposure">How easy the men are to hit for the sentries (1 = usual).</param>
+public sealed record SquadDef(SquadKind Kind, string Key, int Men, int Price, double Speed, double ManHp, double WallDamage, double Exposure);
+
 public enum UpgradeKind { Accuracy = 0, Reload = 1, Power = 2, Radius = 3 }
 
 /// <param name="Range">Maximum firing distance, m. Also defines launch speed: v = √(Range·G).</param>
@@ -209,12 +215,57 @@ public static class Balance
     public static double MaxHp(int fortLevel) => BaseHp * (1 + FortHpStep * fortLevel);
     public static double MaxWallHp(int fortLevel) => BaseWallHp * (1 + FortHpStep * fortLevel);
 
+    // Infantry: hired squads walk to an enemy circle, look for the castle there and attack it.
+    public static readonly SquadDef[] Squads =
+    {
+        new(SquadKind.Scouts,  "squad.scouts",  Men: 3, Price: 250, Speed: 9.0, ManHp: 100, WallDamage: 0,  Exposure: 0.4),
+        new(SquadKind.Assault, "squad.assault", Men: 6, Price: 600, Speed: 7.0, ManHp: 120, WallDamage: 28, Exposure: 1.0),
+    };
+    public static SquadDef Squad(SquadKind kind) => Squads[(int)kind];
+    /// <summary>Squads one player may have in the field.</summary>
+    public const int SquadLimit = 2;
+    /// <summary>A player sees enemy squads this close to their own castle.</summary>
+    public const double InfantryVisibleRange = 350;
+    /// <summary>Shell damage to a man in the open: damage × this, falling to nothing at the blast radius.</summary>
+    public const double ShellVsMen = 1.35;
+    /// <summary>A truck brings a squad this close to the middle of its circle, from there it walks. On foot all the way
+    /// it would come to a castle long destroyed.</summary>
+    public const double TruckStop = 350;
+    public const double TruckSpeed = 25;
+    /// <summary>Metres between men of a squad on the march.</summary>
+    public const double SquadSpacing = 5;
+    /// <summary>Once at the circle, seconds the squad needs to find the castle in it.</summary>
+    public const double SearchMin = 6;
+    public const double SearchMax = 10;
+    /// <summary>The squad attacks from this far outside the walls.</summary>
+    public const double AssaultDistance = 25;
+    /// <summary>Seconds between the squad's volleys at the walls.</summary>
+    public const double VolleyTime = 1;
+    /// <summary>Share of a squad's price paid to whoever kills its last man.</summary>
+    public const double SquadBounty = 0.6;
+    /// <summary>Chance per second of an attacking man to hit a sentry; of the squad to hit a hired gunner.</summary>
+    public const double ManVsGuard = 0.05;
+    public const double SquadVsCrew = 0.03;
+
+    // Sentries on the walls: every castle has them, they shoot at enemy squads by themselves.
+    public const int GuardCount = 4;
+    public const double GuardRange = 250;
+    /// <summary>Chance per second of one sentry to hit a man under the walls; it halves towards <see cref="GuardRange"/>.</summary>
+    public const double GuardHitChance = 0.25;
+    public const double GuardDamage = 13;
+    /// <summary>Builders put up a new sentry this often, s.</summary>
+    public const double GuardReturnTime = 40;
+    public const double CoinsPerGuardKilled = 25;
+
     // Bots
     public const double BotFirstShotError = 85;
     /// <summary>At the start of a match every bot is still ranging in: this much extra error per shot, metres,
     /// gone after <see cref="BotRangingTime"/> seconds. Without it sharp bots flatten a castle before its owner can do anything.</summary>
     public const double BotRangingError = 130;
     public const double BotRangingTime = 75;
+    /// <summary>Extra error of a bot firing at walking men, metres: they are hard to lead.</summary>
+    public const double BotSquadError = 90;
+    public const double BotSquadPause = 20;
     public const double BotThinkMin = 0.6;
     public const double BotThinkMax = 2.2;
 
@@ -223,14 +274,15 @@ public static class Balance
     /// slower to walk shots in). Scatter: new error added per shot, metres. Wind: share of the wind drift the bot
     /// corrects (range). Forget: chance per shot to start over with a fresh guess inside the circle (for the weakest
     /// bots that guess is better than their usual error). Slack: extra seconds of hesitation between shots.
+    /// Infantry: chance to save up for an assault squad each time the bot considers it (every <see cref="BotSquadPause"/>).
     /// </summary>
     public static readonly IReadOnlyDictionary<BotSkill, BotSkillStats> BotSkills = new Dictionary<BotSkill, BotSkillStats>
     {
-        [BotSkill.Recruit] = new(ErrorDecay: 0.93, Scatter: 125, WindMin: 0.0, WindMax: 0.3, Forget: 0.1, Slack: 3.0),
-        [BotSkill.Easy] = new(ErrorDecay: 0.86, Scatter: 62, WindMin: 0.2, WindMax: 0.55, Forget: 0.08, Slack: 1.8),
-        [BotSkill.Normal] = new(ErrorDecay: 0.82, Scatter: 42, WindMin: 0.4, WindMax: 0.7, Forget: 0.08, Slack: 1.2),
-        [BotSkill.Hard] = new(ErrorDecay: 0.68, Scatter: 18, WindMin: 0.65, WindMax: 0.95, Forget: 0.02, Slack: 0.4),
-        [BotSkill.Veteran] = new(ErrorDecay: 0.55, Scatter: 6, WindMin: 0.8, WindMax: 1.0, Forget: 0.0, Slack: 0.0),
+        [BotSkill.Recruit] = new(ErrorDecay: 0.93, Scatter: 125, WindMin: 0.0, WindMax: 0.3, Forget: 0.1, Slack: 3.0, Infantry: 0.25),
+        [BotSkill.Easy] = new(ErrorDecay: 0.86, Scatter: 62, WindMin: 0.2, WindMax: 0.55, Forget: 0.08, Slack: 1.8, Infantry: 0.4),
+        [BotSkill.Normal] = new(ErrorDecay: 0.82, Scatter: 42, WindMin: 0.4, WindMax: 0.7, Forget: 0.08, Slack: 1.2, Infantry: 0.55),
+        [BotSkill.Hard] = new(ErrorDecay: 0.68, Scatter: 18, WindMin: 0.65, WindMax: 0.95, Forget: 0.02, Slack: 0.4, Infantry: 0.65),
+        [BotSkill.Veteran] = new(ErrorDecay: 0.55, Scatter: 6, WindMin: 0.8, WindMax: 1.0, Forget: 0.0, Slack: 0.0, Infantry: 0.75),
     };
 }
 
