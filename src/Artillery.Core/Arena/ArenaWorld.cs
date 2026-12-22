@@ -5,7 +5,7 @@ public enum Stuff : byte
 {
     Stone, DarkStone, Paving, Planks, Glass, Rail, Merlon, Column, Steps,
     Table, Bench, Shelf, Bed, Barrel, Crate, Hearth, Throne, Altar, Tomb, Anvil, Hedge, Armour, Rack, Chimney, Bars, Counter,
-    Gate, Palisade, Sandbags, Trunk,
+    Gate, Palisade, Sandbags, Trunk, Beam, Powder, Awning, Chandelier, Bell, Load,
 }
 
 /// <summary>An axis-aligned block.</summary>
@@ -14,7 +14,11 @@ public enum Stuff : byte
 public readonly record struct Block(Stuff Stuff, Vec3 Min, Vec3 Max, double Strength = 0, bool Repairable = false)
 {
     /// <summary>Bullets break it too, not only cannonballs.</summary>
-    public bool Soft => Stuff is Stuff.Glass or Stuff.Table or Stuff.Bench or Stuff.Shelf or Stuff.Bed or Stuff.Barrel or Stuff.Crate or Stuff.Hedge or Stuff.Rack or Stuff.Counter;
+    public bool Soft => Stuff is Stuff.Glass or Stuff.Table or Stuff.Bench or Stuff.Shelf or Stuff.Bed or Stuff.Barrel or Stuff.Crate or Stuff.Hedge or Stuff.Rack or Stuff.Counter or Stuff.Powder || Hangs;
+    /// <summary>Held by ropes from above.</summary>
+    public bool Hangs => Heavy || Stuff == Stuff.Awning;
+    /// <summary>Kills whoever is under it when it comes down.</summary>
+    public bool Heavy => Stuff is Stuff.Chandelier or Stuff.Bell or Stuff.Load;
     public double DistanceTo(Vec3 p)
     {
         double x = Math.Max(0, Math.Max(Min.X - p.X, p.X - Max.X)), y = Math.Max(0, Math.Max(Min.Y - p.Y, p.Y - Max.Y)), z = Math.Max(0, Math.Max(Min.Z - p.Z, p.Z - Max.Z));
@@ -46,7 +50,8 @@ public enum Climb : byte { East, West, South, North }
 
 /// <summary>A straight flight of stairs that rises towards <paramref name="Up"/>. Feet follow the slope, not the single steps.</summary>
 /// <param name="Filled">Solid down to its foot; otherwise people can walk under the high end.</param>
-public readonly record struct Flight(double X0, double Z0, double X1, double Z1, double Y0, double Y1, Climb Up, bool Filled)
+/// <param name="Ladder">Leans against a wall, steeper than stairs; people climb it slowly.</param>
+public readonly record struct Flight(double X0, double Z0, double X1, double Z1, double Y0, double Y1, Climb Up, bool Filled, bool Ladder = false)
 {
     public const double Thickness = 0.5;
     public double HeightAt(double x, double z)
@@ -203,6 +208,7 @@ public class ArenaWorld
     {
         if (OnSomething(block)) return true;
         var b = _blocks[block];
+        if (b.Hangs) return true;
         foreach (int i in Around(b))
             if (i != block && !_gone[i] && _blocks[i].Touches(b)
                 && (_blocks[i].Strength <= 0 || (_blocks[i].Repairable && Math.Abs(_blocks[i].Min.Y - b.Min.Y) < 1.5 && OnSomething(i)))) return true;
@@ -217,6 +223,16 @@ public class ArenaWorld
             if (i != block && !_gone[i] && _blocks[i] is var o && Math.Abs(o.Max.Y - b.Min.Y) < 0.05
                 && o.Min.X < b.Max.X - 0.05 && o.Max.X > b.Min.X + 0.05 && o.Min.Z < b.Max.Z - 0.05 && o.Max.Z > b.Min.Z + 0.05) return true;
         return false;
+    }
+
+    /// <summary>A block is as good as new again.</summary>
+    internal void Restore(int block)
+    {
+        _strength[block] = _blocks[block].Strength;
+        if (!_gone[block]) { Worn?.Invoke(block); return; }
+        _gone[block] = false;
+        Version++;
+        Changed?.Invoke(block, false);
     }
 
     /// <summary>Builders add strength; rubble stands again at half of the full strength.</summary>
@@ -364,6 +380,21 @@ public class ArenaWorld
                 if (h <= limit && h > best) best = h;
         }
         return best;
+    }
+
+    public bool OnLadder(Vec3 feet)
+    {
+        foreach (var f in _flights)
+            if (f.Ladder && feet.X >= f.X0 && feet.X <= f.X1 && feet.Z >= f.Z0 && feet.Z <= f.Z1 && Math.Abs(f.HeightAt(feet.X, feet.Z) - feet.Y) < 0.5) return true;
+        return false;
+    }
+
+    /// <summary>Is the floor here, at this height, stretched cloth?</summary>
+    public bool OnAwning(double x, double z, double floor)
+    {
+        foreach (int i in Near(x, z))
+            if (_blocks[i] is { Stuff: Stuff.Awning } b && !_gone[i] && b.Max.Y == floor && Outside(x, b.Min.X, b.Max.X) == 0 && Outside(z, b.Min.Z, b.Max.Z) == 0) return true;
+        return false;
     }
 
     /// <summary>The lowest ceiling above <paramref name="head"/>.</summary>

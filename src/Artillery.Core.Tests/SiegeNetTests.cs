@@ -96,6 +96,38 @@ public class SiegeNetTests(ITestOutputHelper log)
     }
 
     [Fact]
+    public void EveryoneSeesTheOutpostTakenAndWhatFellDown()
+    {
+        var (net, p) = Lobby(3);
+        p[2].Send(new JoinGroup(SiegeSide.Attack, 0));
+        net.Pump();
+        Start(net, p[0]);
+        var m = net.Server.Siege!;
+        var seen = new List<SiegeSide>();
+        p[1].Siege!.OutpostChanged += seen.Add;
+        int bell = Enumerable.Range(0, m.World.Blocks.Count).First(i => m.World.Blocks[i].Heavy);
+        m.World.Damage(bell, 1000);
+        for (int i = 0; i < (Balance.OutpostSeconds + 1) * 60; i++)
+        {
+            // Only one of them is there, whatever the bots do
+            foreach (var f in m.Fighters) if (f.Side == SiegeSide.Defence && m.AtOutpost(f)) f.Body = new ArenaBody(m.World.Defence[0].Feet);
+            var a = m.Fighters[p[2].LocalId];
+            (a.Health, a.Body) = (Balance.BodyHealth, new ArenaBody(m.World.Outpost.At + new Vec3(1.5, 0, 0)));
+            net.Tick();
+        }
+        Assert.Equal(SiegeSide.Attack, m.OutpostOf);
+        Assert.Contains(SiegeSide.Attack, seen);
+        Assert.All(p, c => Assert.Equal(m.OutpostOf, c.Siege!.OutpostOf));
+        Assert.All(p, c => Assert.Equal(m.OutpostTaken, c.Siege!.OutpostTaken, 1));
+        Assert.All(p, c => Assert.False(c.Siege!.World.Stands(bell)));
+        // Who comes late sees both
+        var late = net.Join(50, "Новий").Siege!;
+        for (int i = 0; i < 10; i++) net.Tick();
+        Assert.Equal(m.OutpostOf, late.OutpostOf);
+        Assert.False(late.World.Stands(bell));
+    }
+
+    [Fact]
     public void AMapThatDoesNotExistIsRefused()
     {
         var setUp = new SetUpMatch(default, BotSkill.Normal, GameMode.Siege, SiegeMapId.Town);

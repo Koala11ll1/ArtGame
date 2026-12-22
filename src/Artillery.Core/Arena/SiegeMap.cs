@@ -19,6 +19,10 @@ public sealed record Room(string Key, Vec3 Min, Vec3 Max)
 /// <summary>Where a person appears, looking along Yaw (0 = north, clockwise).</summary>
 public readonly record struct SpawnPoint(Vec3 Feet, double Yaw);
 
+/// <summary>A place on the besiegers' way: whoever of them falls comes back here while it is theirs.</summary>
+/// <param name="At">The foot of its flag.</param>
+public sealed record Outpost(Vec3 At, IReadOnlyList<SpawnPoint> Spawns);
+
 /// <param name="Foot">The middle of the carriage.</param>
 /// <param name="Yaw">Where it looks at rest.</param>
 public readonly record struct Cannon(Vec3 Foot, double Yaw, SiegeSide Side);
@@ -33,8 +37,8 @@ public enum LampKind : byte { Glow, Chandelier, Torch, Campfire }
 /// <param name="At">Where the light is; a campfire's foot, a chandelier's ring.</param>
 /// <param name="Drop">How far a chandelier hangs under its ceiling.</param>
 public readonly record struct Lamp(LampKind Kind, Vec3 At, double Range = 12, double Energy = 3, double Drop = 0);
-/// <summary>Cloth: a rug on a floor, or an awning in the air.</summary>
-public readonly record struct Cloth(Rect Over, double Y, bool Blue, bool Awning = false);
+/// <summary>A rug on a floor.</summary>
+public readonly record struct Cloth(Rect Over, double Y, bool Blue);
 
 /// <summary>
 /// A map of the siege: a castle in the north, the besiegers' camp in the south, joined by walls that break and are rebuilt.
@@ -74,6 +78,7 @@ public abstract class SiegeMap : ArenaWorld
     public IReadOnlyList<SpawnPoint> Attack { get; }
     /// <summary>The first two stand high behind the front, the next two are exposed, the last three are in the camp.</summary>
     public IReadOnlyList<Cannon> Cannons { get; protected init; } = [];
+    public Outpost Outpost { get; protected init; } = new(Vec3.Zero, []);
     /// <summary>Whoever holds this place takes the castle.</summary>
     public Vec3 Throne { get; protected init; }
 
@@ -289,6 +294,7 @@ public abstract class SiegeMap : ArenaWorld
             {
                 double drop = Math.Max(1.6, height * 0.35), y = floor + height - Slab - drop;
                 _lamps.Add(new Lamp(chandelier ? LampKind.Chandelier : LampKind.Glow, new(x0 + w * (i + 0.5) / nx, y, z0 + d * (k + 0.5) / nz), 9 + height * 0.5, 2.6 + height * 0.14, drop));
+                if (chandelier) Hang(Stuff.Chandelier, x0 + w * (i + 0.5) / nx, y - 0.1, z0 + d * (k + 0.5) / nz, 2.4, 0.6);
             }
     }
 
@@ -312,6 +318,32 @@ public abstract class SiegeMap : ArenaWorld
         // The camp's palisade ends at 45
         if (x > 46) foreach (double sx in new[] { -1.0, 1 }) Box(Stuff.Stone, Math.Min(sx * 44.8, sx * (x - t / 2)), 0, south - t / 2, Math.Max(sx * 44.8, sx * (x - t / 2)), Math.Min(height, 5.5), south + t / 2);
     }
+
+    /// <summary>Barrels of powder. Next to a wall they open it, for whoever thinks of it first.</summary>
+    protected void Powder(double x, double floor, double z) => Put(Stuff.Powder, x, floor, z, 1, 1.2, 1);
+    /// <summary>Something heavy in the air; its lower edge at <paramref name="y"/>.</summary>
+    protected void Hang(Stuff m, double x, double y, double z, double wide, double high) => Put(m, x, y, z, wide, high, wide);
+    /// <summary>Cloth over a stall: throws up whoever lands on it.</summary>
+    protected void Awning(double x0, double z0, double x1, double z1, double y) => Box(Stuff.Awning, x0, y - 0.1, z0, x1, y, z1);
+
+    /// <summary>A ladder whose head is at (<paramref name="x"/>, <paramref name="z"/>) and height <paramref name="top"/>; it climbs towards <paramref name="up"/>.</summary>
+    protected void Ladder(double x, double z, double foot, double top, Climb up)
+    {
+        const double half = 0.7;
+        // Any steeper and the edge at its head would stop people before they are up
+        double run = (top - foot) / 1.25;
+        Add(up switch
+        {
+            Climb.North => new Flight(x - half, z, x + half, z + run, foot, top, up, false, true),
+            Climb.South => new Flight(x - half, z - run, x + half, z, foot, top, up, false, true),
+            Climb.West => new Flight(x, z - half, x + run, z + half, foot, top, up, false, true),
+            _ => new Flight(x - run, z - half, x, z + half, foot, top, up, false, true),
+        });
+    }
+
+    /// <summary>The same places on the left and on the right, looking north.</summary>
+    protected static Outpost Camping(Vec3 flag, params (double X, double Z)[] at) =>
+        new(flag, at.SelectMany(p => new[] { p.X, -p.X }.Select(x => new SpawnPoint(new(x, flag.Y, p.Z), North))).ToArray());
 
     protected void Tree(double x, double z, double height = 7) => Put(Stuff.Trunk, x, 0, z, 0.7, height, 0.7);
     protected void Fire(double x, double z, double y = 0) => _lamps.Add(new Lamp(LampKind.Campfire, new(x, y, z)));

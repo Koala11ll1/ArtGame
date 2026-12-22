@@ -17,6 +17,8 @@ public sealed class Town : SiegeMap
         Hall();
         Streets();
         Camp(Outer);
+        Dangerous();
+        Outpost = Camping(new(0, 0, 11), (4, 13), (4, 18), (4, 23), (5, 27), (26, 12), (26, 17), (5, 1));
         Posts = new Vec3[]
         {
             new(0, 0, -6), new(-14, 0, -4), new(14, 0, -4), new(-8, Up, -12), new(8, Up, -12), new(-14, Up, -14), new(14, Up, -14), new(-14, Up, 13), new(14, Up, 13), new(-44, Up, 14), new(44, Up, 14),
@@ -94,6 +96,23 @@ public sealed class Town : SiegeMap
         Put(Stuff.Bed, r.X1 - 2.2, Up, r.Z0 + 1.8, 2.6, 0.8, 1.4); Put(Stuff.Shelf, mx + 1.5, Up, mz - 1, 3, 2.6, 0.8);
     }
 
+    private void Dangerous()
+    {
+        // Goods on the tackles of two upper storeys, over the main street
+        foreach (double z in new[] { 39.0, 19 })
+        {
+            Box(Stuff.Beam, z > 30 ? -4 : -9, 9.5, z - 0.15, 0.3, 9.8, z + 0.15);
+            Hang(Stuff.Load, 0, 6.2, z, 2.2, 1.8);
+        }
+        foreach (double sx in new[] { -1.0, 1 })
+        {
+            Ladder(sx * 14.1, 28, 0, Up, sx < 0 ? Climb.East : Climb.West);
+            Powder(sx * 12, 0, 55.4); Powder(sx * 22, 0, 10); Powder(sx * 24, 0, 31); Powder(sx * 9.5, 0, -8.7); Powder(sx * 32.6, 0, 27);
+        }
+        // The tavern's cellar goods, and the apothecary's
+        Powder(-50, 0, 36); Powder(-51.1, 0, 36); Powder(-18.6, 0, 11.4); Powder(39, 0, -30);
+    }
+
     private void Streets()
     {
         Enclosure(58, -42, Outer, 5.5, 5.5);
@@ -127,7 +146,8 @@ public sealed class Town : SiegeMap
             void Bridge(double x, double z0, double z1)
             {
                 Box(Stuff.Planks, sx * x - 1.6, Up - Slab, z0, sx * x + 1.6, Up, z1);
-                foreach (double side in new[] { -1.48, 1.48 }) RailZ(sx * x + side, z0, z1, Up);
+                // Open where a ladder leads up from the street
+                foreach (double side in new[] { -1.48, 1.48 }) Edge(false, sx * x + side, z0, z1, Up, false, x < 20 && side * sx > 0 ? [(27.1, 28.9)] : []);
                 _gables.Add(new Gable(new(sx * x - 2, z0, sx * x + 2, z1), Up + 3.4, 1.6, false));
             }
             Bridge(46.5, 23.6, 32.4); Bridge(12.5, 23.6, 32.4); Bridge(46.5, -14.4, 6.4);
@@ -140,7 +160,7 @@ public sealed class Town : SiegeMap
             {
                 Put(Stuff.Counter, sx * x, 0, z, 4.5, 1, 1.3);
                 Put(Stuff.Crate, sx * (x + 1), 0, z - 2.2, 1.4, 1.2, 1.4);
-                _cloths.Add(new Cloth(new(sx * x - 2.8, z - 3.2, sx * x + 2.8, z + 1.4), 2.9, x > 20 == w, true));
+                Awning(sx * x - 2.8, z - 3.2, sx * x + 2.8, z + 1.4, 2.9);
             }
             Put(Stuff.Sandbags, sx * 24, 0, 40, 4, 1.2, 0.9); Put(Stuff.Sandbags, sx * 27, 0, 27, 4, 1.2, 0.9); Put(Stuff.Crate, sx * 29, 0, 20, 1.6, 1.4, 1.6); Put(Stuff.Crate, sx * 29, 0, 21.7, 1.6, 2.6, 1.6);
             Put(Stuff.Barrel, sx * 21.6, 0, 34, 1.4, 1.6, 1.4); Put(Stuff.Sandbags, sx * 26, 0, -10, 4, 1.2, 0.9); Put(Stuff.Hedge, sx * 9, 0, -5.5, 5, 1.2, 1.2);

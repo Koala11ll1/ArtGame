@@ -21,6 +21,8 @@ public sealed class Stronghold : SiegeMap
         Keep();
         LowerWard();
         Camp(Outer);
+        Dangerous();
+        Outpost = Camping(new(0, Middle, 5.5), (4, 5), (4, 13), (13.5, 3), (13.5, 9), (16, 13), (24, 3), (24, 9));
         Posts = new Vec3[]
         {
             new(0, High, -11), new(-20, High, -11), new(20, High, -11), new(-28, High, -30), new(28, High, -30), new(-12, Up, -17), new(12, Up, -17), new(0, Up, -20),
@@ -70,11 +72,27 @@ public sealed class Stronghold : SiegeMap
         // The upper ward
         Name("upper_ward", High, -RockX, -42, RockX, Rock, 20);
         Wall(true, Rock - 0.6, -7, 7, High, High + 4.4, 1, Gate(0));
-        Edge(true, Rock - 0.4, -RockX, -7, High, true); Edge(true, Rock - 0.4, 7, RockX, High, true);
+        Edge(true, Rock - 0.4, -RockX, -7, High, true, (-22.9, -21.1)); Edge(true, Rock - 0.4, 7, RockX, High, true, (21.1, 22.9));
         foreach (double sx in new[] { -1.0, 1 }) Edge(false, sx * (RockX - 0.4), -41.4, Rock - 0.8, High, true, (-33.5, -29.6));
         foreach (double x in new[] { -11.0, 11 }) Put(Stuff.Sandbags, x, High, Rock - 3.6, 4, 1.2, 0.9);
         foreach (double x in new[] { -30.0, 30 }) { Put(Stuff.Crate, x, High, -12, 1.6, 1.4, 1.6); Put(Stuff.Crate, x, High, -36, 1.6, 2.6, 1.6); }
         foreach (double x in new[] { -4.5, 4.5 }) Fire(x, -10.6, High);
+    }
+
+    private void Dangerous()
+    {
+        foreach (double sx in new[] { -1.0, 1 })
+        {
+            // A cage of boulders on a gallows over each front stair
+            const double top = Middle + 8.4;
+            foreach (double x in new[] { -3.4, 3.4 }) Put(Stuff.Beam, sx * 20 + x, Middle, 15.8, 0.4, top - Middle, 0.4);
+            Box(Stuff.Beam, sx * 20 - 3.8, top, 15.6, sx * 20 + 3.8, top + 0.4, 16);
+            foreach (double x in new[] { -0.7, 0.7 }) Box(Stuff.Beam, sx * 20 + x - 0.15, top + 0.4, 14.5, sx * 20 + x + 0.15, top + 0.7, 23.4);
+            Hang(Stuff.Load, sx * 20, Middle + 5, 22, 2.8, 2);
+            Ladder(sx * 22, Rock, Middle, High, Climb.North);
+            Powder(sx * 9.5, 0, 19); Powder(sx * 30, Middle, -7); Powder(sx * 13, High, -12.7); Powder(sx * 35, 0, 29); Powder(sx * 9, 0, 53.4); Powder(sx * 16, Middle, 5);
+        }
+        Powder(0, 0, 3);
     }
 
     private void MiddleWard()

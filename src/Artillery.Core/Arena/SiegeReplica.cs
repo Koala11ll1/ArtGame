@@ -66,6 +66,12 @@ public sealed partial class SiegeMatch
         _states.Add(s);
         if (_states.Count > KeptStates) _states.RemoveAt(0);
         (Now, TimeLeft, Capture, Contested, Stone, Winner) = (s.Tick, s.TimeLeft, s.Capture, s.Contested, s.Stone, s.Winner);
+        OutpostTaken = s.OutpostTaken;
+        if (OutpostOf != s.OutpostOf)
+        {
+            OutpostOf = s.OutpostOf;
+            if (!first) OutpostChanged?.Invoke(OutpostOf);
+        }
         for (int i = 0; i < Cannons.Count; i++)
         {
             var (c, g) = (Cannons[i], s.Cannons[i]);
@@ -158,7 +164,7 @@ public sealed partial class SiegeMatch
         return new SiegeState(Now, TimeLeft, Capture, Contested, Stone, Winner, all,
             Cannons.Select(c => new GunState(c.Yaw, c.Pitch, c.Reload, c.Gunner)).ToArray(),
             _balls.Select(b => new BallState(b.Id, b.By, b.At, b.Velocity)).ToArray(),
-            new OwnState(order, f.Body.Feet, f.Body.Velocity, f.Body.Grounded, f.Body.Crouched, f.Rounds, f.Reloading, f.Cooldown, f.Bloom, f.RespawnIn, f.Facing));
+            new OwnState(order, f.Body.Feet, f.Body.Velocity, f.Body.Grounded, f.Body.Crouched, f.Rounds, f.Reloading, f.Cooldown, f.Bloom, f.RespawnIn, f.Facing), OutpostTaken, OutpostOf);
     }
 
     public FighterState[] FighterStates() => _fighters.Select(f => new FighterState(f.Body.Feet, f.Body.Velocity, f.Orders.Steps.Yaw, Math.Clamp(f.Orders.Pitch, -1.5, 1.5),

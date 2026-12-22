@@ -18,6 +18,8 @@ public sealed class Kasbah : SiegeMap
         Curtain();
         Quarter();
         Camp(Outer);
+        Dangerous();
+        Outpost = Camping(new(0, 0, 25), (4, 26), (4, 31), (12, 27), (8, 36), (14, 37), (3, 36), (22, 36));
         Posts = new Vec3[]
         {
             new(0, 0, -14), new(0, 0, 10), new(-12, 0, 28), new(12, 0, 28), new(-37, Up, 29), new(37, Up, 27), new(-37, Up, 0), new(37, Up, -1), new(-37, Up, -27), new(37, Up, -29),
@@ -104,7 +106,7 @@ public sealed class Kasbah : SiegeMap
         foreach (double x in new[] { -24.0, 22 }) Put(Stuff.Crate, x, 0, 50.4, 1.5, 1.3, 1.5);
         Lit("casemate", 0, -end, Inner, end, Outer);
         Name("wallwalk", Up, -end, Inner - 0.4, end, Outer + 0.6);
-        Parapet(true, Outer + 0.3, -end, end, Up);
+        Edge(true, Outer + 0.3, -end, end, Up, true, (-22.9, -21.1), (21.1, 22.9));
         Edge(true, Inner - 0.25, -end, end, Up, false, (-41.5, -38.5), (-21.5, -18.5), (18.5, 21.5), (36.5, 39.5));
         foreach (double sx in new[] { -1.0, 1 })
         {
@@ -130,6 +132,23 @@ public sealed class Kasbah : SiegeMap
         Lit(key, 0, r.X0, r.Z0, r.X1, r.Z1);
         Name("terrace", Up, r.X0, r.Z0, r.X1, r.Z1, 6);
         RailX(z - 0.1, stair.X0, stair.X1, Up); RailZ(low, z, z + 3, Up);
+    }
+
+    /// <summary>A stall's awning and the crates by which one gets on it: the quick way up to the roofs.</summary>
+    private void Bouncy(double sx, double x, double z)
+    {
+        Awning(sx * x - 2.8, z - 3.2, sx * x + 2.8, z + 1.4, 2.9);
+        Put(Stuff.Crate, sx * (x - 3.6), 0, z - 1, 1.4, 1.95, 1.4); Put(Stuff.Crate, sx * (x - 3.6), 0, z + 0.4, 1.4, 1, 1.4);
+    }
+
+    private void Dangerous()
+    {
+        foreach (double sx in new[] { -1.0, 1 })
+        {
+            Ladder(sx * 22, Outer + 0.6, 0, Up, Climb.North);
+            Powder(sx * 14, 0, 53.2); Powder(sx * 16, 0, 50.7); Powder(sx * 9, 0, -4.8); Powder(sx * 25.5, 0, 12); Powder(sx * 26.8, 0, 35.5);
+        }
+        Powder(16, 0, -8); Powder(-13, Up, -9); Powder(0, 0, 44.8);
     }
 
     private void Quarter()
@@ -171,11 +190,11 @@ public sealed class Kasbah : SiegeMap
             Put(Stuff.Table, sx * 41, 0, two.Z0 + 5, 1.6, 1, 4); Put(Stuff.Crate, sx * 44.5, 0, two.Z0 + 2, 1.5, 1.4, 1.5); Put(Stuff.Rack, sx * 32, 0, two.Z0 + 1.2, 4, 2, 0.8);
             Put(Stuff.Crate, sx * 44, 0, three.Z0 + 2, 1.6, 2.6, 1.6); Put(Stuff.Barrel, sx * 41, 0, three.Z0 + 1.6, 1.4, 1.6, 1.4); Put(Stuff.Counter, sx * 36, 0, three.Z0 + 5, 4, 1, 1.2);
             // The market
-            foreach (var (x, z2) in new[] { (17.0, 32.0), (9.0, 22.0), (19.0, 12.0) })
+            foreach (var (x, z2) in new[] { (23.0, 32.0), (9.0, 22.0), (23.0, 6.0) })
             {
                 Put(Stuff.Counter, sx * x, 0, z2, 4.5, 1, 1.3);
                 Put(Stuff.Crate, sx * (x + 1), 0, z2 - 2.2, 1.4, 1.2, 1.4);
-                _cloths.Add(new Cloth(new(sx * x - 2.8, z2 - 3.2, sx * x + 2.8, z2 + 1.4), 2.9, x < 10 == sx < 0, true));
+                Bouncy(sx, x, z2);
             }
             Tree(sx * 5.5, 14, 8); Tree(sx * 23, 24, 9); Tree(sx * 11, 38, 8); Tree(sx * 24, 2, 9); Tree(sx * 49, 14, 8);
             Put(Stuff.Sandbags, sx * 7, 0, 40, 4, 1.2, 0.9); Put(Stuff.Sandbags, sx * 5, 0, 2, 4, 1.2, 0.9);

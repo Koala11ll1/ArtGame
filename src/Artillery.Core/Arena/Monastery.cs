@@ -20,6 +20,8 @@ public sealed class Monastery : SiegeMap
         Top();
         Precinct();
         Camp(56);
+        Dangerous();
+        Outpost = Camping(new(0, 0, 11.5), (4, 12), (4, 18.5), (14, 12), (14, 18), (9.5, 12), (10, 19), (14, 6));
         Posts = new Vec3[]
         {
             new(0, 0, 32), new(-14, 0, 6), new(14, 0, 6), new(0, 0, -9), new(-25, 0, 2), new(25, 0, 4), new(-14, Up, 8), new(14, Up, 8), new(0, Up, 24),
@@ -78,7 +80,7 @@ public sealed class Monastery : SiegeMap
         // The church
         ThroneAt(0, y + 0.02, -Z + 0.5, Church - 0.6);
         foreach (double x in new[] { -9.0, 9 })
-            foreach (double z in new[] { -33.0, -27, -21 }) Put(Stuff.Column, x, y, z, 1.3, Roof - Slab, 1.3);
+            foreach (double z in new[] { -34.2, -27, -21 }) Put(Stuff.Column, x, y, z, 1.3, Roof - Slab, 1.3);
         foreach (double x in new[] { -5.2, 5.2 })
             foreach (double z in new[] { -22.0, -19.5, -17 }) Put(Stuff.Bench, x, y, z, 4.6, 0.95, 0.7);
         foreach (double x in new[] { -13.5, 13.5 }) Put(Stuff.Tomb, x, y, -31, 1.3, 1.1, 2.6);
@@ -132,7 +134,7 @@ public sealed class Monastery : SiegeMap
         Lit("guests", y, In, -7, X, 13);
         Lit("abbot", y, In, 13, X, Z);
         RailX(-16.4, -In + 0.4, In - 0.4, y);
-        foreach (double x in new[] { -12.0, 12 }) RailZ(x, -8, 22, y);
+        Edge(false, -12, -8, 22, y, false, (3.1, 4.9)); Edge(false, 12, -8, 22, y, false, (9.1, 10.9));
         foreach (double z in new[] { -8.0, 22 }) RailX(z, -12, 12, y);
         foreach (double sx in new[] { -1.0, 1 })
         {
@@ -171,6 +173,15 @@ public sealed class Monastery : SiegeMap
             Add(new RoundWall(x, Z + 1, 0, 1.6, 0, Roof + 3, 0, []));
             _crowns.Add(new Crown(x, Z + 1, Roof + 3, 1.6, 4.5, false));
         }
+    }
+
+    private void Dangerous()
+    {
+        // The great bell has come down from its tower to be mended, and hangs before the throne
+        Hang(Stuff.Bell, 0, 6.2, -24, 2.4, 2.4);
+        Ladder(-12, 4, 0, Up, Climb.West); Ladder(12, 10, 0, Up, Climb.East);
+        foreach (double sx in new[] { -1.0, 1 }) { Powder(sx * 11.5, 0, 39.3); Powder(sx * 10, 0, 57.3); Powder(sx * 37, 0, -17.5); }
+        Powder(26, 0, 31); Powder(27.1, 0, 31); Powder(-31, 0, 12); Powder(-24, Up, 36); Powder(22, Up, 20);
     }
 
     private void Precinct()

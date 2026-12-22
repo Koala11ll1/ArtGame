@@ -61,6 +61,7 @@ public static partial class NetCodec
                 var y = s.You;
                 w.Write(y.Order); Exact(w, y.Feet); Exact(w, y.Velocity); w.Write(y.Grounded); w.Write(y.Crouched); w.Write((byte)y.Rounds);
                 w.Write((float)y.Reloading); w.Write((float)y.Cooldown); w.Write((float)y.Bloom); w.Write((float)y.RespawnIn); w.Write((float)y.Facing);
+                w.Write((float)s.OutpostTaken); w.Write((byte)s.OutpostOf);
                 break;
             case SiegeNews n:
                 w.Write((byte)M.SiegeNews);
@@ -137,7 +138,7 @@ public static partial class NetCodec
                 for (int i = 0; i < balls.Length; i++) balls[i] = new BallState(r.ReadInt32(), r.ReadByte(), ReadPlace(r), ReadPlace(r));
                 var you = new OwnState(r.ReadInt32(), ReadExact(r), ReadExact(r), r.ReadBoolean(), r.ReadBoolean(), r.ReadByte(),
                     Finite(r.ReadSingle()), Finite(r.ReadSingle()), Finite(r.ReadSingle()), Finite(r.ReadSingle()), Finite(r.ReadSingle()));
-                return new SiegeState(tick, left, capture, contested, stone, winner, fighters, cannons, balls, you);
+                return new SiegeState(tick, left, capture, contested, stone, winner, fighters, cannons, balls, you, Finite(r.ReadSingle()), ReadSide(r));
             }
             default:
             {

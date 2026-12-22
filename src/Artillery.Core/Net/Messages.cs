@@ -93,7 +93,8 @@ public sealed record SiegeStart(int You, SiegeSeat[] Seats, WallState[] Walls, M
 public sealed record SeatMsg(int Id, SiegeSeat Seat) : NetMessage;
 /// <summary>Siege, many times a second: how everything stands. A lost one is not sent again.</summary>
 public sealed record SiegeState(int Tick, double TimeLeft, double Capture, bool Contested, double Stone, SiegeSide? Winner,
-    FighterState[] Fighters, GunState[] Cannons, BallState[] Balls, OwnState You) : NetMessage;
+    FighterState[] Fighters, GunState[] Cannons, BallState[] Balls, OwnState You,
+    double OutpostTaken = 0, SiegeSide OutpostOf = SiegeSide.Defence) : NetMessage;
 /// <summary>Siege: what happened since the last one; always arrives.</summary>
 public sealed record SiegeNews(SiegeShot[] Shots, int[] Cannons, Vec3[] Bursts, SiegeHurt[] Hurts, SiegeDeath[] Deaths, WallState[] Walls) : NetMessage;
 public sealed record EventMsg(GameEvent Event) : NetMessage;

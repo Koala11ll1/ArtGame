@@ -119,6 +119,7 @@ public sealed partial class SiegeMatch
         if (you >= 0) return;
         _bots = new SiegeBots(this, new Rng(Rng.Hash(seed, 0xB075)));
         foreach (var f in _fighters) Appear(f);
+        World.Changed += OnFell;
         Remember();
     }
 
@@ -175,6 +176,8 @@ public sealed partial class SiegeMatch
             else if ((f.RespawnIn -= dt) <= 0) Appear(f);
         }
         foreach (var b in _balls.ToList()) Fly(b);
+        Dangers();
+        Outpost();
         Throne();
         TimeLeft -= dt;
         if (Winner == null && TimeLeft <= 0) Winner = SiegeSide.Defence;
@@ -185,7 +188,7 @@ public sealed partial class SiegeMatch
     private void Appear(Fighter f)
     {
         // Out of a few random places the one farthest from the enemy
-        var places = f.Side == SiegeSide.Attack ? World.Attack : World.Defence;
+        var places = PlacesOf(f.Side);
         SpawnPoint best = places[0];
         double far = -1;
         for (int i = 0; i < 6; i++)
@@ -298,6 +301,7 @@ public sealed partial class SiegeMatch
         f.Cooldown = Balance.RifleInterval;
         f.Bloom = Math.Min(Balance.RifleBloomMax, f.Bloom + Balance.RifleBloom);
         var from = f.Eye;
+        _by = f;
         double range = Balance.RifleRange;
         // Glass breaks and lets the bullet on
         ArenaWorld.Hit? wall;
@@ -357,8 +361,8 @@ public sealed partial class SiegeMatch
         if (e.Alive) return;
         e.Health = 0;
         e.Deaths++;
-        by.Kills++;
-        e.RespawnIn = Balance.RespawnMin + Math.Max(0, TimeLeft - Balance.RespawnMin) % Balance.RespawnWave;
+        if (by != e) by.Kills++;
+        e.RespawnIn = Balance.RespawnMin + Math.Max(0, TimeLeft - Balance.RespawnMin) % (e.Side == SiegeSide.Attack ? Balance.RespawnWave : Balance.DefenceWave);
         e.Mending = -1;
         if (e.Cannon >= 0) Leave(e);
         Died?.Invoke(e.Id, by.Id, head);
@@ -418,20 +422,21 @@ public sealed partial class SiegeMatch
             return;
         }
         _balls.Remove(b);
-        Explode(b.At + dir * Math.Max(0, Math.Min(hit, length) - 0.05), _fighters[b.By]);
+        Explode(b.At + dir * Math.Max(0, Math.Min(hit, length) - 0.05), _fighters[b.By], Balance.BallDamage, Balance.BallRadius, Balance.BallHurt, Balance.BallHurtRadius);
     }
 
-    private void Explode(Vec3 p, Fighter by)
+    private void Explode(Vec3 p, Fighter by, double damage, double radius, double hurt, double hurtRadius)
     {
+        _by = by;
         // People first: the wall they stand behind still covers them
         foreach (var e in _fighters)
         {
-            if (!e.Alive || e.Side == by.Side) continue;
+            if (!Harms(by, e)) continue;
             double d = (e.Chest - p).Length;
-            if (d < Balance.BallHurtRadius && World.Sees(p, e.Chest)) Hit(e, by, Balance.BallHurt * (1 - d / Balance.BallHurtRadius), false);
+            if (d < hurtRadius && World.Sees(p, e.Chest)) Hit(e, by, hurt * (1 - d / hurtRadius), false);
         }
-        foreach (int i in World.Within(p, Balance.BallRadius))
-            if (World.Stands(i) || World.StrengthOf(i) > 0) World.Damage(i, Balance.BallDamage * (1 - World.Blocks[i].DistanceTo(p) / Balance.BallRadius));
+        foreach (int i in World.Within(p, radius))
+            if (World.Stands(i) || World.StrengthOf(i) > 0) World.Damage(i, damage * (1 - World.Blocks[i].DistanceTo(p) / radius));
         Burst?.Invoke(p);
     }
 

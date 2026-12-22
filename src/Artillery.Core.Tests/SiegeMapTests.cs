@@ -55,7 +55,22 @@ public class SiegeMapTests
         var (P, Reached) = All[(int)id].Value;
         bool CanReach(Vec3 p) => Reached.Contains(((int)Math.Round(p.X / Grid), (int)Math.Round(p.Y / 0.6), (int)Math.Round(p.Z / Grid)));
         var bad = new List<string>();
-        foreach (var s in P.Defence.Concat(P.Attack))
+        if (!CanReach(new(Math.Round(P.Outpost.At.X * 2) / 2, P.Outpost.At.Y, Math.Round(P.Outpost.At.Z * 2) / 2))) bad.Add("outpost");
+        Assert.True(P.Outpost.Spawns.Count >= 12);
+        // Every ladder leads somewhere
+        foreach (var f in P.Flights.Where(f => f.Ladder))
+        {
+            double x = (f.X0 + f.X1) / 2, z = (f.Z0 + f.Z1) / 2;
+            var (dx, dz) = f.Up switch { Climb.North => (0.0, -1.0), Climb.South => (0, 1), Climb.West => (-1, 0), _ => (1, 0) };
+            double far = (dx != 0 ? f.X1 - f.X0 : f.Z1 - f.Z0) / 2 + 0.7;
+            if (P.Blocks.Any(b => b.Stuff == Stuff.Glass && b.DistanceTo(new(x + dx * far, f.Y1 + 1, z + dz * far)) < 0.5)) continue; // a window
+            if (!Reached.Any(r => Math.Abs(r.X * Grid - x - dx * far) < 0.6 && Math.Abs(r.Z * Grid - z - dz * far) < 0.6 && Math.Abs(r.Y * 0.6 - f.Y1) < 0.4)) bad.Add($"ladder to nowhere at {x} {z}");
+            if (!Reached.Any(r => Math.Abs(r.X * Grid - x) < 0.6 && Math.Abs(r.Z * Grid - z) < 0.6 && Math.Abs(r.Y * 0.6 - (f.Y0 + f.Y1) / 2) < 0.8)) bad.Add($"nobody can climb the ladder at {x} {z}");
+        }
+        foreach (var b in P.Blocks.Where(b => b.Heavy || b.Stuff == Stuff.Powder))
+            if (P.Blocks.Any(o => o != b && b.Min.X < o.Max.X - 0.01 && b.Max.X > o.Min.X + 0.01 && b.Min.Y < o.Max.Y - 0.03 && b.Max.Y > o.Min.Y + 0.01 && b.Min.Z < o.Max.Z - 0.01 && b.Max.Z > o.Min.Z + 0.01)
+                || P.Rounds.Any(r => Vec3.HorizontalDistance(b.Middle, new(r.X, 0, r.Z)) is var d && d < r.Outer + b.Size.X / 2 && d > r.Inner && b.Min.Y < r.Y1)) bad.Add($"{b.Stuff} stands in something: {b.Middle}");
+        foreach (var s in P.Defence.Concat(P.Attack).Concat(P.Outpost.Spawns))
         {
             double x = s.Feet.X, z = s.Feet.Z;
             if (!P.PushOut(ref x, ref z, Balance.BodyRadius, s.Feet.Y + 0.05, s.Feet.Y + Balance.BodyHeight) || x != s.Feet.X || z != s.Feet.Z) bad.Add($"spawn stuck: {s.Feet}");
@@ -150,7 +165,8 @@ public class SiegeMapTests
     public void TheCastleIsClosedAtTheStart(SiegeMapId id)
     {
         var p = SiegeMap.Create(id);
-        Assert.DoesNotContain(Walk(p, p.Attack[0].Feet), c => c.Item3 * Grid < 40);
+        // Ladders lead over outer walls, but not to the throne
+        Assert.DoesNotContain(Walk(p, p.Attack[0].Feet), c => Math.Abs(c.Item2 * 0.6 - p.Throne.Y) < 1 && Vec3.HorizontalDistance(new(c.Item1 * Grid, 0, c.Item3 * Grid), p.Throne with { Y = 0 }) < Balance.CaptureRadius);
     }
 
     /// <summary>Forty people hammering random keys for a minute each: nobody gets caught in a wall or outside, twice the same.</summary>

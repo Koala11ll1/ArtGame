@@ -185,10 +185,11 @@ public static class Balance
     public const int SiegeRewind = 24;
     public const double SiegeSeconds = 600;
     /// <summary>The besiegers must hold the throne this long with no defender near it.</summary>
-    public const double CaptureSeconds = 25, CaptureRadius = 9;
+    public const double CaptureSeconds = 35, CaptureRadius = 9;
     public const double BodyHealth = 100, HealAfter = 6, HealPerSecond = 12;
-    /// <summary>The fallen of a side come back together, in a wave this often: one by one they would only be shot at the door.</summary>
-    public const double RespawnWave = 15, RespawnMin = 3;
+    /// <summary>The fallen of a side come back together, in a wave this often: one by one they would only be shot at the door.
+    /// The defenders are at home and come sooner.</summary>
+    public const double RespawnWave = 18, RespawnMin = 3, DefenceWave = 8;
     // The automatic rifle; spread in degrees
     public const int Magazine = 30;
     public const double RifleDamage = 20, HeadFactor = 2, RifleInterval = 0.1, RifleReload = 2.2, RifleRange = 160;
@@ -200,6 +201,17 @@ public static class Balance
     public const double CannonTurn = 0.9, CannonLow = -0.45, CannonHigh = 0.6;
     /// <summary>To walls it falls off over the first radius, to people over the second.</summary>
     public const double BallDamage = 420, BallRadius = 3.6, BallHurt = 170, BallHurtRadius = 5;
+    // What lies about on the maps: powder, and things that hang
+    public const double PowderDamage = 800, PowderRadius = 5, PowderHurt = 220, PowderHurtRadius = 7, PowderFuse = 0.15;
+    public const double CrushDamage = 200, CrushReach = 1;
+    /// <summary>Used up, they are there again after this long.</summary>
+    public const double DangerBack = 60, AwningBack = 30;
+    /// <summary>Speed upwards off an awning, and how fast one must come down on it.</summary>
+    public const double AwningBounce = 14, AwningNeeds = 1.5;
+    /// <summary>Along the ground; a ladder climbs a quarter more than that.</summary>
+    public const double ClimbSpeed = 2.4;
+    /// <summary>A place on the way that the besiegers can take and come back from.</summary>
+    public const double OutpostSeconds = 12, OutpostRadius = 7;
     // Rebuilding
     public const double MendReach = 4, MendPerSecond = 110, StoneAtStart = 2500, StonePerSecond = 18, StoneMax = 4000;
 
@@ -208,6 +220,9 @@ public static class Balance
     public static double StrengthOf(Stuff s) => s switch
     {
         Stuff.Glass => 1,
+        Stuff.Powder => 15,
+        Stuff.Awning => 80,
+        Stuff.Chandelier or Stuff.Bell or Stuff.Load => 60,
         Stuff.Gate => 1000,
         Stuff.Merlon => 130,
         Stuff.Sandbags => 260,

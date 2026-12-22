@@ -14,7 +14,9 @@ internal sealed class SiegeBots
     private readonly Mind?[] _minds;
     private readonly Dictionary<(int Goal, bool Through), (SiegePaths.Field Field, int Version)> _fields = new();
     private readonly int[] _posts, _ring;
-    private readonly int _throne, _camp;
+    private readonly int _throne, _camp, _outpost;
+    /// <summary>Powder and hanging things.</summary>
+    private readonly int[] _traps;
     private int _tick;
     private bool _mayRefresh;
     /// <summary>Besiegers are inside on the storey of the throne.</summary>
@@ -29,7 +31,7 @@ internal sealed class SiegeBots
         public double Yaw, Pitch;
         public Vec3 Was;
         public Vec3? Shell;
-        public int Mend = -1;
+        public int Mend = -1, Trap = -1;
         public double MendFor;
         /// <summary>Walls it found no way to; forgotten after a while.</summary>
         public readonly HashSet<int> Hopeless = new();
@@ -50,6 +52,10 @@ internal sealed class SiegeBots
         foreach (int p in _posts.Concat(_ring)) Way(p);
         Way(_throne);
         Way(_throne, through: true);
+        _outpost = _paths.Near(map.Outpost.At);
+        Way(_outpost);
+        Way(_outpost, through: true);
+        _traps = Enumerable.Range(0, map.Blocks.Count).Where(i => map.Blocks[i].Heavy || map.Blocks[i].Stuff == Stuff.Powder).ToArray();
     }
 
     private Mind NewMind() => new() { Post = _rng.NextInt(1000), Patience = _rng.Range(8, 45) };
@@ -65,7 +71,7 @@ internal sealed class SiegeBots
         if (!known && _fields.Count > 90)
         {
             // Ways to walls long rebuilt
-            var old = _fields.Keys.First(k => k.Goal != _throne && !_posts.Contains(k.Goal) && !_ring.Contains(k.Goal));
+            var old = _fields.Keys.First(k => k.Goal != _throne && k.Goal != _outpost && !_posts.Contains(k.Goal) && !_ring.Contains(k.Goal));
             _fields.Remove(old);
         }
         f = (_paths.To(_m.World, goal, through), _m.World.Version);
@@ -101,6 +107,7 @@ internal sealed class SiegeBots
     {
         const double dt = Balance.Dt;
         if ((_tick + f.Id * 3) % 12 == 0) Look(f, m);
+        if ((_tick + f.Id * 7) % 45 == 0) m.Trap = Trap(f);
         bool alarm = f.Side == SiegeSide.Defence && (builder ? _m.Capture > 0.3 : _intruders);
         // One of the gunners comes down when it gets serious
         if (alarm && gunner && _m.Capture > 0.2 && second) gunner = false;
@@ -129,6 +136,8 @@ internal sealed class SiegeBots
         {
             // Nobody waits for the cannons for ever when there is a way round
             if (m.Waited > m.Patience && Way(_throne) is var round && _paths.Near(f.Body.Feet, round) >= 0) way ??= round;
+            // Some take the outpost first, so that everybody's way back is short
+            if (f.Id / 2 % 3 == 0 && _m.OutpostOf == SiegeSide.Defence && !_m.AtThrone(f)) way ??= Way(_outpost, through: true);
             way ??= Way(_throne, through: true);
             // At the throne they spread out to hold it
             if (_m.AtThrone(f)) way = Way(_ring[f.Id % _ring.Length]);
@@ -137,12 +146,28 @@ internal sealed class SiegeBots
         {
             if (builder && Repair(f, m) is { } work) return work;
             if ((m.PostFor -= dt) <= 0) (m.Post, m.PostFor) = (_rng.NextInt(1000), _rng.Range(12, 30));
-            way = Way(guard ? _posts[^(1 + f.Id % 3)] : _posts[m.Post % _posts.Length]);
+            if (!guard && !builder && f.Id / 2 % 3 == 0 && _m.OutpostTaken > 0.3) way = Way(_outpost);
+            else way = Way(guard ? _posts[^(1 + f.Id % 3)] : _posts[m.Post % _posts.Length]);
         }
         return Fight(f, m, way);
     }
 
     private static Vec3 BehindCannon(CannonState c) => c.At.Foot - SiegeMatch.Direction(c.At.Yaw, 0) * 1.6;
+
+    /// <summary>Something to shoot at that will do more than a bullet, or −1.</summary>
+    private int Trap(Fighter f)
+    {
+        // Not everyone thinks of it every time
+        if (_rng.NextInt(2) == 0) return -1;
+        foreach (int i in _traps)
+        {
+            if (!_m.World.Stands(i)) continue;
+            var to = _m.World.Blocks[i].Middle - f.Eye;
+            double d = to.Length;
+            if (d < 45 && _m.WorthIt(i, f) && _m.World.Ray(f.Eye, to * (1 / d), d) is { } hit && hit.Block == i) return i;
+        }
+        return -1;
+    }
 
     /// <summary>Picks the nearest enemy in sight.</summary>
     private void Look(Fighter f, Mind m)
@@ -198,6 +223,12 @@ internal sealed class SiegeBots
             if ((m.Strafe -= dt) < -1) m.Strafe = 1;
             double side = m.Strafe > 0 ? 1 : -1, press = f.Side == SiegeSide.Attack || way == null ? 0.7 : 0.25;
             (wx, wz) = (wx * press - to.Z / to.HorizontalLength * side * 0.6, wz * press + to.X / to.HorizontalLength * side * 0.6);
+        }
+        if (m.Trap >= 0 && _m.World.Stands(m.Trap))
+        {
+            var to = _m.World.Blocks[m.Trap].Middle - f.Eye;
+            (wantYaw, wantPitch) = (Math.Atan2(to.X, -to.Z), Math.Atan2(to.Y, to.HorizontalLength));
+            fire = Math.Abs(Math.IEEERemainder(wantYaw - m.Yaw, Math.Tau)) < 0.05 && Math.Abs(wantPitch - m.Pitch) < 0.05;
         }
         double turn = (m.Enemy >= 0 ? 7 : 9) * dt;
         m.Yaw += Math.Clamp(Math.IEEERemainder(wantYaw - m.Yaw, Math.Tau), -turn, turn);

@@ -32,6 +32,7 @@ public sealed class ArenaBody
         double wx = sin * s.Forward + cos * s.Right, wz = -cos * s.Forward + sin * s.Right, w = Math.Sqrt(wx * wx + wz * wz);
         if (w > 1) (wx, wz) = (wx / w, wz / w);
         double speed = Crouched ? Balance.CrouchSpeed : s.Run && s.Forward > 0 ? Balance.RunSpeed : Balance.WalkSpeed;
+        if (Grounded && world.OnLadder(Feet)) speed = Math.Min(speed, Balance.ClimbSpeed);
         double grip = (Grounded ? Balance.GroundGrip : Balance.AirGrip) * dt;
         double vx = Toward(Velocity.X, wx * speed, grip), vz = Toward(Velocity.Z, wz * speed, grip), vy = Velocity.Y;
         if (s.Jump && Grounded) (vy, Grounded) = (Balance.JumpSpeed, false);
@@ -58,7 +59,7 @@ public sealed class ArenaBody
                 if (ny + Height > ceiling) (ny, vy) = (Math.Max(y, ceiling - Height), 0);
             }
             else if (world.FloorAt(x, z, y + 0.05) is var floor && ny <= floor)
-                (ny, vy, Grounded) = (floor, 0, true);
+                (ny, vy, Grounded) = vy < -Balance.AwningNeeds && !Crouched && world.OnAwning(x, z, floor) ? (floor, Balance.AwningBounce, false) : (floor, 0, true);
             y = ny;
         }
         else

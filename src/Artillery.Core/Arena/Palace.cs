@@ -39,7 +39,9 @@ public sealed class Palace : SiegeMap
         Towers();
         Garden();
         Camp(GardenSouth);
-        const double n = 0, e = Math.PI / 2, s = Math.PI, w = -Math.PI / 2;
+        Dangerous();
+        Outpost = Camping(new(0, 0, 45), (5, 50), (8, 53), (6, 55), (8, 48), (4, 55), (25, 55), (15, 55));
+        const double e = Math.PI / 2, s = Math.PI, w = -Math.PI / 2;
         Defence = new SpawnPoint[]
         {
             new(new(12, Cellar, 13), w), new(new(-12, Cellar, -23), s), new(new(-18.5, Main, -8.5), w), new(new(33, Main, -12.5), w), new(new(0, Main, -13), s),
@@ -315,6 +317,23 @@ public sealed class Palace : SiegeMap
                 Box(Stuff.Planks, x - TowerInner, TowerTop - 0.4, z - TowerInner, x + TowerInner, TowerTop, z + TowerInner);
                 Name("tower", 0, x - TowerOuter, z - TowerOuter, x + TowerOuter, z + TowerOuter, TowerTop);
             }
+    }
+
+    private void Dangerous()
+    {
+        // The chandeliers of the hall and the entrance
+        foreach (double z in new[] { -16.5, 0, 19 }) Hang(Stuff.Chandelier, 0, Roof - Slab - 5.3, z, 2.6, 0.7);
+        foreach (double sx in new[] { -1.0, 1 })
+        {
+            // Under the plinth, and at the garden wall
+            Powder(sx * 12, 0, 27.6); Powder(sx * 13.1, 0, 27.6); Powder(sx * 30, 0, 59.5);
+            // Ladders to the last windows of the front, and steps down inside
+            double x = sx * 32, sill = Main + 1.3;
+            Ladder(x, HalfZ + OuterWall / 2, 0, sill, Climb.North);
+            Box(Stuff.Steps, x - 0.75, Main, Inside.Z1 - 0.7, x + 0.75, sill - 0.43, Inside.Z1);
+            Box(Stuff.Steps, x - 0.75, Main, Inside.Z1 - 1.4, x + 0.75, sill - 0.86, Inside.Z1 - 0.7);
+        }
+        Powder(-24.5, Main, -3); Powder(18, Main, 22); Powder(-10, Cellar, 24.6); Powder(31, Upper, 22);
     }
 
     private void Garden()
