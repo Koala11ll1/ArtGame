@@ -24,6 +24,7 @@
 | Коли | Хто бачить твою IP-адресу |
 |---|---|
 | Запуск гри на Windows: перевірка оновлень | GitHub |
+| Сайт гри: сторінка й завантаження | GitHub |
 | Екран мережевої гри: список публічних серверів | Supabase, де працює наш список |
 | Гра на чужому сервері | власник цього сервера |
 
@@ -120,6 +121,7 @@ Single player and bot matches send nothing about you. The network is used only h
 | When | Who sees your IP address |
 |---|---|
 | Starting the game on Windows: update check | GitHub |
+| The game's web site: the page and downloads | GitHub |
 | Multiplayer screen: public server list | Supabase, which runs our list |
 | Playing on someone's server | whoever runs that server |
 

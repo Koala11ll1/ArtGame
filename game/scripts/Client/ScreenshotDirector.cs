@@ -15,6 +15,8 @@ public partial class ScreenshotDirector : Node
 {
     private readonly Main _main;
     private readonly string _dir;
+    /// <summary>No HUD and no name tags in the pictures.</summary>
+    private bool _clean;
 
     public ScreenshotDirector(Main main, string dir)
     {
@@ -28,6 +30,7 @@ public partial class ScreenshotDirector : Node
         {
             if (_main.Args.ShotsOnly == "squads") await Squads();
             else if (_main.Args.ShotsOnly == "assault") await Assault();
+            else if (_main.Args.ShotsOnly == "site") await Site();
             else
             {
                 await Run();
@@ -57,6 +60,12 @@ public partial class ScreenshotDirector : Node
 
     private async Task Shot(string name)
     {
+        if (_clean)
+        {
+            foreach (var layer in _main.FindChildren("*", nameof(CanvasLayer), true, false)) ((CanvasLayer)layer).Visible = false;
+            foreach (var tag in _main.FindChildren("*", nameof(Label3D), true, false)) ((Label3D)tag).Visible = false;
+            await Frames(1);
+        }
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         _main.SaveScreenshot($"{_dir}/{name}.png");
     }
@@ -137,6 +146,49 @@ public partial class ScreenshotDirector : Node
             for (int i = 0; i < 24; i++) { _main.Host.Run(0.05); await Frames(1); }
             await Shot(mine ? "42e_assault" : "42f_defence");
         }
+    }
+
+    /// <summary>Pictures for the web site: no HUD and no name tags. The map and the time of day come from the command line.</summary>
+    private async Task Site()
+    {
+        var m = _main.Host.Match;
+        var me = m.Player(_main.LocalId);
+        await Frames(8);
+        _clean = true;
+
+        var target = m.Players.Where(p => p.Id != me.Id).MinBy(p => Vec3.HorizontalDistance(m.SpotOf(p).Position, m.SpotOf(me).Position))!;
+        var mine = m.SpotOf(me).Position.ToGd();
+        var theirs = m.SpotOf(target).Position.ToGd();
+        _main.Aim.AimAt(new Vec2(m.SpotOf(target).Position.X, m.SpotOf(target).Position.Z));
+        FreeCam(mine + new Vector3(-44, 11, 50), mine + new Vector3(4, 9, 0), 58);
+        await Frames(6);
+        await Shot("site_castle");
+        m.Apply(new CoinsChanged(me.Id, 5000, 5000));
+        for (int i = 0; i < 3; i++) m.BuyCrew(me.Id);
+        _main.Host.Flush();
+        FreeCam(mine + new Vector3(7, 3.4f, 8.5f), mine + new Vector3(-0.5f, 1.7f, 0), 52);
+        await Frames(12);
+        await Shot("site_crew");
+
+        // A big hit on the neighbour's castle, seen from the ground
+        _main.Field.RevealAll = true;
+        _main.Field.SyncBases();
+        var across = (theirs - mine).Normalized().Cross(Vector3.Up);
+        FreeCam(theirs + across * 85 + Vector3.Up * 16, theirs + Vector3.Up * 9, 55);
+        await Frames(4);
+        ShellImpact? hit = null;
+        void Catch(GameEvent e) { if (e is ShellImpact s && Vec3.HorizontalDistance(s.Position, m.SpotOf(target).Position) < 32) hit ??= s; }
+        _main.Host.EventRaised += Catch;
+        for (int i = 0; i < 25 && hit == null; i++)
+        {
+            var (az, dist) = Ballistics.SolveAim(m.MuzzleOf(me), new Vec2(m.SpotOf(target).Position.X, m.SpotOf(target).Position.Z), me.Stats.LaunchSpeed, me.Stats.Range, m.CurrentWind, m.Map.Terrain);
+            m.Fire(me.Id, az, dist);
+            StepUntil(() => hit != null || me.CanFire && m.Shells.Count == 0, 25);
+        }
+        _main.Host.EventRaised -= Catch;
+        await Frames(4);
+        await Shot("site_impact");
+        await Assault();
     }
 
     private async Task Run()
