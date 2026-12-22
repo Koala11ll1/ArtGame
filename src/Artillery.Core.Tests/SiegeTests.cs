@@ -38,7 +38,7 @@ public class SiegeTests(ITestOutputHelper log)
     {
         var w = new Palace();
         // Merlons stand on the parapet
-        int merlon = Enumerable.Range(0, w.Blocks.Count).First(i => w.Blocks[i].Stuff == Stuff.Merlon && Math.Abs(w.Blocks[i].Middle.X) < 10);
+        int merlon = Enumerable.Range(0, w.Blocks.Count).First(i => w.Blocks[i].Stuff == Stuff.Merlon && Math.Abs(w.Blocks[i].Middle.X) < 5); // away from the turrets
         var m = w.Blocks[merlon];
         foreach (int i in Enumerable.Range(0, w.Blocks.Count))
             if (w.Blocks[i].Repairable && w.Blocks[i].Stuff == Stuff.Stone && Math.Abs(w.Blocks[i].Max.Y - m.Min.Y) < 0.01 && w.Blocks[i].Touches(m)) w.Damage(i, 1e4);

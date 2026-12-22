@@ -93,6 +93,13 @@ public abstract class SiegeMap : ArenaWorld
     public double MendTop { get; protected init; } = double.PositiveInfinity;
     private readonly double? _mendSouth;
     public double MendSouth { get => _mendSouth ?? FrontZ + 1; protected init => _mendSouth = value; }
+    /// <summary>Where a place is now: when the floor under it is gone, it is on the next one below.</summary>
+    public Vec3 Sunk(Vec3 p) => p with { Y = FloorAt(p.X, p.Z, p.Y + 0.3) };
+    /// <summary>The throne comes down with its floor, and is taken where it lies.</summary>
+    public Vec3 ThroneNow => Fresh().Throne;
+    public Vec3 OutpostNow => Fresh().Outpost;
+    private (int Version, Vec3 Throne, Vec3 Outpost) _now = (-1, default, default);
+    private (int, Vec3 Throne, Vec3 Outpost) Fresh() => _now.Version == Version ? _now : _now = (Version, Sunk(Throne), Sunk(Outpost.At));
     /// <summary>A besieger in here is an alarm.</summary>
     public (Vec3 Min, Vec3 Max) Heart { get; protected init; }
 
@@ -120,8 +127,25 @@ public abstract class SiegeMap : ArenaWorld
 
     // ───────────── Building blocks ─────────────
 
-    protected void Box(Stuff m, double x0, double y0, double z0, double x1, double y1, double z1, double strength = -1, bool wall = false) =>
-        Add(new Block(m, new(x0, y0, z0), new(x1, y1, z1), strength >= 0 ? strength : Balance.StrengthOf(m), wall));
+    /// <param name="strength">0 = nothing breaks it; left out, as strong as such things are.</param>
+    protected void Box(Stuff m, double x0, double y0, double z0, double x1, double y1, double z1, double strength = -1, bool wall = false)
+    {
+        if (strength < 0) strength = Balance.StrengthOf(m);
+        else if (strength == 0) { Add(new Block(m, new(x0, y0, z0), new(x1, y1, z1))); return; }
+        // Paving laid on the ground or on rock is the ground
+        bool lining = m == Stuff.Paving && y1 - y0 < 0.4;
+        if (strength > 0 || lining) { Add(new Block(m, new(x0, y0, z0), new(x1, y1, z1), strength, wall)); return; }
+        // The frame, in panels
+        static int Cuts(double size) => size > Balance.PanelSize * 1.25 ? (int)Math.Ceiling(size / Balance.PanelSize) : 1;
+        bool whole = m is Stuff.Trunk or Stuff.Beam or Stuff.Hearth or Stuff.Chimney, repairable = m is Stuff.Stone or Stuff.DarkStone or Stuff.Paving or Stuff.Planks or Stuff.Column or Stuff.Steps;
+        int nx = whole ? 1 : Cuts(x1 - x0), ny = whole ? 1 : Cuts(y1 - y0), nz = whole ? 1 : Cuts(z1 - z0);
+        strength = Balance.FrameStrength(m, Math.Min(Math.Min(x1 - x0, y1 - y0), z1 - z0));
+        for (int j = 0; j < ny; j++)
+            for (int k = 0; k < nz; k++)
+                for (int i = 0; i < nx; i++)
+                    Add(new Block(m, new(x0 + (x1 - x0) * i / nx, y0 + (y1 - y0) * j / ny, z0 + (z1 - z0) * k / nz),
+                        new(x0 + (x1 - x0) * (i + 1) / nx, y0 + (y1 - y0) * (j + 1) / ny, z0 + (z1 - z0) * (k + 1) / nz), strength, repairable, true));
+    }
 
     /// <summary>Furniture: its middle on the floor, and its size.</summary>
     protected void Put(Stuff m, double x, double floor, double z, double sx, double height, double sz) =>
@@ -308,7 +332,7 @@ public abstract class SiegeMap : ArenaWorld
         _cloths.Add(new Cloth(new(x - 3, wall + 0.3, x + 3, wall + 3.7), floor + 0.7, false));
     }
 
-    /// <summary>Walls round the sides and the back that nothing breaks: behind them there is nothing.</summary>
+    /// <summary>Walls round the sides and the back. Nobody gets farther than they stand, even when they are gone.</summary>
     protected void Enclosure(double x, double north, double south, double height, double northHeight)
     {
         const double t = 1.2;

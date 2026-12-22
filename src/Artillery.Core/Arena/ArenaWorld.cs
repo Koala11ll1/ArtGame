@@ -6,13 +6,19 @@ public enum Stuff : byte
     Stone, DarkStone, Paving, Planks, Glass, Rail, Merlon, Column, Steps,
     Table, Bench, Shelf, Bed, Barrel, Crate, Hearth, Throne, Altar, Tomb, Anvil, Hedge, Armour, Rack, Chimney, Bars, Counter,
     Gate, Palisade, Sandbags, Trunk, Beam, Powder, Awning, Chandelier, Bell, Load,
+    /// <summary>A part of a <see cref="Flight"/>, a <see cref="RoundWall"/> and a <see cref="Spiral"/>. The block says how much it takes and where
+    /// it is; people and bullets meet the shape itself.</summary>
+    Stair, Tower, Tread,
 }
 
 /// <summary>An axis-aligned block.</summary>
 /// <param name="Strength">How much damage it takes; 0 = nothing breaks it.</param>
-/// <param name="Repairable">Part of a wall: builders can put it back.</param>
-public readonly record struct Block(Stuff Stuff, Vec3 Min, Vec3 Max, double Strength = 0, bool Repairable = false)
+/// <param name="Repairable">Part of the building: builders can put it back.</param>
+/// <param name="Frame">A floor, a pillar, a stair, a tower or an outer wall: it breaks too, but bots do not plan to walk through it.</param>
+public readonly record struct Block(Stuff Stuff, Vec3 Min, Vec3 Max, double Strength = 0, bool Repairable = false, bool Frame = false)
 {
+    /// <summary>Only a part of a shape, see <see cref="PartOf"/>.</summary>
+    public bool Shell => Stuff is Stuff.Stair or Stuff.Tower or Stuff.Tread;
     /// <summary>Bullets break it too, not only cannonballs.</summary>
     public bool Soft => Stuff is Stuff.Glass or Stuff.Table or Stuff.Bench or Stuff.Shelf or Stuff.Bed or Stuff.Barrel or Stuff.Crate or Stuff.Hedge or Stuff.Rack or Stuff.Counter or Stuff.Powder || Hangs;
     /// <summary>Held by ropes from above.</summary>
@@ -51,7 +57,7 @@ public enum Climb : byte { East, West, South, North }
 /// <summary>A straight flight of stairs that rises towards <paramref name="Up"/>. Feet follow the slope, not the single steps.</summary>
 /// <param name="Filled">Solid down to its foot; otherwise people can walk under the high end.</param>
 /// <param name="Ladder">Leans against a wall, steeper than stairs; people climb it slowly.</param>
-public readonly record struct Flight(double X0, double Z0, double X1, double Z1, double Y0, double Y1, Climb Up, bool Filled, bool Ladder = false)
+public readonly record struct Flight(double X0, double Z0, double X1, double Z1, double Y0, double Y1, Climb Up, bool Filled, bool Ladder = false, bool Hewn = false)
 {
     public const double Thickness = 0.5;
     public double HeightAt(double x, double z)
@@ -111,7 +117,7 @@ public readonly record struct Spiral(double X, double Z, double Inner, double Ou
 /// Solid geometry people walk in, made of a few simple shapes so that the server and every client move a person exactly
 /// alike, without Godot's physics.
 /// </summary>
-public class ArenaWorld
+public partial class ArenaWorld
 {
     private const double Cell = 4;
     /// <summary>A person standing on an edge does not fall while this much of them is above it.</summary>
@@ -128,13 +134,15 @@ public class ArenaWorld
     public IReadOnlyList<RoundWall> Rounds => _rounds;
     public IReadOnlyList<Spiral> Spirals => _spirals;
 
-    public void Add(Block b)
+    public void Add(Block b) => Enter(b, _grid);
+
+    private void Enter(Block b, Dictionary<(int, int), List<int>> grid)
     {
         if (b.Max.X - b.Min.X < 1e-6 || b.Max.Y - b.Min.Y < 1e-6 || b.Max.Z - b.Min.Z < 1e-6) return;
         for (int x = Key(b.Min.X - 1); x <= Key(b.Max.X + 1); x++)
             for (int z = Key(b.Min.Z - 1); z <= Key(b.Max.Z + 1); z++)
             {
-                if (!_grid.TryGetValue((x, z), out var list)) _grid[(x, z)] = list = new List<int>();
+                if (!grid.TryGetValue((x, z), out var list)) grid[(x, z)] = list = new List<int>();
                 list.Add(_blocks.Count);
             }
         _blocks.Add(b);
@@ -154,29 +162,12 @@ public class ArenaWorld
     public event Action<int>? Worn;
     /// <summary>Nobody gets out of here, not even by jumping off a roof over the outer wall.</summary>
     public Rect? Limits { get; protected set; }
-    /// <summary>For path finding: look at the world as if nothing that can break were there.</summary>
+    /// <summary>For path finding: look at the world as if no wall or thing that can break were there, only its frame.</summary>
     internal bool Bare;
 
     public bool Stands(int block) => !_gone[block];
     public double StrengthOf(int block) => _strength[block];
-    private bool Skip(int i) => _gone[i] || (Bare && _blocks[i].Strength > 0);
-
-    /// <summary>Damages a block; what it held up falls with it.</summary>
-    /// <returns>True when it broke.</returns>
-    public bool Damage(int block, double amount)
-    {
-        var b = _blocks[block];
-        if (b.Strength <= 0 || amount <= 0) return false;
-        // Rubble being rebuilt can be shot apart too
-        _strength[block] = Math.Max(0, _strength[block] - amount);
-        if (_gone[block] || _strength[block] > 0)
-        {
-            Worn?.Invoke(block);
-            return false;
-        }
-        Fall(block);
-        return true;
-    }
+    private bool Skip(int i) => _gone[i] || (Bare && _blocks[i] is { Strength: > 0, Frame: false });
 
     /// <summary>Replica: a block as the server says it is. Nothing else falls with it: the server names every one.</summary>
     internal void Set(WallState w)
@@ -184,55 +175,17 @@ public class ArenaWorld
         if (w.Block < 0 || w.Block >= _blocks.Count) return;
         _strength[w.Block] = Math.Clamp(w.Strength, 0, _blocks[w.Block].Strength);
         if (_gone[w.Block] != w.Stands) { Worn?.Invoke(w.Block); return; }
-        _gone[w.Block] = !w.Stands;
-        Version++;
-        Changed?.Invoke(w.Block, !w.Stands);
+        Flip(w.Block, !w.Stands);
     }
 
     public WallState StateOf(int block) => new(block, _strength[block], !_gone[block]);
-
-    private void Fall(int block)
-    {
-        _strength[block] = 0;
-        _gone[block] = true;
-        Version++;
-        Changed?.Invoke(block, true);
-        var near = Around(_blocks[block]).Where(i => !_gone[i] && _blocks[i].Touches(_blocks[block])).ToList();
-        // A neighbour that lost its footing no longer holds the next one
-        foreach (int i in near.Concat(near.Where(i => _blocks[i].Repairable).SelectMany(i => Around(_blocks[i]).Where(o => _blocks[o].Touches(_blocks[i])))).Distinct().Order().ToList())
-            if (!_gone[i] && _blocks[i].Strength > 0 && !Held(i)) Fall(i);
-    }
-
-    /// <summary>Does something hold this block up: the ground, a floor, a block below, or a neighbour that stands on one?</summary>
-    public bool Held(int block)
-    {
-        if (OnSomething(block)) return true;
-        var b = _blocks[block];
-        if (b.Hangs) return true;
-        foreach (int i in Around(b))
-            if (i != block && !_gone[i] && _blocks[i].Touches(b)
-                && (_blocks[i].Strength <= 0 || (_blocks[i].Repairable && Math.Abs(_blocks[i].Min.Y - b.Min.Y) < 1.5 && OnSomething(i)))) return true;
-        return false;
-    }
-
-    private bool OnSomething(int block)
-    {
-        var b = _blocks[block];
-        if (b.Min.Y < 0.05) return true;
-        foreach (int i in Around(b))
-            if (i != block && !_gone[i] && _blocks[i] is var o && Math.Abs(o.Max.Y - b.Min.Y) < 0.05
-                && o.Min.X < b.Max.X - 0.05 && o.Max.X > b.Min.X + 0.05 && o.Min.Z < b.Max.Z - 0.05 && o.Max.Z > b.Min.Z + 0.05) return true;
-        return false;
-    }
 
     /// <summary>A block is as good as new again.</summary>
     internal void Restore(int block)
     {
         _strength[block] = _blocks[block].Strength;
         if (!_gone[block]) { Worn?.Invoke(block); return; }
-        _gone[block] = false;
-        Version++;
-        Changed?.Invoke(block, false);
+        Flip(block, false);
     }
 
     /// <summary>Builders add strength; rubble stands again at half of the full strength.</summary>
@@ -245,9 +198,7 @@ public class ArenaWorld
         _strength[block] = Math.Max(before, Math.Min(most, before + amount));
         if (_gone[block] && _strength[block] >= b.Strength / 2)
         {
-            _gone[block] = false;
-            Version++;
-            Changed?.Invoke(block, false);
+            Flip(block, false);
         }
         else Worn?.Invoke(block);
         return _strength[block] - before;
@@ -259,7 +210,10 @@ public class ArenaWorld
         var found = new HashSet<int>();
         for (int x = Key(b.Min.X); x <= Key(b.Max.X); x++)
             for (int z = Key(b.Min.Z); z <= Key(b.Max.Z); z++)
+            {
                 if (_grid.TryGetValue((x, z), out var list)) found.UnionWith(list);
+                if (_shellGrid.TryGetValue((x, z), out list)) found.UnionWith(list);
+            }
         return found;
     }
 
@@ -268,13 +222,14 @@ public class ArenaWorld
         Around(new Block(Stuff.Stone, p - new Vec3(radius, radius, radius), p + new Vec3(radius, radius, radius)))
             .Where(i => _blocks[i].Strength > 0 && _blocks[i].DistanceTo(p) < radius).Order().ToList();
 
-    /// <summary>Breakable blocks a body here would touch, standing or not.</summary>
-    internal IEnumerable<int> InTheWay(double x, double z, double radius, double low, double high)
+    /// <summary>Breakable walls and things a body here would touch, standing or not.</summary>
+    /// <param name="frame">With what carries the house, and stairs and towers.</param>
+    internal IEnumerable<int> InTheWay(double x, double z, double radius, double low, double high, bool frame = false)
     {
-        foreach (int i in Near(x, z))
+        foreach (int i in frame ? (IEnumerable<int>)Around(new Block(Stuff.Stone, new(x - radius, low, z - radius), new(x + radius, high, z + radius))) : Near(x, z))
         {
             var b = _blocks[i];
-            if (b.Strength <= 0 || b.Max.Y <= low || b.Min.Y >= high) continue;
+            if (b.Strength <= 0 || b.Frame && !frame || b.Max.Y <= low || b.Min.Y >= high) continue;
             double dx = Outside(x, b.Min.X, b.Max.X), dz = Outside(z, b.Min.Z, b.Max.Z);
             if (dx * dx + dz * dz < radius * radius) yield return i;
         }
@@ -282,7 +237,7 @@ public class ArenaWorld
 
     // ───────────── Bullets ─────────────
 
-    /// <param name="Block">Index of the block hit, −1 = the ground, a tower or stairs.</param>
+    /// <param name="Block">Index of the block hit, −1 = the ground.</param>
     public readonly record struct Hit(double Distance, int Block);
 
     /// <summary>The first solid thing along a ray (<paramref name="dir"/> of length 1).</summary>
@@ -308,23 +263,46 @@ public class ArenaWorld
             else { at = tz; cz += sz; tz += Cell / Math.Abs(dir.Z); }
             if (double.IsInfinity(at)) break;
         }
-        foreach (var r in _rounds)
+        for (int n = 0; n < _rounds.Count; n++)
+        {
+            var r = _rounds[n];
+            int first = _roundFirst[n], sectors = SectorsOf(r);
             March(new Vec3(r.X - r.Outer, r.Y0, r.Z - r.Outer), new Vec3(r.X + r.Outer, r.Y1, r.Z + r.Outer), p =>
             {
                 double dx = p.X - r.X, dz = p.Z - r.Z, d = Math.Sqrt(dx * dx + dz * dz);
-                return d < r.Outer && d >= r.Inner && !r.InDoor(dx, dz, 0, p.Y, p.Y);
+                if (d >= r.Outer || d < r.Inner || r.InDoor(dx, dz, 0, p.Y, p.Y)) return -1;
+                int part = first + Row(r, p.Y) * sectors + Sector(r, dx, dz);
+                return _gone[part] ? -1 : part;
             });
-        foreach (var s in _spirals)
+        }
+        for (int n = 0; n < _spirals.Count; n++)
+        {
+            var s = _spirals[n];
+            int i = n;
             March(new Vec3(s.X - s.Outer, s.Y0, s.Z - s.Outer), new Vec3(s.X + s.Outer, s.Top, s.Z + s.Outer), p =>
             {
                 double dx = p.X - s.X, dz = p.Z - s.Z;
-                return dx * dx + dz * dz < s.Outer * s.Outer && s.Treads(dx, dz).Any(h => p.Y < h && p.Y > h - Spiral.Thickness);
+                if (dx * dx + dz * dz >= s.Outer * s.Outer) return -1;
+                foreach (double h in Treads(i, dx, dz))
+                    if (p.Y < h && p.Y > h - Spiral.Thickness) return _spiralFirst[i] + Math.Min(s.Turns * SpiralParts, (int)((h - s.Y0) / s.Pitch * SpiralParts + 1e-6));
+                return -1;
             });
-        foreach (var f in _flights)
-            March(new Vec3(f.X0, f.Y0, f.Z0), new Vec3(f.X1, f.Y1, f.Z1), p => f.HeightAt(p.X, p.Z) is var h && p.Y < h && (f.Filled || p.Y > h - Flight.Thickness));
+        }
+        for (int n = 0; n < _flights.Count; n++)
+        {
+            var f = _flights[n];
+            int i = n;
+            March(new Vec3(f.X0, f.Y0, f.Z0), new Vec3(f.X1, f.Y1, f.Z1), p =>
+            {
+                double h = f.HeightAt(p.X, p.Z);
+                if (p.Y >= h || (!f.Filled && p.Y <= h - Flight.Thickness)) return -1;
+                int part = FlightPart(i, p.X, p.Z);
+                return _gone[part] ? -1 : part;
+            });
+        }
         return block == -2 ? null : new Hit(best, block);
 
-        void March(Vec3 min, Vec3 max, Func<Vec3, bool> solid)
+        void March(Vec3 min, Vec3 max, Func<Vec3, int> solid)
         {
             const double step = 0.1;
             var box = new Block(Stuff.Stone, min, max);
@@ -332,7 +310,7 @@ public class ArenaWorld
             {
                 var p = from + dir * t;
                 if (box.DistanceTo(p) > 1e-3) return;
-                if (solid(p)) { (best, block) = (t, -1); return; }
+                if (solid(p) is >= 0 and var part) { (best, block) = (t, part); return; }
             }
         }
     }
@@ -343,10 +321,6 @@ public class ArenaWorld
         double d = (b - a).Length;
         return d < 1e-6 || Ray(a, (b - a) * (1 / d), d) == null;
     }
-
-    public void Add(Flight f) => _flights.Add(f);
-    public void Add(RoundWall r) => _rounds.Add(r);
-    public void Add(Spiral s) => _spirals.Add(s);
 
     private static int Key(double v) => (int)Math.Floor(v / Cell);
     private static readonly List<int> None = new();
@@ -366,26 +340,39 @@ public class ArenaWorld
             double dx = Outside(x, b.Min.X, b.Max.X), dz = Outside(z, b.Min.Z, b.Max.Z);
             if (dx * dx + dz * dz < Foothold * Foothold) best = b.Max.Y;
         }
-        foreach (var f in _flights)
+        for (int i = 0; i < _flights.Count; i++)
         {
-            if (x < f.X0 - Foothold || x > f.X1 + Foothold || z < f.Z0 - Foothold || z > f.Z1 + Foothold) continue;
+            var f = _flights[i];
+            if (x < f.X0 - Foothold || x > f.X1 + Foothold || z < f.Z0 - Foothold || z > f.Z1 + Foothold || NoStair(i, x, z)) continue;
             double h = f.HeightAt(x, z);
             if (h <= limit && h > best) best = h;
         }
-        foreach (var s in _spirals)
+        for (int i = 0; i < _spirals.Count; i++)
         {
+            var s = _spirals[i];
             double dx = x - s.X, dz = z - s.Z, d2 = dx * dx + dz * dz;
             if (d2 > s.Outer * s.Outer) continue;
-            foreach (double h in s.Treads(dx, dz))
+            foreach (double h in Treads(i, dx, dz))
                 if (h <= limit && h > best) best = h;
+        }
+        // What is left of a round wall under a hole
+        for (int i = 0; i < _rounds.Count; i++)
+        {
+            if (!Hurt(ShapeKind.Round, i)) continue;
+            var r = _rounds[i];
+            double dx = x - r.X, dz = z - r.Z, d = Math.Sqrt(dx * dx + dz * dz);
+            if (d < r.Inner - Foothold || d > r.Outer + Foothold) continue;
+            int rows = RowsOf(r), sector = Sector(r, dx, dz);
+            for (int k = 0; k + 1 < rows; k++)
+                if (r.Y0 + (r.Y1 - r.Y0) * (k + 1) / rows is var h && h <= limit && h > best && !_gone[RoundPart(i, sector, k)] && _gone[RoundPart(i, sector, k + 1)] && !r.InDoor(dx, dz, 0, h - 0.1, h - 0.1)) best = h;
         }
         return best;
     }
 
     public bool OnLadder(Vec3 feet)
     {
-        foreach (var f in _flights)
-            if (f.Ladder && feet.X >= f.X0 && feet.X <= f.X1 && feet.Z >= f.Z0 && feet.Z <= f.Z1 && Math.Abs(f.HeightAt(feet.X, feet.Z) - feet.Y) < 0.5) return true;
+        for (int i = 0; i < _flights.Count; i++)
+            if (_flights[i] is { Ladder: true } f && feet.X >= f.X0 && feet.X <= f.X1 && feet.Z >= f.Z0 && feet.Z <= f.Z1 && Math.Abs(f.HeightAt(feet.X, feet.Z) - feet.Y) < 0.5 && !NoStair(i, feet.X, feet.Z)) return true;
         return false;
     }
 
@@ -409,27 +396,35 @@ public class ArenaWorld
             double dx = Outside(x, b.Min.X, b.Max.X), dz = Outside(z, b.Min.Z, b.Max.Z);
             if (dx * dx + dz * dz < radius * radius) best = b.Min.Y;
         }
-        foreach (var f in _flights)
+        for (int i = 0; i < _flights.Count; i++)
         {
-            if (f.Filled || x < f.X0 - radius || x > f.X1 + radius || z < f.Z0 - radius || z > f.Z1 + radius) continue;
+            var f = _flights[i];
+            if (f.Filled || x < f.X0 - radius || x > f.X1 + radius || z < f.Z0 - radius || z > f.Z1 + radius || NoStair(i, x, z)) continue;
             double h = f.HeightAt(x, z) - Flight.Thickness;
             if (h >= head && h < best) best = h;
         }
-        foreach (var s in _spirals)
+        for (int i = 0; i < _spirals.Count; i++)
         {
+            var s = _spirals[i];
             double dx = x - s.X, dz = z - s.Z;
             if (dx * dx + dz * dz > s.Outer * s.Outer) continue;
-            foreach (double h in s.Treads(dx, dz))
+            foreach (double h in Treads(i, dx, dz))
                 if (h - Spiral.Thickness >= head && h - Spiral.Thickness < best) best = h - Spiral.Thickness;
         }
-        // The lintels of the towers' doorways
-        foreach (var r in _rounds)
+        // The lintels of the towers' doorways, and what is left above a hole
+        for (int i = 0; i < _rounds.Count; i++)
         {
-            if (r.DoorSills.Length == 0) continue;
+            var r = _rounds[i];
+            bool hurt = Hurt(ShapeKind.Round, i);
+            if (r.DoorSills.Length == 0 && !hurt) continue;
             double dx = x - r.X, dz = z - r.Z, d = Math.Sqrt(dx * dx + dz * dz), c = Math.Cos(r.DoorAngle), s = Math.Sin(r.DoorAngle);
-            if (d > r.Outer + radius || d < r.Inner - radius || dx * c + dz * s <= 0 || Math.Abs(dz * c - dx * s) > RoundWall.DoorHalf) continue;
-            foreach (double sill in r.DoorSills)
-                if (sill + RoundWall.DoorHeight >= head && sill + RoundWall.DoorHeight < best) best = sill + RoundWall.DoorHeight;
+            if (d > r.Outer + radius || d < r.Inner - radius) continue;
+            int sector = Sector(r, dx, dz), rows = RowsOf(r);
+            if (dx * c + dz * s > 0 && Math.Abs(dz * c - dx * s) <= RoundWall.DoorHalf)
+                foreach (double sill in r.DoorSills)
+                    if (sill + RoundWall.DoorHeight is var h && h >= head && h < best && h < r.Y1 && (!hurt || !_gone[RoundPart(i, sector, Row(r, h + 0.01))])) best = h;
+            for (int k = 1; hurt && k < rows; k++)
+                if (r.Y0 + (r.Y1 - r.Y0) * k / rows is var h && h >= head && h < best && _gone[RoundPart(i, sector, k - 1)] && !_gone[RoundPart(i, sector, k)] && !r.InDoor(dx, dz, 0, h + 0.1, h + 0.1)) best = h;
         }
         return best;
     }
@@ -471,10 +466,11 @@ public class ArenaWorld
                 moved = true;
             }
             // The side of a stair: whoever comes down beside it slides off instead of getting caught
-            foreach (var f in _flights)
+            for (int i = 0; i < _flights.Count; i++)
             {
+                var f = _flights[i];
                 double dx = Outside(x, f.X0, f.X1), dz = Outside(z, f.Z0, f.Z1), d2 = dx * dx + dz * dz;
-                if (d2 < 1e-12 || d2 >= radius * radius) continue;
+                if (d2 < 1e-12 || d2 >= radius * radius || NoStair(i, x, z)) continue;
                 double top = f.HeightAt(x, z);
                 if (top <= low || (f.Filled ? f.Y0 : top - Flight.Thickness) >= high) continue;
                 double d = Math.Sqrt(d2), k = (radius - d) / d + 1e-6;
@@ -482,11 +478,13 @@ public class ArenaWorld
                 z += dz * k;
                 moved = true;
             }
-            foreach (var r in _rounds)
+            for (int i = 0; i < _rounds.Count; i++)
             {
+                var r = _rounds[i];
                 if (r.Y1 <= low || r.Y0 >= high) continue;
                 double dx = x - r.X, dz = z - r.Z, d = Math.Sqrt(dx * dx + dz * dz);
                 if (d >= r.Outer + radius || d <= r.Inner - radius || r.InDoor(dx, dz, radius, low, high)) continue;
+                if (Hurt(ShapeKind.Round, i) && InBreach(i, ref x, ref z, radius, low, high, ref moved)) continue;
                 // In a doorway but off its middle: the jamb pushes sideways
                 double c = Math.Cos(r.DoorAngle), s = Math.Sin(r.DoorAngle), along = dx * c + dz * s, side = dz * c - dx * s;
                 if (r.DoorSills.Length > 0 && along > 0 && Math.Abs(side) < RoundWall.DoorHalf
@@ -513,18 +511,20 @@ public class ArenaWorld
     /// <summary>Stairs from the side or from below are a wall.</summary>
     private bool InStairs(double x, double z, double radius, double low, double high)
     {
-        foreach (var f in _flights)
+        for (int i = 0; i < _flights.Count; i++)
         {
+            var f = _flights[i];
             double dx = Outside(x, f.X0, f.X1), dz = Outside(z, f.Z0, f.Z1);
-            if (dx * dx + dz * dz >= radius * radius) continue;
+            if (dx * dx + dz * dz >= radius * radius || NoStair(i, x, z)) continue;
             double top = f.HeightAt(x, z);
             if (top > low && (f.Filled ? f.Y0 : top - Flight.Thickness) < high) return true;
         }
-        foreach (var s in _spirals)
+        for (int i = 0; i < _spirals.Count; i++)
         {
+            var s = _spirals[i];
             double dx = x - s.X, dz = z - s.Z;
             if (dx * dx + dz * dz >= s.Outer * s.Outer) continue;
-            foreach (double h in s.Treads(dx, dz))
+            foreach (double h in Treads(i, dx, dz))
                 if (h > low && h - Spiral.Thickness < high) return true;
         }
         return false;

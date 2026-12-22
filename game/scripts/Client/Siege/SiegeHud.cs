@@ -29,6 +29,8 @@ public partial class SiegeHud : Control
     private SiegeSide? _outpostNews;
     private float _outpostNewsLeft;
 
+    private float _throneNewsLeft;
+    public void ThroneFell() => _throneNewsLeft = 6;
     public void Outpost(SiegeSide side) => (_outpostNews, _outpostNewsLeft) = (side, 5);
 
     public static SiegeHud Create(SiegeMatch m, int me, bool online)
@@ -98,6 +100,7 @@ public partial class SiegeHud : Control
         _mark = Mathf.Max(0, _mark - dt);
         _pain = Mathf.Max(0, _pain - dt * 0.9f);
         _outpostNewsLeft -= dt;
+        _throneNewsLeft -= dt;
         for (int i = _news.Count - 1; i >= 0; i--)
         {
             _news[i] = (_news[i].Text, _news[i].Left - dt);
@@ -106,7 +109,7 @@ public partial class SiegeHud : Control
         int left = (int)Math.Ceiling(Math.Max(0, _m.TimeLeft));
         _clock.Text = $"{left / 60}:{left % 60:00}";
         bool mine = Me.Side == SiegeSide.Defence;
-        _goal.Text = _m.Contested ? T("siege.contested") : _m.Capture > 0 ? T(mine ? "siege.losing" : "siege.taking", (int)(_m.Capture * 100))
+        _goal.Text = _throneNewsLeft > 0 ? T("siege.throne_fell") : _m.Contested ? T("siege.contested") : _m.Capture > 0 ? T(mine ? "siege.losing" : "siege.taking", (int)(_m.Capture * 100))
             : _outpostNewsLeft > 0 ? T(_outpostNews == SiegeSide.Attack ? "siege.outpost_taken" : "siege.outpost_back") : _m.AtOutpost(Me) && (mine ? _m.OutpostTaken > 0 : _m.OutpostTaken < 1) ? T(mine ? "siege.outpost_retake" : "siege.outpost_take", (int)((mine ? 1 - _m.OutpostTaken : _m.OutpostTaken) * 100)) : _age < 14 || !Me.Alive ? T(mine ? "siege.goal_defence" : "siege.goal_attack") : "";
         _goal.AddThemeColorOverride("font_color", _m.Capture > 0 ? (mine ? UiStyle.Danger : UiStyle.Good) : UiStyle.Text);
         _throne.Visible = _m.Capture > 0;

@@ -16,11 +16,15 @@ internal sealed class SiegeBots
     private readonly Mind?[] _minds;
     private readonly Dictionary<(int Goal, bool Through), (SiegePaths.Field Field, int Version)> _fields = new();
     /// <summary>Rooms and posts to go round; the posts; round the throne, within the capture and a little wider; where the guards of the throne stand.</summary>
-    private readonly int[] _places, _posts, _ring, _hall, _guard;
+    private readonly int[] _places, _posts;
+    private int[] _ring = [], _hall = [], _guard = [];
     /// <summary>Goals whose ways are never forgotten.</summary>
     private readonly HashSet<int> _kept;
     private int _holding;
-    private readonly int _throne, _camp, _outpost;
+    private readonly int _camp, _outpost;
+    private int _throne;
+    /// <summary>How high the throne lies: it comes down with its floor.</summary>
+    private double _throneAt;
     /// <summary>Powder and hanging things.</summary>
     private readonly int[] _traps;
     private int _tick;
@@ -63,18 +67,12 @@ internal sealed class SiegeBots
         _paths = SiegePaths.Of(map.Id);
         _rng = rng;
         _minds = match.Fighters.Select(f => f.IsBot ? NewMind() : null).ToArray();
-        _throne = _paths.Near(map.Throne);
         _camp = _paths.Near(new Vec3(0, 0, 84));
         _posts = map.Posts.Select(p => _paths.Near(p)).Where(p => p >= 0).ToArray();
+        _kept = new();
         // While the match is loading, not in its first tick
-        _ring = Enumerable.Range(0, 8).Select(i => _paths.Near(new Vec3(5 * Math.Sin(i * Math.PI / 4), map.Throne.Y, map.Throne.Z + 1.5 + 4 * Math.Cos(i * Math.PI / 4)))).Where(p => p >= 0 && _paths.Near(_paths[p], Way(_throne)) >= 0).ToArray();
+        FindThrone();
         var home = Way(_throne);
-        Way(_throne, through: true);
-        // Whoever defends the hall may stand a little farther off, but on the same floor and not behind a wall
-        var near = Enumerable.Range(0, _paths.Count).Where(p => home.Next[p] >= 0 && home.Far[p] < Balance.CaptureRadius * 1.6
-            && Math.Abs(_paths[p].Y - map.Throne.Y) < 1 && Vec3.HorizontalDistance(_paths[p], map.Throne) < Balance.CaptureRadius - 1);
-        _hall = Apart(_ring, near, 3.5);
-        _guard = _posts.TakeLast(3).Concat(_hall).Distinct().ToArray();
         var rooms = map.Rooms.Where(r => r.Key != "camp").Select(r => (Room: r, Middle: ((r.Min + r.Max) * 0.5) with { Y = r.Min.Y }))
             .Select(r => Enumerable.Range(0, _paths.Count).Where(p => home.Next[p] >= 0 && r.Room.Holds(_paths[p])).OrderBy(p => (_paths[p] - r.Middle).Length).DefaultIfEmpty(-1).First()).Where(p => p >= 0);
         // The hall itself is for those who hold it
@@ -82,9 +80,29 @@ internal sealed class SiegeBots
         _outpost = _paths.Near(map.Outpost.At);
         Way(_outpost);
         Way(_outpost, through: true);
-        _kept = _places.Concat(_hall).Concat(_guard).Append(_throne).Append(_outpost).ToHashSet();
+        _kept.UnionWith(_places.Append(_outpost));
         foreach (int p in _kept) Way(p);
         _traps = Enumerable.Range(0, map.Blocks.Count).Where(i => map.Blocks[i].Heavy || map.Blocks[i].Stuff == Stuff.Powder).ToArray();
+    }
+
+    /// <summary>The throne and the places round it, where they are now.</summary>
+    private void FindThrone()
+    {
+        var throne = _m.World.ThroneNow;
+        _throneAt = throne.Y;
+        if (_paths.Near(throne) is >= 0 and var at) _throne = at;
+        _ring = Enumerable.Range(0, 8).Select(i => _paths.Near(new Vec3(5 * Math.Sin(i * Math.PI / 4), throne.Y, throne.Z + 1.5 + 4 * Math.Cos(i * Math.PI / 4)))).Where(p => p >= 0 && _paths.Near(_paths[p], Way(_throne)) >= 0).ToArray();
+        var home = Way(_throne);
+        Way(_throne, through: true);
+        // Whoever defends the hall may stand a little farther off, but on the same floor and not behind a wall
+        var near = Enumerable.Range(0, _paths.Count).Where(p => home.Next[p] >= 0 && home.Far[p] < Balance.CaptureRadius * 1.6
+            && Math.Abs(_paths[p].Y - throne.Y) < 1 && Vec3.HorizontalDistance(_paths[p], throne) < Balance.CaptureRadius - 1);
+        _hall = Apart(_ring, near, 3.5);
+        _guard = _posts.TakeLast(3).Where(p => Math.Abs(_paths[p].Y - throne.Y) < 2.5).Concat(_hall).Distinct().ToArray();
+        if (_guard.Length == 0) _guard = [_throne];
+        if (_hall.Length == 0) _hall = [_throne];
+        if (_ring.Length == 0) _ring = [_throne];
+        _kept.UnionWith(_hall.Concat(_guard).Append(_throne));
     }
 
     private Mind NewMind() => new() { Patience = _rng.Range(8, 45) };
@@ -100,8 +118,7 @@ internal sealed class SiegeBots
         if (!known && _fields.Count > 90)
         {
             // Ways to walls long rebuilt
-            var old = _fields.Keys.First(k => !_kept.Contains(k.Goal));
-            _fields.Remove(old);
+            foreach (var old in _fields.Keys.Where(k => !_kept.Contains(k.Goal)).Take(1).ToList()) _fields.Remove(old);
         }
         f = (_paths.To(_m.World, goal, through), _m.World.Version);
         _fields[(goal, through)] = f;
@@ -112,7 +129,8 @@ internal sealed class SiegeBots
     {
         _tick++;
         _mayRefresh = _tick % 6 == 0;
-        _intruders = _m.Fighters.Any(f => f.Alive && f.Side == SiegeSide.Attack && In(_m.World.Heart, f.Body.Feet));
+        if (_m.World.ThroneNow.Y != _throneAt) FindThrone();
+        _intruders = _m.Fighters.Any(f => f.Alive && f.Side == SiegeSide.Attack && (In(_m.World.Heart, f.Body.Feet) || _m.AtThrone(f)));
         _holding = _m.Fighters.Count(f => f.Side == SiegeSide.Attack && _m.AtThrone(f));
         int gunners = 0, builders = 0, guards = 0;
         bool open = FirstWall() < 0;
@@ -174,7 +192,7 @@ internal sealed class SiegeBots
             // Nobody waits for the cannons for ever when there is a way round
             if (m.Waited > m.Patience && Way(_throne) is var round && _paths.Near(f.Body.Feet, round) >= 0) way ??= round;
             // Some take the outpost first, so that everybody's way back is short
-            if (f.Id / 2 % 3 == 0 && _m.OutpostOf == SiegeSide.Defence && !_m.AtThrone(f)) way ??= Way(_outpost, through: true);
+            if (f.Id / 2 % 3 == 0 && _m.OutpostOf == SiegeSide.Defence && _paths.Stands(_m.World, _outpost) && !_m.AtThrone(f)) way ??= Way(_outpost, through: true);
             if (way == null)
             {
                 // While a defender is about, they look into every corner of the hall for them
@@ -204,7 +222,7 @@ internal sealed class SiegeBots
         else if (way == null)
         {
             if (builder && Repair(f, m) is { } work) return work;
-            if (!guard && !builder && f.Id / 2 % 3 == 0 && _m.OutpostTaken > 0.3) way = Way(_outpost);
+            if (!guard && !builder && f.Id / 2 % 3 == 0 && _m.OutpostTaken > 0.3 && _paths.Stands(_m.World, _outpost)) way = Way(_outpost);
             else if (guard) way = Way(Spot(f, m, _guard));
             else
             {
@@ -238,7 +256,7 @@ internal sealed class SiegeBots
             for (int i = 0; i < 4; i++)
             {
                 m.Spot = spots[_rng.NextInt(spots.Length)];
-                if (!Taken(f, m.Spot)) break;
+                if (!Taken(f, m.Spot) && _paths.Stands(_m.World, m.Spot)) break;
             }
         }
         return m.Spot;
@@ -430,7 +448,7 @@ internal sealed class SiegeBots
         if (FirstWall() is >= 0 and var wall && _m.World.Blocks[wall].Middle.Z > _m.World.FrontZ - 1) return _m.World.Blocks[wall].Middle;
         var front = Enumerable.Range(0, _m.World.Blocks.Count).Where(i => _m.World.Stands(i) && _m.World.Blocks[i] is { Repairable: true } b
             && Math.Abs(b.Middle.Z - _m.World.FrontZ) < 0.5 && b.Middle.Y > _m.World.FrontFrom).ToList();
-        return front.Count == 0 ? _m.World.Throne : _m.World.Blocks[front[_rng.NextInt(front.Count)]].Middle;
+        return front.Count == 0 ? _m.World.ThroneNow : _m.World.Blocks[front[_rng.NextInt(front.Count)]].Middle;
     }
 
     /// <summary>A besieger in the open, the nearest first.</summary>
@@ -457,7 +475,7 @@ internal sealed class SiegeBots
             for (int i = 0; i < world.Blocks.Count; i++)
             {
                 var b = world.Blocks[i];
-                if (!b.Repairable || world.StrengthOf(i) >= b.Strength || m.Hopeless.Contains(i) || _minds.Any(o => o != null && o != m && o.Mend == i) || b.Min.Y >= world.MendTop || b.Middle.Z > world.MendSouth || (!world.Stands(i) && !world.Held(i))) continue;
+                if (!b.Repairable || b.Frame || world.StrengthOf(i) >= b.Strength || m.Hopeless.Contains(i) || _minds.Any(o => o != null && o != m && o.Mend == i) || b.Min.Y >= world.MendTop || b.Middle.Z > world.MendSouth || (!world.Stands(i) && !world.Held(i))) continue;
                 double floor = Math.Floor((b.Min.Y + 0.2) / SiegeMap.Storey) * SiegeMap.Storey;
                 if (b.Min.Y > floor + 3) continue;
                 double d = (b.Middle - f.Body.Feet).Length + (world.Stands(i) ? 40 : 0) + _rng.Range(0, 5);

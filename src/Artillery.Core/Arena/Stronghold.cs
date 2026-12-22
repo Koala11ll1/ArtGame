@@ -44,8 +44,8 @@ public sealed class Stronghold : SiegeMap
     {
         // The rock the wards stand on; the casemate is a hollow in the lower one
         const double cave = 13, back = -5;
-        foreach (double sx in new[] { -1.0, 1 }) Box(Stuff.DarkStone, Math.Min(sx * cave, sx * Side), 0, -42, Math.Max(sx * cave, sx * Side), Middle, Terrace);
-        Box(Stuff.DarkStone, -cave, 0, -42, cave, Middle, back);
+        foreach (double sx in new[] { -1.0, 1 }) Box(Stuff.DarkStone, Math.Min(sx * cave, sx * Side), 0, -42, Math.Max(sx * cave, sx * Side), Middle, Terrace, strength: 0);
+        Box(Stuff.DarkStone, -cave, 0, -42, cave, Middle, back, strength: 0);
         Rect west = new(-11, 1, -8, 9.5), east = new(8, 1, 11, 9.5);
         Floor(Stuff.Paving, Middle, new(-cave, back, cave, Terrace), west, east);
         Box(Stuff.Paving, -cave, -0.3, back, cave, 0.02, Terrace - 1);
@@ -60,13 +60,13 @@ public sealed class Stronghold : SiegeMap
         foreach (var (x, z, h) in new[] { (0.0, -3.5, 1.4), (1.6, -3.5, 2.6), (-11.5, -3.0, 1.4), (11.5, -3.0, 1.4), (0.0, 9.0, 1.3) }) Put(Stuff.Crate, x, 0, z, 1.5, h, 1.5);
         foreach (double x in new[] { -11.8, 11.8 }) Put(Stuff.Barrel, x, 0, 13, 1.4, 1.6, 1.4);
 
-        Box(Stuff.DarkStone, -RockX, Middle, -42, RockX, High, Rock);
-        Add(new Flight(-3.5, Rock, 3.5, Rock + 9.5, Middle, High, Climb.North, true));
+        Box(Stuff.DarkStone, -RockX, Middle, -42, RockX, High, Rock, strength: 0);
+        Add(new Flight(-3.5, Rock, 3.5, Rock + 9.5, Middle, High, Climb.North, true, Hewn: true));
         foreach (double sx in new[] { -1.0, 1 })
         {
             double a = Math.Min(sx * RockX, sx * (RockX + 3.5)), b = Math.Max(sx * RockX, sx * (RockX + 3.5));
-            Add(new Flight(a, -30, b, -20.5, Middle, High, Climb.North, true));
-            Box(Stuff.DarkStone, a, Middle, -33.5, b, High, -30);
+            Add(new Flight(a, -30, b, -20.5, Middle, High, Climb.North, true, Hewn: true));
+            Box(Stuff.DarkStone, a, Middle, -33.5, b, High, -30, strength: 0);
             RailX(-33.4, a, b, High); RailZ(sx * (RockX + 3.4), -33.5, -30, High);
         }
         // The upper ward
@@ -102,7 +102,7 @@ public sealed class Stronghold : SiegeMap
         foreach (double sx in new[] { -1.0, 1 })
         {
             // The front stairs and the gate over each
-            Add(new Flight(sx * 20 - 2.5, Terrace, sx * 20 + 2.5, Terrace + 10, 0, y, Climb.North, true));
+            Add(new Flight(sx * 20 - 2.5, Terrace, sx * 20 + 2.5, Terrace + 10, 0, y, Climb.North, true, Hewn: true));
             Wall(true, Terrace - 0.6, sx * 20 - 5.5, sx * 20 + 5.5, y, y + 4.4, 1, Gate(sx * 20, 4.6));
             // A house on each side
             double a = Math.Min(sx * 34, sx * 48), b = Math.Max(sx * 34, sx * 48);

@@ -23,7 +23,7 @@ public partial class SiegeMapView
     /// <summary>Told where something heavy came down.</summary>
     public Action<Vector3>? Landed;
     private SiegeMatch? _match;
-    private Node3D _cloth = null!;
+    private Node3D _cloth = null!, _pole = null!;
     private StandardMaterial3D _clothMat = null!;
     private float _wave;
 
@@ -113,11 +113,11 @@ public partial class SiegeMapView
             }
     }
 
-    private static void Fall(Hanging h, bool fell)
+    private static void Fall(Hanging h, bool fell, double floor)
     {
         h.Rope.Visible = !fell;
         (h.Falling, h.Lies, h.Speed) = (fell, false, 0);
-        if (fell) return;
+        if (fell) { h.Floor.Y = (float)(floor + h.Block.Size.Y / 2); return; }
         h.Thing.Visible = true;
         h.Thing.Position = h.Rest;
         h.Thing.Rotation = Vector3.Zero;
@@ -142,6 +142,7 @@ public partial class SiegeMapView
             Landed?.Invoke(h.Floor + Vector3.Down * (float)h.Block.Size.Y / 2);
         }
         if (_match == null) return;
+        _pole.Position = _pole.Position with { Y = Mathf.MoveToward(_pole.Position.Y, (float)_p.OutpostNow.Y, dt * 9) };
         // The flag is as high as its owner holds the place
         float taken = (float)_match.OutpostTaken, up = _match.OutpostOf == SiegeSide.Attack ? taken : 1 - taken;
         _clothMat.AlbedoColor = SiegeModels.ColorOf(_match.OutpostOf).Lightened(0.1f);
@@ -151,7 +152,7 @@ public partial class SiegeMapView
 
     private void Flag()
     {
-        var root = new Node3D { Position = _p.Outpost.At.ToGd() };
+        var root = _pole = new Node3D { Position = _p.OutpostNow.ToGd() };
         AddChild(root);
         var b = new MeshBuilder();
         b.Cylinder("stone_dark", Vector3.Zero, 0.55f, 0.45f, 0.22f, 10);

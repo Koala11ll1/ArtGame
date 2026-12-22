@@ -224,6 +224,23 @@ public static class Balance
 
     /// <summary>A wall panel by its thickness.</summary>
     public static double WallStrength(double thick) => thick * 360;
+    // The frame of a castle: what carries it breaks too, only slower than a partition
+    public const double StairStrength = 380, TreadStrength = 260, LadderStrength = 90;
+    /// <summary>Weight goes sideways to a wall or a pillar this many metres at most, or this much farther than it was built to.</summary>
+    public const double FrameReach = 4.5, FrameSlack = 3.2;
+    /// <summary>Bigger pieces are made of panels about this wide.</summary>
+    public const double PanelSize = 3.6;
+    /// <summary>A part of the frame by what it is of and its thinnest side.</summary>
+    public static double FrameStrength(Stuff s, double thin) => s switch
+    {
+        Stuff.Planks => 260,
+        Stuff.Palisade or Stuff.Trunk or Stuff.Beam => 160,
+        Stuff.Tomb or Stuff.Anvil or Stuff.Altar or Stuff.Hearth or Stuff.Throne => 260,
+        Stuff.Paving => 340,
+        Stuff.Steps => 300,
+        Stuff.Column => 420,
+        _ => WallStrength(Math.Clamp(thin, 0.6, 1.6)),
+    };
     public static double StrengthOf(Stuff s) => s switch
     {
         Stuff.Glass => 1,

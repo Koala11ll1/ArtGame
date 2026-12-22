@@ -91,6 +91,7 @@ public partial class SiegeGame : Node3D
         _world.AddChild(_castle = SiegeMapView.Create(_m.World));
         _castle.Follow(_m);
         foreach (var c in _m.Cannons) _cannons.Add(SiegeModels.Cannon(_world, c.At));
+        _gunFoot = new float?[_cannons.Count];
         foreach (var f in _m.Fighters)
         {
             var v = f.Id == _me ? null : FighterView.Create(f, f.Side == _side, default, f.SameGroup(Me));
@@ -158,6 +159,23 @@ public partial class SiegeGame : Node3D
             var p = _puffs[_puff++ % _puffs.Length];
             p.Position = at;
             p.Restart();
+        };
+        _castle.Dust = at =>
+        {
+            if (at.DistanceTo(_cam.Position) > 120) return;
+            var p = _puffs[_puff++ % _puffs.Length];
+            p.Position = at;
+            p.Restart();
+        };
+        double throneAt = _m.World.ThroneNow.Y;
+        _castle.Crumbled = (at, parts) =>
+        {
+            if (_m.World.ThroneNow.Y < throneAt - 1) _hud.ThroneFell();
+            throneAt = _m.World.ThroneNow.Y;
+            if (parts < 4) return;
+            float far = at.DistanceTo(_cam.Position), big = Mathf.Min(1, parts / 40f);
+            Audio.Sfx.At(_world, Audio.SoundBank.BoomNear, _world.ToGlobal(at), 25 + 20 * big, -13 + 8 * big, delay: far / 340f);
+            _shake = Mathf.Max(_shake, Mathf.Clamp((0.4f + 0.6f * big) * (1 - far / 45), 0, 1));
         };
         _m.World.Changed += (block, fell) =>
         {
@@ -350,6 +368,8 @@ public partial class SiegeGame : Node3D
     private static readonly Vector3 Hip = new(0.17f, -0.19f, -0.48f);
     private float _away, _near;
 
+    private float?[] _gunFoot = [];
+
     private void Guns(float dt)
     {
         for (int i = 0; i < _cannons.Count; i++)
@@ -359,7 +379,9 @@ public partial class SiegeGame : Node3D
             turn.Rotation = new Vector3(0, -(float)c.Yaw, 0);
             // Rolls back and is pushed forward again
             float back = Mathf.Clamp((float)(c.Reload - Balance.CannonReload + 1), 0, 1);
-            turn.Position = c.At.Foot.ToGd() - SiegeMatch.Direction(c.Yaw, 0).ToGd() * (c.Reload <= Balance.CannonReload ? back * back * 0.5f : 0);
+            // Comes down with its floor
+            _gunFoot[i] = _gunFoot[i] is { } was ? Mathf.MoveToward(was, (float)c.At.Foot.Y, dt * 11) : (float)c.At.Foot.Y;
+            turn.Position = c.At.Foot.ToGd() with { Y = _gunFoot[i]!.Value } - SiegeMatch.Direction(c.Yaw, 0).ToGd() * (c.Reload <= Balance.CannonReload ? back * back * 0.5f : 0);
             barrel.Rotation = new Vector3((float)c.Pitch, 0, 0);
         }
         foreach (var b in _m.Balls)
@@ -440,7 +462,7 @@ public partial class SiegeGame : Node3D
     /// <summary>Where the flag of the outpost is on the screen, or at its edge.</summary>
     private void FlagMark()
     {
-        var at = _m.World.Outpost.At.ToGd() + Vector3.Up * 4.4f;
+        var at = _m.World.OutpostNow.ToGd() + Vector3.Up * 4.4f;
         var local = _cam.Transform.AffineInverse() * at;
         _hud.OutpostAt = local.Z < -0.1f ? _cam.UnprojectPosition(_world.ToGlobal(at)) : null;
         _hud.OutpostFar = local.Length();
@@ -536,6 +558,7 @@ public partial class SiegeGame : Node3D
         {
             DirAccess.MakeDirRecursiveAbsolute(dir);
             async Task Frames(int n) { for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+            async Task Seconds(double s) => await ToSignal(GetTree().CreateTimer(s), SceneTreeTimer.SignalName.Timeout);
             async Task Shot(string name, Vector3 from, Vector3 to, float fov = 74, bool gun = false, bool aimed = false)
             {
                 if (_app.Cli.ShotsOnly is { } only && !only.Split(',').Any(name.StartsWith)) return;
@@ -543,9 +566,12 @@ public partial class SiegeGame : Node3D
                 _gun.Visible = gun;
                 _gun.Position = aimed ? new Vector3(0, -0.147f, -0.4f) : Hip;
                 _cam.LookAtFromPosition(_world.ToGlobal(from), _world.ToGlobal(to));
+                RenderingServer.RenderLoopEnabled = true;
                 await Frames(2);
                 await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
                 GetViewport().GetTexture().GetImage().SavePng($"{dir}/{name}.png");
+                // Nothing is drawn between the pictures: without a graphics card one frame may take many seconds
+                RenderingServer.RenderLoopEnabled = false;
                 GD.Print($"Saved {name}: {Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame)} draw calls, {Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame)} triangles");
             }
             void Step(double seconds) { for (int i = 0; i < seconds * 60 && _m.Winner == null; i++) _m.Tick(); }
@@ -610,28 +636,55 @@ public partial class SiegeGame : Node3D
                 var away = l.Up switch { Climb.North => new Vector3(3, 0, 8), Climb.South => new Vector3(3, 0, -8), Climb.West => new Vector3(6, 0, 3), _ => new Vector3(-6, 0, 3) };
                 await Shot($"3_ladder{rung++}", foot + away + Vector3.Up * 2, foot + Vector3.Up * 3);
             }
-            Step(6);
-            await Frames(10);
-            await Shot("19_storm", new(4, 3.4f, 80), new(8, 1, 64), gun: true);
-            Step(34);
-            _hud.Visible = true;
-            await Frames(8);
-            var fight = _m.Fighters.Where(f => f.Alive && f.Side == SiegeSide.Attack && f.Cannon < 0).OrderBy(f => f.Body.Feet.Z).FirstOrDefault() ?? Me;
-            var at = fight.Body.Feet.ToGd();
-            await Shot("13_battle", at + new Vector3(4, 2.6f, 6), at + new Vector3(0, 1.2f, -2));
-            Step(50);
-            _hud.Visible = false;
-            await Frames(14);
-            await Shot("14_broken", new(12, 9, 62), new(0, 7, 26), 60);
-            var hole = Enumerable.Range(0, _m.World.Blocks.Count).FirstOrDefault(i => !_m.World.Stands(i) && _m.World.Blocks[i] is { Stuff: Stuff.Stone } b && Math.Abs(b.Middle.Z - _m.World.FrontZ) < 1 && b.Middle.Y - _m.World.FrontFrom is > -0.1 and < 9);
-            var inside = _m.World.Blocks[hole].Middle.ToGd();
-            await Shot("15_breach", inside + new Vector3(2, 0.4f, -7), inside);
-            var man = _m.Fighters.Skip(1).First(f => f.Alive && f.Cannon < 0);
-            var stands = man.Body.Feet.ToGd();
-            await Shot("18_man", stands + SiegeMatch.Direction(man.Orders.Steps.Yaw + 0.6, 0).ToGd() * 2.2f + Vector3.Up * 1.6f, stands + Vector3.Up * 1.1f, 60);
-            var gunner = _m.Fighters.FirstOrDefault(f => f.Cannon >= 4);
-            var c = _m.Cannons[gunner?.Cannon ?? 5].At.Foot.ToGd();
-            await Shot("16_cannon", c + new Vector3(3, 2, 4), c + new Vector3(0, 1, -2));
+            // The battle itself takes a while; not when only other pictures are wanted
+            bool battle = _app.Cli.ShotsOnly is not { } wanted || wanted.Split(',').Any(w => w.StartsWith('1'));
+            if (battle)
+            {
+                Step(6);
+                await Frames(10);
+                await Shot("19_storm", new(4, 3.4f, 80), new(8, 1, 64), gun: true);
+                Step(34);
+                _hud.Visible = true;
+                await Frames(8);
+                var fight = _m.Fighters.Where(f => f.Alive && f.Side == SiegeSide.Attack && f.Cannon < 0).OrderBy(f => f.Body.Feet.Z).FirstOrDefault() ?? Me;
+                var at = fight.Body.Feet.ToGd();
+                await Shot("13_battle", at + new Vector3(4, 2.6f, 6), at + new Vector3(0, 1.2f, -2));
+                Step(50);
+                _hud.Visible = false;
+                await Frames(14);
+                await Shot("14_broken", new(12, 9, 62), new(0, 7, 26), 60);
+                var hole = Enumerable.Range(0, _m.World.Blocks.Count).FirstOrDefault(i => !_m.World.Stands(i) && _m.World.Blocks[i] is { Stuff: Stuff.Stone } b && Math.Abs(b.Middle.Z - _m.World.FrontZ) < 1 && b.Middle.Y - _m.World.FrontFrom is > -0.1 and < 9);
+                var inside = _m.World.Blocks[hole].Middle.ToGd();
+                await Shot("15_breach", inside + new Vector3(2, 0.4f, -7), inside);
+                var man = _m.Fighters.Skip(1).First(f => f.Alive && f.Cannon < 0);
+                var stands = man.Body.Feet.ToGd();
+                await Shot("18_man", stands + SiegeMatch.Direction(man.Orders.Steps.Yaw + 0.6, 0).ToGd() * 2.2f + Vector3.Up * 1.6f, stands + Vector3.Up * 1.1f, 60);
+                var gunner = _m.Fighters.FirstOrDefault(f => f.Cannon >= 4);
+                var c = _m.Cannons[gunner?.Cannon ?? 5].At.Foot.ToGd();
+                await Shot("16_cannon", c + new Vector3(3, 2, 4), c + new Vector3(0, 1, -2));
+            }
+            var ruin = _m.World;
+            // One hole in a tower and one in the stairs
+            foreach (var (kind, name) in new[] { (ShapeKind.Round, "24_tower"), (ShapeKind.Flight, "25_stairs") })
+            {
+                var parts = Enumerable.Range(0, ruin.Blocks.Count).Where(i => ruin.ShapeOf(i) is { } p && p.Kind == kind && ruin.Blocks[i] is { Strength: > 200, Min.Y: < 3 } b && b.Middle.X > 0 && b.Middle.Z > 0).ToList();
+                if (parts.Count == 0) continue;
+                var k = ruin.Blocks[parts.OrderByDescending(i => kind == ShapeKind.Round ? ruin.Blocks[i].Middle.Z : ruin.ShapeOf(i)!.Value.Sub == 1 ? 1 : 0).First()];
+                ruin.Blast(k.Middle, 900, 1.2);
+                await Seconds(1.5);
+                await Shot(name, k.Middle.ToGd() + new Vector3(2.5f, 2, 7), k.Middle.ToGd());
+            }
+            // Everything to the ground
+            foreach (var (from, to) in new[] { (60.0, 20.0), (20, -8), (-8, -60) })
+            {
+                for (int i = 0; i < ruin.Blocks.Count; i++)
+                    if (ruin.Blocks[i] is { Strength: > 0 } b && b.Min.Y < 0.05 && b.Middle.Z < from && b.Middle.Z >= to && ruin.Stands(i)) ruin.Damage(i, 1e6);
+                await Seconds(0.7);
+                await Shot($"21_falls_{-to:00}", new(38, 26, 70), new(0, 5, 0), 60);
+            }
+            await Seconds(3);
+            await Shot("22_ruin", new(38, 26, 70), new(0, 2, 0), 60);
+            await Shot("23_ruin_inside", new(4, 1.7f, 22), new(-4, 1, -20));
             _hud.Visible = true;
             if (!_ended) _hud.ShowEnd(true, () => { }, () => { }, () => { });
             await Shot("20_end", new(38, 26, 98), new(0, 9, 10), 60);

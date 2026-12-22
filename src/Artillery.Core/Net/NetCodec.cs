@@ -9,7 +9,7 @@ namespace Artillery.Core;
 public static partial class NetCodec
 {
     /// <summary>Bump on any change to the messages or the rules, so old builds can't join.</summary>
-    public const int Protocol = 19;
+    public const int Protocol = 20;
 
     public const int MaxNameLength = 16;
     public const int MaxChatLength = 200;

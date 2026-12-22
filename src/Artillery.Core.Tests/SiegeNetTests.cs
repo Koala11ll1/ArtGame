@@ -173,6 +173,25 @@ public class SiegeNetTests(ITestOutputHelper log)
     }
 
     [Fact]
+    public void EveryoneSeesACastleLevelledToTheGround()
+    {
+        var (net, p) = Lobby(2);
+        Start(net, p[0]);
+        var s = net.Server.Siege!;
+        for (int i = 0; i < s.World.Blocks.Count; i++) if (s.World.Blocks[i].Strength > 0 && s.World.Blocks[i].Min.Y < 0.05) s.World.Damage(i, 1e6);
+        for (int i = 0; i < 30; i++) net.Tick();
+        var late = net.Join(60, "Пізній");
+        for (int i = 0; i < 30; i++) net.Tick();
+        foreach (var c in p.Append(late))
+        {
+            var r = c.Siege!;
+            Assert.All(Enumerable.Range(0, s.World.Blocks.Count), i => Assert.Equal(s.World.Stands(i), r.World.Stands(i)));
+            Assert.Equal(s.World.ThroneNow, r.World.ThroneNow);
+            Assert.Equal(s.Cannons.Select(g => g.At.Foot), r.Cannons.Select(g => g.At.Foot));
+        }
+    }
+
+    [Fact]
     public void WhoLeavesIsReplacedByABotAndCanComeBack()
     {
         var (net, p) = Lobby(3);

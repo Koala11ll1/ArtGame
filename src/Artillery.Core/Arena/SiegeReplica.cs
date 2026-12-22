@@ -67,6 +67,7 @@ public sealed partial class SiegeMatch
         if (_states.Count > KeptStates) _states.RemoveAt(0);
         (Now, TimeLeft, Capture, Contested, Stone, Winner) = (s.Tick, s.TimeLeft, s.Capture, s.Contested, s.Stone, s.Winner);
         OutpostTaken = s.OutpostTaken;
+        SinkCannons();
         if (OutpostOf != s.OutpostOf)
         {
             OutpostOf = s.OutpostOf;
@@ -138,6 +139,7 @@ public sealed partial class SiegeMatch
     {
         bool Known(int id) => id >= 0 && id < _fighters.Count;
         foreach (var w in n.Walls) World.Set(w);
+        SinkCannons();
         foreach (var s in n.Shots)
             if (Known(s.Who) && s.Who != You && s.Hit < _fighters.Count) Shot?.Invoke(s.Who, s.From, s.To, s.Hit, s.Stopped); // the own one has been seen
         foreach (int c in n.Cannons)

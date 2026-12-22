@@ -198,6 +198,7 @@ public static class Localization
         ["siege.attack"] = ("Штурмувати замок", "Storm the castle"),
         ["siege.goal_defence"] = ("Не пускай ворога до трону, поки йде час", "Keep the enemy from the throne until time runs out"),
         ["siege.goal_attack"] = ("Проламай ворота чи стіну й захопи тронну залу", "Break a gate or a wall and take the throne hall"),
+        ["siege.throne_fell"] = ("Підлога впала, а з нею й трон: тепер він поверхом нижче", "The floor is gone and the throne with it: it lies a storey lower now"),
         ["siege.outpost_take"] = ("Захоплення плацдарму: {0}%", "Taking the outpost: {0}%"),
         ["siege.outpost_retake"] = ("Відбиваєш плацдарм: {0}%", "Retaking the outpost: {0}%"),
         ["siege.outpost_taken"] = ("Плацдарм за нападниками: тепер вони повертаються сюди", "The attackers hold the outpost and now come back there"),

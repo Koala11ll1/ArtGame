@@ -46,6 +46,8 @@ public sealed partial class SiegeMatch
             var b = World.Blocks[block];
             _back[i] = (block, left -= Balance.Dt);
             if (left > 0 || _fighters.Any(f => f.Alive && b.DistanceTo(f.Body.Feet with { Y = Math.Clamp(b.Middle.Y, f.Body.Feet.Y, f.Body.Feet.Y + f.Body.Height) }) < 1)) continue;
+            // Nothing to stand on or to hang from
+            if (!World.Held(block)) continue;
             _back.RemoveAt(i);
             World.Restore(block);
         }
@@ -73,7 +75,7 @@ public sealed partial class SiegeMatch
 
     // ───────────── The outpost ─────────────
 
-    public bool AtOutpost(Fighter f) => f.Alive && Math.Abs(f.Body.Feet.Y - World.Outpost.At.Y) < 2.5
+    public bool AtOutpost(Fighter f) => f.Alive && Math.Abs(f.Body.Feet.Y - World.OutpostNow.Y) < 2.5
         && Vec3.HorizontalDistance(f.Body.Feet, World.Outpost.At) < Balance.OutpostRadius;
 
     private void Outpost()

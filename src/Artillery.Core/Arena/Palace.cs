@@ -350,7 +350,6 @@ public sealed class Palace : SiegeMap
         foreach (double x in new[] { -8.6, 8.6 }) Add(new RoundWall(x, 27, 0, 2.2, 0, Roof + 3.5, 0, Array.Empty<double>()));
 
         const double t = 1.2;
-        // Behind these there is nothing, so nothing breaks them; the besiegers' side can be shot to pieces
         Box(Stuff.Stone, -GardenX - t / 2, 0, GardenNorth - t / 2, GardenX + t / 2, GardenWall, GardenNorth + t / 2);
         foreach (double sx in new[] { -1.0, 1 })
         {

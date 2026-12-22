@@ -42,7 +42,8 @@ public sealed class Fighter
 
 public sealed class CannonState
 {
-    public required Cannon At { get; init; }
+    /// <summary>It stands lower once the floor under it is gone.</summary>
+    public Cannon At { get; internal set; }
     public double Yaw { get; internal set; }
     public double Pitch { get; internal set; } = 0.1;
     public double Reload { get; internal set; }
@@ -177,6 +178,7 @@ public sealed partial class SiegeMatch
             else if ((f.RespawnIn -= dt) <= 0) Appear(f);
         }
         foreach (var b in _balls.ToList()) Fly(b);
+        SinkCannons();
         Dangers();
         Outpost();
         Throne();
@@ -190,6 +192,8 @@ public sealed partial class SiegeMatch
     {
         // Out of a few random places the one farthest from the enemy
         var places = PlacesOf(f.Side);
+        // Where the floor is gone nobody appears, while there is another place
+        if (places.Where(p => World.Sunk(p.Feet).Y > p.Feet.Y - 1).ToArray() is { Length: > 0 } whole) places = whole;
         SpawnPoint best = places[0];
         double far = -1;
         for (int i = 0; i < 6; i++)
@@ -379,6 +383,21 @@ public sealed partial class SiegeMatch
         return null;
     }
 
+    private int _sunk;
+    /// <summary>A cannon falls with the floor it stands on; whoever served it has to jump clear.</summary>
+    private void SinkCannons()
+    {
+        if (_sunk == World.Version) return;
+        _sunk = World.Version;
+        for (int i = 0; i < Cannons.Count; i++)
+        {
+            var foot = World.Sunk(World.Cannons[i].Foot);
+            if (foot == Cannons[i].At.Foot) continue;
+            Cannons[i].At = Cannons[i].At with { Foot = foot };
+            if (!IsReplica && Cannons[i].Gunner >= 0) Leave(_fighters[Cannons[i].Gunner]);
+        }
+    }
+
     private void Leave(Fighter f)
     {
         Cannons[f.Cannon].Gunner = -1;
@@ -436,8 +455,7 @@ public sealed partial class SiegeMatch
             double d = (e.Chest - p).Length;
             if (d < hurtRadius && World.Sees(p, e.Chest)) Hit(e, by, hurt * (1 - d / hurtRadius), false);
         }
-        foreach (int i in World.Within(p, radius))
-            if (World.Stands(i) || World.StrengthOf(i) > 0) World.Damage(i, damage * (1 - World.Blocks[i].DistanceTo(p) / radius));
+        World.Blast(p, damage, radius);
         Burst?.Invoke(p);
     }
 
@@ -470,7 +488,7 @@ public sealed partial class SiegeMatch
         Stone -= World.Mend(i, Math.Min(Stone, Balance.MendPerSecond * Balance.Dt), clear);
     }
 
-    public bool AtThrone(Fighter f) => f.Alive && Math.Abs(f.Body.Feet.Y - World.Throne.Y) < 2.5
+    public bool AtThrone(Fighter f) => f.Alive && Math.Abs(f.Body.Feet.Y - World.ThroneNow.Y) < 2.5
         && Vec3.HorizontalDistance(f.Body.Feet, World.Throne) < Balance.CaptureRadius;
 
     private void Throne()

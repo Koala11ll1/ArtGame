@@ -68,7 +68,7 @@ public class SiegeMapTests
             if (!Reached.Any(r => Math.Abs(r.X * Grid - x) < 0.6 && Math.Abs(r.Z * Grid - z) < 0.6 && Math.Abs(r.Y * 0.6 - (f.Y0 + f.Y1) / 2) < 0.8)) bad.Add($"nobody can climb the ladder at {x} {z}");
         }
         foreach (var b in P.Blocks.Where(b => b.Heavy || b.Stuff == Stuff.Powder))
-            if (P.Blocks.Any(o => o != b && b.Min.X < o.Max.X - 0.01 && b.Max.X > o.Min.X + 0.01 && b.Min.Y < o.Max.Y - 0.03 && b.Max.Y > o.Min.Y + 0.01 && b.Min.Z < o.Max.Z - 0.01 && b.Max.Z > o.Min.Z + 0.01)
+            if (P.Blocks.Any(o => o != b && !o.Shell && b.Min.X < o.Max.X - 0.01 && b.Max.X > o.Min.X + 0.01 && b.Min.Y < o.Max.Y - 0.03 && b.Max.Y > o.Min.Y + 0.01 && b.Min.Z < o.Max.Z - 0.01 && b.Max.Z > o.Min.Z + 0.01)
                 || P.Rounds.Any(r => Vec3.HorizontalDistance(b.Middle, new(r.X, 0, r.Z)) is var d && d < r.Outer + b.Size.X / 2 && d > r.Inner && b.Min.Y < r.Y1)) bad.Add($"{b.Stuff} stands in something: {b.Middle}");
         foreach (var s in P.Defence.Concat(P.Attack).Concat(P.Outpost.Spawns))
         {
