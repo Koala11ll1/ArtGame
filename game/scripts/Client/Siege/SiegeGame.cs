@@ -66,17 +66,17 @@ public partial class SiegeGame : Node3D
     {
         var s = _app.Settings;
         // The pictures take their quality from the command line
-        var (style, fog, trees, quality) = _shotsDir != null ? (_app.Cli.Style, _app.Cli.VolumetricFog, _app.Cli.TreeDensity, _app.Cli.Quality) : (_plan?.Style ?? s.Style, s.VolumetricFog, s.TreeDensity, s.Quality);
+        var (style, graphics) = _shotsDir != null ? (_app.Cli.Style, _app.Cli.Graphics) : (_plan?.Style ?? s.Style, s.Graphics);
         if (_online != null) style = _online.Style;
         else _m = SiegeMatch.WithBots(_seed, new[] { new SiegeSeat(s.Name, _side, _plan!.Group, false) }, _plan.Map, _plan.Bots, _plan.Skill);
         style = style with { Biome = SiegeMap.BiomeOf(_m.World.Id) };
 
-        AddChild(NightEnvironment.Create(fog, style));
+        AddChild(NightEnvironment.Create(graphics.Fog, style));
         var map = GameMap.Generate(7, style);
         var terrain = TerrainRenderer.Create(map);
         AddChild(terrain);
         var middle = map.Spots[0].Position.ToGd();
-        AddChild(Vegetation.Create(map, terrain, trees, p => Mathf.Abs(p.X - middle.X) < 72 && p.Z - middle.Z is > -84 and < 84));
+        AddChild(Vegetation.Create(map, terrain, graphics.Trees, p => Mathf.Abs(p.X - middle.X) < 72 && p.Z - middle.Z is > -84 and < 84));
         _world = new Node3D { Position = middle + Offset };
         AddChild(_world);
         _world.AddChild(_castle = SiegeMapView.Create(_m.World));
@@ -124,7 +124,7 @@ public partial class SiegeGame : Node3D
         ui.AddChild(_pause = PauseMenu.Create(_app, _online != null, _online == null ? _app.OpenSiegeLobby : null));
         _pause.SettingsChanged += lang =>
         {
-            Graphics.Apply(this, _app.Settings.Quality);
+            Graphics.Apply(this, _app.Settings.Graphics);
             if (lang) _pause.Relabel();
         };
         AddChild(new Audio.Ambience { Strength = 0.3f });
@@ -155,7 +155,7 @@ public partial class SiegeGame : Node3D
             if (!fell && b.Repairable) Audio.Sfx.At(_world, Audio.SoundBank.Hammer, _world.ToGlobal(b.Middle.ToGd()), 14);
         };
         FaceMe();
-        Graphics.Apply(this, quality);
+        Graphics.Apply(this, graphics);
         if (_shotsDir != null) _ = Pictures(_shotsDir);
     }
 

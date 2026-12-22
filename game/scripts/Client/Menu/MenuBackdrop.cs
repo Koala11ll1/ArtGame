@@ -28,19 +28,19 @@ public partial class MenuBackdrop : Node3D
         return b;
     }
 
-    private GraphicsQuality _quality;
+    private GraphicsOptions _graphics = null!;
 
-    public override void _Ready() => Graphics.Apply(this, _quality);
+    public override void _Ready() => Graphics.Apply(this, _graphics);
 
     private void Build(Settings s)
     {
-        _quality = s.Quality;
-        Night = NightEnvironment.Create(s.VolumetricFog);
+        _graphics = s.Graphics;
+        Night = NightEnvironment.Create(s.Graphics.Fog);
         AddChild(Night);
         var map = GameMap.Generate(Seed);
         var terrain = TerrainRenderer.Create(map);
         AddChild(terrain);
-        AddChild(Vegetation.Create(map, terrain, Mathf.Min(s.TreeDensity, 1f)));
+        AddChild(Vegetation.Create(map, terrain, Mathf.Min(s.Graphics.Trees, 1f)));
 
         var spot = map.Spots[0];
         _center = spot.Position.ToGd();

@@ -16,9 +16,11 @@ public sealed class Settings
     public string Locale = "uk";
     public bool Fullscreen = true;
     public Vector2I Resolution = new(1920, 1080);
-    public float TreeDensity = 1f;
-    public bool VolumetricFog = true;
-    public GraphicsQuality Quality = GraphicsQuality.High;
+    public GraphicsOptions Graphics = GraphicsOptions.Preset(GraphicsQuality.High);
+    public VSync VSync = VSync.On;
+    /// <summary>Most frames per second; 0 = as many as there can be.</summary>
+    public int FpsLimit;
+    public static readonly int[] FpsLimits = { 0, 30, 60, 90, 120, 144, 165, 240 };
     public bool ShowFps;
     public float MouseSensitivity = 1f;
     /// <summary>Side of the minimap in pixels; 0 = none.</summary>
@@ -75,9 +77,9 @@ public sealed class Settings
         s.Locale = (string)cfg.GetValue("display", "locale", s.Locale);
         s.Fullscreen = (bool)cfg.GetValue("display", "fullscreen", s.Fullscreen);
         s.Resolution = (Vector2I)cfg.GetValue("display", "resolution", s.Resolution);
-        s.TreeDensity = Math.Clamp((float)cfg.GetValue("graphics", "trees", s.TreeDensity), 0f, 2f);
-        s.VolumetricFog = (bool)cfg.GetValue("graphics", "volumetric_fog", s.VolumetricFog);
-        if (Enum.TryParse<GraphicsQuality>((string)cfg.GetValue("graphics", "quality", s.Quality.ToString()), out var quality) && Enum.IsDefined(quality)) s.Quality = quality;
+        s.Graphics = GraphicsOptions.Load(cfg);
+        if (Enum.TryParse<VSync>((string)cfg.GetValue("display", "vsync", s.VSync.ToString()), out var sync) && Enum.IsDefined(sync)) s.VSync = sync;
+        if ((int)cfg.GetValue("display", "fps_limit", 0) is var limit && Array.IndexOf(FpsLimits, limit) >= 0) s.FpsLimit = limit;
         s.ShowFps = (bool)cfg.GetValue("graphics", "show_fps", false);
         s.MouseSensitivity = Math.Clamp((float)cfg.GetValue("input", "mouse_sensitivity", s.MouseSensitivity), 0.25f, 3f);
         float Vol(string key, float def) => Math.Clamp((float)cfg.GetValue("audio", key, def), 0f, 1f);
@@ -132,9 +134,9 @@ public sealed class Settings
         cfg.SetValue("display", "locale", Locale);
         cfg.SetValue("display", "fullscreen", Fullscreen);
         cfg.SetValue("display", "resolution", Resolution);
-        cfg.SetValue("graphics", "trees", TreeDensity);
-        cfg.SetValue("graphics", "volumetric_fog", VolumetricFog);
-        cfg.SetValue("graphics", "quality", Quality.ToString());
+        cfg.SetValue("display", "vsync", VSync.ToString());
+        cfg.SetValue("display", "fps_limit", FpsLimit);
+        Graphics.Save(cfg);
         cfg.SetValue("graphics", "show_fps", ShowFps);
         cfg.SetValue("input", "mouse_sensitivity", MouseSensitivity);
         Controls.Save(cfg);

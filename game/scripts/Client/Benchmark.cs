@@ -17,12 +17,12 @@ public partial class Benchmark : Node
 
     private Main _main = null!;
     private string _file = "";
-    private GraphicsQuality _quality;
+    private GraphicsOptions _graphics = null!;
     private double _clock;
     private readonly List<double> _frames = new(8000);
 
-    public static Benchmark Create(Main main, string file, GraphicsQuality quality) =>
-        new() { Name = "Benchmark", _main = main, _file = file, _quality = quality };
+    public static Benchmark Create(Main main, string file, GraphicsOptions graphics) =>
+        new() { Name = "Benchmark", _main = main, _file = file, _graphics = graphics };
 
     public override void _Process(double delta)
     {
@@ -44,7 +44,7 @@ public partial class Benchmark : Node
         var size = GetViewport().GetVisibleRect().Size;
         string text = string.Join('\n',
             $"Undershot benchmark {Updater.Current}",
-            $"Quality: {_quality}",
+            $"Quality: {_graphics.Matches?.ToString() ?? "Custom"} ({_graphics})",
             $"Resolution: {size.X:0} x {size.Y:0}",
             $"GPU: {RenderingServer.GetVideoAdapterName()} ({RenderingServer.GetVideoAdapterVendor()})",
             $"CPU: {OS.GetProcessorName()} ({OS.GetProcessorCount()} threads)",

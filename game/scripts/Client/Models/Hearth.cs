@@ -43,7 +43,7 @@ internal partial class Hearth : MeshInstance3D
         });
     }
 
-    public override void _Ready() => SetQuality(Graphics.Current);
+    public override void _Ready() => SetQuality(Graphics.Effects);
 
     public void SetQuality(GraphicsQuality quality)
     {

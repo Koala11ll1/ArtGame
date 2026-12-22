@@ -58,7 +58,12 @@ public partial class App : Node
         }
 
         bool scripted = Scripted;
-        if (!scripted) Settings.ApplyWindow();
+        if (!scripted)
+        {
+            Settings.ApplyWindow();
+            if (_cli.BenchmarkFile != null) Graphics.ApplyPace(VSync.Off, 0); // nothing may hold the numbers down
+            else Graphics.ApplyPace(Settings.VSync, Settings.FpsLimit);
+        }
 
         if (_cli.PreviewDir != null) Swap(ModelPreview.Create(_cli.PreviewDir));
         else if (_cli.UiShotsDir != null) _ = UiShots.Run(this, _cli.UiShotsDir);
@@ -245,7 +250,7 @@ public partial class App : Node
             if (client.Match == null) return;
             GD.Print($"Match started: {client.Match.Players.Count} players, you are #{client.LocalId}");
             var args = ArgsFromSettings();
-            args.TreeDensity = _cli.TreeDensity;
+            args.Graphics = args.Graphics with { Trees = _cli.Graphics.Trees };
             Swap(Main.CreateOnline(args, this, client));
         }).CallDeferred();
         client.LobbyChanged += () => Callable.From(() =>

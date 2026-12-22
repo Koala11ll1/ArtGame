@@ -113,6 +113,8 @@ godot --path game                                     # головне меню,
 - **Реліз-фікси (21.12):** гра без акаунту, «Автори», видалення акаунту, пресети графіки + FPS + `--benchmark`,
   лог вильотів, колізія камери пішки, Docker-сервер, підпис оновлень (вимкнено до ключа). Стан по кожному пункту:
   таблиця на початку `docs/RELEASE_FIXES.md`.
+- **Графіка:** усі опції в записі `GraphicsOptions` (`Graphics.cs`), пресет є лише набором їхніх значень; діють одразу, крім густоти лісу.
+  Нову опцію додавай туди, у `Load`/`Save`, `Graphics.Apply` і `SettingsPanel.BuildGraphics`. Знімки: `--ui-shots DIR --shots graphics` (сторінки) і `graphics-live` (дія опцій).
 - **Білд:** Windows-експорт локально або через GitHub Actions (`.github/workflows/windows-build.yml`).
   CI (`ci.yml`) ганяє тести й headless-збірку.
 

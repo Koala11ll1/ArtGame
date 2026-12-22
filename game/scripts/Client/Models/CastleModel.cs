@@ -542,7 +542,7 @@ public partial class FireLight : OmniLight3D
         OmniAttenuation = 1.22f;
         DistanceFadeEnabled = true;
         DistanceFadeLength = 30;
-        SetQuality(Graphics.Current);
+        SetQuality(Graphics.Effects);
         LightVolumetricFogEnergy = Mathf.Min(.2f, LightVolumetricFogEnergy);
         _base = LightEnergy;
         _t = (float)GD.RandRange(0, 100);

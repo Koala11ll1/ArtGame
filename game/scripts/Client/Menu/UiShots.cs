@@ -29,6 +29,35 @@ public static class UiShots
                 await Frames(20);
                 Shot("lobby_siege");
             }
+            // The pages of the settings, and what a few of the options do to a running game
+            if (app.Cli.ShotsOnly is "graphics" or "graphics-live")
+            {
+                app.ShowMenu();
+                await Frames(3);
+                ((MainMenu)app.Current!).OpenForm(settings: true);
+                var pages = (SettingsPanel)app.Current!.FindChild("Settings", true, false);
+                foreach (var tab in app.Cli.ShotsOnly == "graphics" ? Enum.GetValues<SettingsPanel.Tab>() : [])
+                {
+                    pages.Show(tab);
+                    await Frames(2);
+                    Shot($"settings_{tab}");
+                }
+                var high = GraphicsOptions.Preset(GraphicsQuality.High);
+                foreach (var (name, o) in app.Cli.ShotsOnly == "graphics" ? [] : new[] { ("high", high), ("smaa_small", high with { Smoothing = AntiAliasing.Smaa, Scale = 0.5f, TreeSight = 0.4f, Fog = false }), ("bright_no_shadows", high with { Smoothing = AntiAliasing.Off, Brightness = 1.5f, Shadows = ShadowDetail.Off, Glow = false }), ("back", high) })
+                {
+                    Graphics.Apply(app.GetTree().Root, o);
+                    pages.Visible = false;
+                    await Frames(3);
+                    Shot($"graphics_{name}");
+                }
+                app.Settings.Graphics = high with { Shadows = ShadowDetail.Low, Scale = 0.85f };
+                app.Settings.FpsLimit = 144;
+                app.Settings.Save();
+                var again = Settings.Load();
+                GD.Print($"Kept: {again.Graphics == app.Settings.Graphics}, limit {again.FpsLimit}, preset {again.Graphics.Matches?.ToString() ?? "own"}; plain high is {high.Matches}");
+                app.GetTree().Quit();
+                return;
+            }
             if (app.Cli.ShotsOnly == "siege")
             {
                 await SiegeFromLobby();
@@ -42,7 +71,7 @@ public static class UiShots
                 await Frames(3);
                 ((MainMenu)app.Current!).OpenForm(settings: true);
                 var form = (SettingsPanel)app.Current!.FindChild("Settings", true, false);
-                form.ShowKeys();
+                form.Show(SettingsPanel.Tab.Keys);
                 await Frames(2);
                 foreach (var (act, key) in new[] { (Act.Use, Key.J), (Act.Jump, Key.J), (Act.Forward, Key.Up), (Act.Fire, Key.Up) })
                 {
@@ -89,7 +118,7 @@ public static class UiShots
             menu.OpenForm(settings: true);
             await Frames(6);
             Shot("menu_settings");
-            (menu.FindChild("Settings", true, false) as SettingsPanel)!.ShowKeys();
+            (menu.FindChild("Settings", true, false) as SettingsPanel)!.Show(SettingsPanel.Tab.Keys);
             await Frames(6);
             Shot("menu_keys");
             menu.OpenForm(settings: false, multiplayer: true);

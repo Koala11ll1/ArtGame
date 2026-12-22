@@ -345,7 +345,7 @@ public partial class Explosion : Node3D
         pm.ParticleFlagAlignY = true;
         return new GpuParticles3D
         {
-            Amount = Graphics.Current == GraphicsQuality.High ? 84 : 40,
+            Amount = Graphics.Effects == GraphicsQuality.High ? 84 : 40,
             Lifetime = 1.6f,
             OneShot = true,
             Explosiveness = 1f,

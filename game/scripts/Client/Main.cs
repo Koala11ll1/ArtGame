@@ -27,9 +27,7 @@ public sealed class GameArgs
     public GameMode Mode;
     public string Name = "Vlad";
     public string Locale = "uk";
-    public bool VolumetricFog = true;
-    public float TreeDensity = 1f;
-    public GraphicsQuality Quality = GraphicsQuality.High;
+    public GraphicsOptions Graphics = GraphicsOptions.Preset(GraphicsQuality.High);
     /// <summary>Dev and players: run the fixed benchmark, write the result to this file and quit.</summary>
     public string? BenchmarkFile;
     public string? ScreenshotDir;
@@ -73,7 +71,7 @@ public sealed class GameArgs
 
     public static GameArgs FromSettings(Settings s) => new()
     {
-        Name = s.Name, Bots = s.Bots, Locale = s.Locale, VolumetricFog = s.VolumetricFog, TreeDensity = s.TreeDensity, Quality = s.Quality,
+        Name = s.Name, Bots = s.Bots, Locale = s.Locale, Graphics = s.Graphics,
         RandomSeed = s.RandomSeed, Seed = s.RandomSeed ? NewSeed() : s.Seed, Style = s.Style, BotSkill = s.BotSkill, Mode = s.Mode == GameMode.Siege ? GameMode.Battle : s.Mode, Look = s.Look,
     };
 
@@ -102,9 +100,9 @@ public sealed class GameArgs
                 case "--crew": g.Crew = Next(); break;
                 case "--time": if (MapStyle.TryParseTime(Next(), out var time)) g.Style = g.Style with { Time = time }; break;
                 case "--lang": g.Locale = Next(); break;
-                case "--no-volumetric": g.VolumetricFog = false; break;
-                case "--trees": g.TreeDensity = Math.Clamp(float.Parse(Next(), System.Globalization.CultureInfo.InvariantCulture), 0f, 4f); break;
-                case "--quality": if (Enum.TryParse<GraphicsQuality>(Next(), true, out var q) && Enum.IsDefined(q)) g.Quality = q; break;
+                case "--no-volumetric": g.Graphics = g.Graphics with { Fog = false }; break;
+                case "--trees": g.Graphics = g.Graphics with { Trees = Math.Clamp(float.Parse(Next(), System.Globalization.CultureInfo.InvariantCulture), 0f, 4f) }; break;
+                case "--quality": if (Enum.TryParse<GraphicsQuality>(Next(), true, out var q) && Enum.IsDefined(q)) g.Graphics = GraphicsOptions.Preset(q) with { Fog = g.Graphics.Fog, Trees = g.Graphics.Trees }; break;
                 case "--benchmark":
                     g.BenchmarkFile = i + 1 < a.Length && !a[i + 1].StartsWith("--") ? Next() : "user://benchmark.txt";
                     (g.StartsMatch, g.Seed, g.Bots, g.Mode, g.BotSkill) = (true, 2024, 9, GameMode.Battle, BotSkill.Normal);
@@ -194,12 +192,12 @@ public partial class Main : Node3D
         AddChild(Host);
         var match = Host.Match;
 
-        Night = NightEnvironment.Create(Args.VolumetricFog, match.Map.Style);
+        Night = NightEnvironment.Create(Args.Graphics.Fog, match.Map.Style);
         AddChild(Night);
         var t0 = Time.GetTicksMsec();
         Terrain = TerrainRenderer.Create(match.Map);
         AddChild(Terrain);
-        AddChild(Vegetation.Create(match.Map, Terrain, Args.TreeDensity));
+        AddChild(Vegetation.Create(match.Map, Terrain, Args.Graphics.Trees));
         AddChild(Bunkers.Create(match.Map, Terrain.Ground));
         GD.Print($"World built in {Time.GetTicksMsec() - t0} ms");
 
@@ -308,9 +306,9 @@ public partial class Main : Node3D
             if (e is BaseMoved b && b.PlayerId == LocalId) Aim.AimAt(new Vec2(0, 0));
         };
 
-        Graphics.Apply(this, Args.BenchmarkFile != null ? Args.Quality : _app.Settings.Quality);
+        Client.Graphics.Apply(this, Args.BenchmarkFile != null || Args.ScreenshotDir != null ? Args.Graphics : _app.Settings.Graphics);
         ui.AddChild(FpsCounter.Create(() => Args.BenchmarkFile != null || _app.Settings.ShowFps));
-        if (Args.BenchmarkFile != null) AddChild(Benchmark.Create(this, Args.BenchmarkFile, Args.Quality));
+        if (Args.BenchmarkFile != null) AddChild(Benchmark.Create(this, Args.BenchmarkFile, Args.Graphics));
         if (Args.ScreenshotDir != null)
         {
             Host.AutoRun = false;

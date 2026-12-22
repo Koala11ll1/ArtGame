@@ -222,11 +222,13 @@ public partial class Vegetation : Node3D
             _nearby.Add(batch);
             batch.Refresh(_centers, spots);
         }
-        AddChild(new MultiMeshInstance3D
+        var plants = new MultiMeshInstance3D
         {
             Multimesh = mm, VisibilityRangeEnd = range, VisibilityRangeEndMargin = margin,
             CastShadow = shadows ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off
-        });
+        };
+        plants.AddToGroup(Graphics.PlantGroup);
+        AddChild(plants);
     }
 
     // ─────────────── Meshes ───────────────
