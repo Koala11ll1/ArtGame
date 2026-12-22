@@ -231,6 +231,39 @@ public class SiegeTests(ITestOutputHelper log)
         finally { foreach (string n in notes) log.WriteLine(n); }
     }
 
+    /// <summary>Bots are all over the castle: they do not walk in one heap, stand about or know only the way to the throne.</summary>
+    [Fact]
+    public void BotsSpreadOverTheCastle()
+    {
+        var notes = new System.Collections.Concurrent.ConcurrentBag<string>();
+        Parallel.ForEach(new ulong[] { 3, 4, 8 }, seed =>
+        {
+            var m = SiegeMatch.WithBots(seed, []);
+            var was = m.Fighters.Select(f => f.Body.Feet).ToArray();
+            var rooms = new[] { new HashSet<string>(), new HashSet<string>() };
+            var heap = new int[2];
+            var idle = new int[2];
+            var all = new int[2];
+            for (int s = 0; s < 300 && m.Winner == null; s++)
+            {
+                Run(m, 1);
+                foreach (var f in m.Fighters.Where(f => f.Alive && f.Cannon < 0))
+                {
+                    int side = (int)f.Side;
+                    all[side]++;
+                    if (m.Fighters.Any(o => o != f && o.Alive && o.Side == f.Side && (o.Body.Feet - f.Body.Feet).Length < 1.6)) heap[side]++;
+                    if ((f.Body.Feet - was[f.Id]).Length < 1) idle[side]++;
+                    if (m.World.RoomAt(f.Body.Feet) is { } r) rooms[side].Add(r.Key);
+                    was[f.Id] = f.Body.Feet;
+                }
+            }
+            for (int side = 0; side < 2; side++)
+                if (heap[side] > all[side] * 0.45 || idle[side] > all[side] * 0.35 || rooms[side].Count < 8)
+                    notes.Add($"{seed} {(SiegeSide)side}: {100 * heap[side] / all[side]}% in a heap, {100 * idle[side] / all[side]}% standing, {rooms[side].Count} rooms");
+        });
+        Assert.True(notes.IsEmpty, string.Join("; ", notes));
+    }
+
     /// <summary>On every map the bots find their way to the throne, and walls fall and are mended.</summary>
     [Fact]
     public void BotsReachTheThroneOnEveryMap()

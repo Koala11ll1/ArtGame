@@ -1,3 +1,4 @@
+using System.Linq;
 using Artillery.Core;
 using Godot;
 using NightArtillery.Client.Models;
@@ -138,6 +139,12 @@ public partial class FighterView : Node3D
     private Node3D _rifle = null!;
     private Fighter _f = null!;
     private Label3D? _tag;
+    private bool _group;
+    /// <summary>The player looks at this comrade: only then those of other groups are named.</summary>
+    public bool Pointed { private get; set; }
+    /// <summary>What a comrade right before the eyes is made of, to be seen through.</summary>
+    private GeometryInstance3D[]? _parts;
+    private float _clear;
     private float _phase, _fallen, _yaw;
     private Vector3 _shown;
     private bool _wasAlive = true, _near;
@@ -161,16 +168,39 @@ public partial class FighterView : Node3D
         // and nineteen names from all over the castle would cover the view
         if (friend)
         {
-            // The own group stands out and is found from afar
+            // The own group stands out and is found from afar, the others are named when looked at
+            v._group = group;
             var tag = v._tag = BaseView.NameTag(f.Name, group ? SiegeModels.GroupColor : color, new Vector3(0, 2.1f, 0));
-            tag.VisibilityRangeEnd = group ? 200 : 32;
+            tag.VisibilityRangeEnd = group ? 200 : 0;
+            tag.Visible = false;
             v._man.AddChild(tag);
         }
+        if (friend) v._parts = v._man.FindChildren("*", nameof(GeometryInstance3D), true, false).OfType<GeometryInstance3D>().Where(p => p is not Label3D).ToArray();
         v._shown = f.Body.Feet.ToGd();
         return v;
     }
 
     public Vector3 MuzzleAt => _rifle.GlobalTransform * SiegeModels.Muzzle;
+
+    /// <summary>A comrade who stands in the way of the eyes fades, and is gone altogether at arm's length. Enemies never do.</summary>
+    private void Clear()
+    {
+        if (_parts == null || GetViewport().GetCamera3D() is not { } cam) return;
+        // From the eye to the line from the feet to the head
+        var eye = _man.GlobalTransform.AffineInverse() * cam.GlobalPosition;
+        float away = eye.DistanceTo(new Vector3(0, Mathf.Clamp(eye.Y, 0, 1.7f), 0)), clear = Mathf.Clamp((2.1f - away) / 1.2f, 0, 1);
+        _tag!.Visible = _f.Alive && clear < 0.5f && (_group || Pointed);
+        if (Mathf.IsEqualApprox(clear, _clear)) return;
+        _clear = clear;
+        foreach (var part in _parts)
+        {
+            part.Transparency = clear * 0.85f;
+            // The bright band on the arm would still catch the eye
+            if (part.MaterialOverride != null) part.Visible = clear < 0.25f;
+            // Shadows stay: only the eyes look through
+            part.CastShadow = clear < 1 ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.ShadowsOnly;
+        }
+    }
 
     public override void _Process(double delta)
     {
@@ -188,9 +218,11 @@ public partial class FighterView : Node3D
             _man.Rotation = new Vector3(Mathf.Pi / 2 * k * k, -_yaw, 0);
             _man.Position += Vector3.Up * (0.14f * k);
             Visible = _fallen < 3.5f;
+            Clear();
             return;
         }
         Visible = true;
+        Clear();
         // Out of sight or far away he need not move his arms and legs in every frame
         if (GetViewport().GetCamera3D() is { } cam)
         {

@@ -186,6 +186,13 @@ public static class Balance
     public const double SiegeSeconds = 600;
     /// <summary>The besiegers must hold the throne this long with no defender near it.</summary>
     public const double CaptureSeconds = 35, CaptureRadius = 9;
+    /// <summary>So many bots stay to hold the throne, the others spread over the rooms around it.</summary>
+    public const int BotsAtThrone = 5;
+    /// <summary>The share of the besieging bots who take a way round to the throne, through another room; comrades of their group go along.</summary>
+    public const double BotsRoundabout = 0.3;
+    /// <summary>Of every five defending bots so many keep going round the rooms until the throne is taken to this part; the others run there at once.</summary>
+    public const int BotsLateOfFive = 4;
+    public const double BotsAlarmed = 0.8;
     public const double BodyHealth = 100, HealAfter = 6, HealPerSecond = 12;
     /// <summary>The fallen of a side come back together, in a wave this often: one by one they would only be shot at the door.
     /// The defenders are at home and come sooner.</summary>

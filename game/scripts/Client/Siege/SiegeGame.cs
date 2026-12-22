@@ -274,6 +274,7 @@ public partial class SiegeGame : Node3D
         Look(dt);
         Guns(dt);
         Marks();
+        NameOne();
         FlagMark();
         if (Me.Body.Velocity.Y > Balance.AwningBounce - 1 && !_flung) Audio.Sfx.At(_world, Audio.SoundBank.Step, _world.ToGlobal(_shown), 8, 2, pitchJitter: 0.1f, maxDistance: 40);
         _flung = Me.Body.Velocity.Y > Balance.AwningBounce - 1;
@@ -411,6 +412,27 @@ public partial class SiegeGame : Node3D
             v -= new Vec3(0, Balance.CannonGravity * step, 0);
         }
         _landing.Position = at.ToGd();
+    }
+
+    private FighterView? _pointed;
+
+    /// <summary>The nearest comrade in the middle of the view is named.</summary>
+    private void NameOne()
+    {
+        Vector3 eye = _cam.Position, ahead = -_cam.Basis.Z;
+        FighterView? best = null;
+        float near = 60;
+        foreach (var f in _m.Fighters)
+        {
+            if (f.Id == _me || !f.Alive || f.Side != _side || _people[f.Id] is not { } view) continue;
+            var to = f.Chest.ToGd() - eye;
+            float along = to.Dot(ahead);
+            if (along < 1 || along > near || (to - ahead * along).Length() > 0.5f + along * 0.02f || !_m.World.Sees(Me.Eye, f.Chest)) continue;
+            (best, near) = (view, along);
+        }
+        if (best == _pointed) return;
+        if (_pointed != null) _pointed.Pointed = false;
+        if ((_pointed = best) != null) best!.Pointed = true;
     }
 
     private bool _flung;
