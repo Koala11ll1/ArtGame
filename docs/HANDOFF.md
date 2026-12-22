@@ -16,8 +16,10 @@
 
 ## Штурм замку (новий режим від першої особи)
 
-Правила: `src/Artillery.Core/Arena/`: `Palace.cs` (сам замок), `ArenaWorld.cs` (стіни, міцність, промені), `ArenaBody.cs` (ходьба), `SiegeMatch.cs`, `SiegeBots.cs`, `PalacePaths.cs` (шляхи ботів). Числа: `Balance`, блоки «On foot in the palace» і «Siege». Тести: `PalaceTests.cs`, `SiegeTests.cs`.
-Вигляд: `game/scripts/Client/Siege/`. Запуск: меню «Штурм замку» або `-- --siege defence|attack`. Знімки: `-- --siege-shots ШЛЯХ [--shots 01,14]`.
+Правила: `src/Artillery.Core/Arena/`: `SiegeMap.cs` (спільне для карт: з чого будувати, `Create`, `BiomeOf`), карти `Palace.cs`, `Monastery.cs`, `Kasbah.cs`, `Stronghold.cs`, `Town.cs`, `ArenaWorld.cs` (стіни, міцність, промені), `ArenaBody.cs` (ходьба), `SiegeMatch.cs`, `SiegeBots.cs`, `SiegePaths.cs` (шляхи ботів). Числа: `Balance`, блоки «On foot in the palace» і «Siege». Тести: `SiegeMapTests.cs` (усі карти: кожна кімната, гармата й пост досяжні, ніхто не застрягає), `PalaceTests.cs`, `SiegeTests.cs`.
+Нова карта: клас від `SiegeMap`, рядок у `SiegeMapId` (в кінець) і в `Create`/`BiomeOf`, назва `siegemap.*` та нові `room.*` у `Localization.cs`, за потреби кольори в `SiegeMapView.CreateSet`. Дахи, куполи, лампи й тканини карта описує сама (`Gables`, `Crowns`, `Lamps`, `Cloths`). Сходи став впритул до стін: у щілинах застрягають люди.
+Баланс у боях ботів (12 боїв на карту; палац і твердиня по 8), перемог нападу: палац 0, монастир 5, касба 7, твердиня 2, місто 5. Як це грається людьми, не перевірено.
+Вигляд: `game/scripts/Client/Siege/`. Запуск: меню «Штурм замку» або `-- --siege defence|attack --siege-map kasbah`. Знімки: `-- --siege-shots ШЛЯХ [--shots 01,14]`.
 По мережі: режим «Штурм замку» в лобі (сервер — `Net/SiegeServer.cs`, пакети — `Net/SiegeCodec.cs`, клієнт — `Arena/SiegeReplica.cs`).
 Голос: `Net/Voice.cs` (ADPCM 16 кГц, ~8 КБ/с, без сторонніх бібліотек) і `game/scripts/Client/Audio/VoiceChat.cs` (мікрофон і звук).
 Перевірка на одному комп'ютері: `-- --host --mode siege --ready --group D1 --tone` і кілька `-- --connect 127.0.0.1 --ready --group D1 --tone`:
@@ -114,7 +116,7 @@ godot --path game                                     # головне меню,
 
 ППО замку має чотири рівні. Моделі генерує `python tools/air_defense.py`, установка стоїть на південно-східній вежі. У графічній грі ще треба перевірити видимість із гармати, трасер і звук.
 
-Поточна версія мережевого протоколу: **16** (`NetCodec.Protocol`). Клієнти іншої версії не підключаться.
+Поточна версія мережевого протоколу: **17** (`NetCodec.Protocol`). Клієнти іншої версії не підключаться.
 
 Порядок на сервері (22.12): вигнати гравця, пароль, ліміти повідомлень і підключень, окремий ключ для кожного сервера. Код: `Net/Door.cs`,
 `ServerSession.cs`, тести `ServerOrderTests.cs`. Після відмови сервер тримає зв'язок ще 6 с (`NetNode.KickDelay`): Godot-клієнт губить
