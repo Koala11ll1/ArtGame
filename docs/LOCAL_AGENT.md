@@ -45,7 +45,7 @@ godot --path game                                          # меню
 | Знімки замку й руїн | `godot --path game -- --siege attack --siege-map palace --siege-shots C:\shots` |
 | Тільки руїни | додай `--shots 21,22,23,24,25` |
 | Знімки меню | `godot --path game -- --ui-shots C:\shots` |
-| Замір FPS | `godot --path game -- --benchmark C:\bench.txt --quality low` (артилерія, не штурм) |
+| Замір FPS | `godot --path game -- --benchmark C:\bench.txt --quality low` (артилерія; з `--siege attack --siege-map palace` — штурм) |
 
 Знімкам потрібне вікно, з `--headless` кадрів не буде. Два вікна на одному ПК беруть **один профіль** (`user://`): якщо друге викидає чи
 плутає гравців, запусти його з іншим `APPDATA`: `$env:APPDATA="C:\na2"; New-Item -Force -ItemType Directory $env:APPDATA`.

@@ -309,7 +309,7 @@ public partial class App : Node
             (Settings.SiegeSide, Settings.SiegeGroup, Settings.SiegeMap, Settings.Style, Settings.BotSkill, Settings.SiegeBots) = (plan.Side, plan.Group, plan.Map, plan.Style, plan.Skill, plan.Bots);
             Settings.Save();
         }
-        Swap(Siege.SiegeGame.Create(this, plan, GameArgs.NewSeed(), _cli.SiegeShotsDir));
+        Swap(Siege.SiegeGame.Create(this, plan, _cli.BenchmarkFile != null ? 2024 : GameArgs.NewSeed(), _cli.SiegeShotsDir));
     }
 
     /// <summary>Match setup from the saved settings (menu's "new game").</summary>

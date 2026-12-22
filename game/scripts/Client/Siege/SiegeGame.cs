@@ -55,6 +55,7 @@ public partial class SiegeGame : Node3D
     private bool _use, _ended;
     private string? _shotsDir;
     private SiegeFilm? _film;
+    private bool Measured => _app.Cli.BenchmarkFile != null;
     private double _filmed;
     /// <summary>Seconds the filmed bot still keeps the rifle at the eye.</summary>
     private float _aiming;
@@ -70,7 +71,7 @@ public partial class SiegeGame : Node3D
     {
         var s = _app.Settings;
         // The pictures take their quality from the command line
-        var (style, graphics) = _shotsDir != null || _film != null ? (_app.Cli.Style, _app.Cli.Graphics) : (_plan?.Style ?? s.Style, s.Graphics);
+        var (style, graphics) = _shotsDir != null || _film != null || Measured ? (_app.Cli.Style, _app.Cli.Graphics) : (_plan?.Style ?? s.Style, s.Graphics);
         if (_online != null) style = _online.Style;
         else if (_film != null)
         {
@@ -185,6 +186,7 @@ public partial class SiegeGame : Node3D
         FaceMe();
         Graphics.Apply(this, graphics);
         if (_shotsDir != null) _ = Pictures(_shotsDir);
+        else if (Measured) _ = Measure(_app.Cli.BenchmarkFile!);
     }
 
     public override void _ExitTree()
@@ -310,7 +312,7 @@ public partial class SiegeGame : Node3D
 
     private void Look(float dt)
     {
-        if (_shotsDir != null) return;
+        if (_shotsDir != null || Measured) return;
         bool serving = Me.Cannon >= 0;
         _kick = Mathf.Max(0, _kick - dt * (_kick * 7 + 0.02f));
         _shake = Mathf.Max(0, _shake - dt * 1.6f);

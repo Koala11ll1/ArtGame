@@ -113,6 +113,8 @@ public sealed partial class SiegeMatch
     private SiegeMatch(ulong seed, IReadOnlyList<SiegeSeat> seats, SiegeMapId map, int you, BotSkill skill = BotSkill.Normal)
     {
         World = SiegeMap.Create(map);
+        // What holds what is worked out now: at the first hole in a wall it would stop the battle for 35 ms
+        World.Held(0);
         You = you;
         _rng = new Rng(Rng.Hash(seed, 0x51E6E));
         Cannons = World.Cannons.Select(c => new CannonState { At = c, Yaw = c.Yaw, Reload = Balance.CannonsReadyIn }).ToArray();

@@ -41,27 +41,36 @@ public partial class Benchmark : Node
     private void Finish()
     {
         var r = Summary(_frames);
-        var size = GetViewport().GetVisibleRect().Size;
-        string text = string.Join('\n',
-            $"Undershot benchmark {Updater.Current}",
-            $"Quality: {_graphics.Matches?.ToString() ?? "Custom"} ({_graphics})",
-            $"Resolution: {size.X:0} x {size.Y:0}",
-            $"GPU: {RenderingServer.GetVideoAdapterName()} ({RenderingServer.GetVideoAdapterVendor()})",
-            $"CPU: {OS.GetProcessorName()} ({OS.GetProcessorCount()} threads)",
-            $"OS: {OS.GetName()} {OS.GetVersion()}",
+        Save(this, _file, _graphics,
+        [
             $"Frames: {_frames.Count} in {Length:0} s",
             $"Average FPS: {r.Average:0.0}",
             $"1% low FPS: {r.OnePercentLow:0.0}",
             $"Slowest frame: {r.WorstMs:0.0} ms",
-            "");
+        ]);
+        GetTree().Quit();
+    }
+
+    /// <summary>Writes what was measured, under what it was measured on.</summary>
+    public static void Save(Node on, string file, GraphicsOptions graphics, IEnumerable<string> lines)
+    {
+        var size = on.GetViewport().GetVisibleRect().Size;
+        string text = string.Join('\n', new[]
+        {
+            $"Undershot benchmark {Updater.Current}",
+            $"Quality: {graphics.Matches?.ToString() ?? "Custom"} ({graphics})",
+            $"Resolution: {size.X:0} x {size.Y:0}",
+            $"GPU: {RenderingServer.GetVideoAdapterName()} ({RenderingServer.GetVideoAdapterVendor()})",
+            $"CPU: {OS.GetProcessorName()} ({OS.GetProcessorCount()} threads)",
+            $"OS: {OS.GetName()} {OS.GetVersion()}",
+        }.Concat(lines).Append(""));
         GD.Print(text);
-        using (var f = FileAccess.Open(_file, FileAccess.ModeFlags.Write))
+        using (var f = FileAccess.Open(file, FileAccess.ModeFlags.Write))
         {
             if (f != null) f.StoreString(text);
-            else GD.PushError($"Benchmark: could not write {_file}: {FileAccess.GetOpenError()}");
+            else GD.PushError($"Benchmark: could not write {file}: {FileAccess.GetOpenError()}");
         }
-        GD.Print($"Benchmark written to {ProjectSettings.GlobalizePath(_file)}");
-        GetTree().Quit();
+        GD.Print($"Benchmark written to {ProjectSettings.GlobalizePath(file)}");
     }
 
     /// <summary>Average FPS over all frames, FPS of the slowest 1% of frames taken together, slowest frame in ms.</summary>
