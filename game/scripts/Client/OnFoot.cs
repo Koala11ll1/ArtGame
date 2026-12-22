@@ -156,6 +156,7 @@ public partial class OnFootWalker : Node3D
     {
         var w = new OnFootWalker { Name = "OnFoot", Visible = false };
         w._man = Soldier.Create(team, Outfit.Gunner, 0.37f, look);
+        w._man.Armed = true;
         w.AddChild(w._man);
         w._man.AddChild(w._crate = AmmoView.CrateMesh());
         return w;
@@ -206,7 +207,7 @@ public partial class OnFootWalker : Node3D
             if (Input.IsKeyPressed(Key.A)) input.X -= 1;
             if (Input.IsKeyPressed(Key.D)) input.X += 1;
         }
-        _crate.Visible = Carrying;
+        _man.Crate = _crate.Visible = Carrying;
         bool run = Input.IsKeyPressed(Key.Shift);
         if (input.LengthSquared() > 0)
         {
@@ -289,6 +290,7 @@ public partial class RemoteWalker : Node3D
     {
         var w = new RemoteWalker { PlayerId = playerId };
         w._man = Soldier.Create(team, Outfit.Gunner, 0.37f, look);
+        w._man.Armed = true;
         w.AddChild(w._man);
         w._man.AddChild(w._crate = AmmoView.CrateMesh());
         w._man.AddChild(BaseView.NameTag(nick, team, new Vector3(0, 2.15f, 0)));
@@ -299,6 +301,7 @@ public partial class RemoteWalker : Node3D
     {
         bool first = _to == default;
         (_to, _facing, _crate.Visible, Silent) = (at, facing, carrying, 0);
+        _man.Crate = carrying;
         if (first) _man.Position = at;
     }
 

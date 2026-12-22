@@ -158,19 +158,35 @@ public partial class MuzzleFlash : Node3D
     private OmniLight3D _light = null!;
     private MeshInstance3D _ball = null!;
 
-    public static MuzzleFlash Create(float scale)
+    private Vector3 _axis;
+    private float _length;
+    private ShaderMaterial _glow = null!;
+
+    public static MuzzleFlash Create(WeaponId weapon, Vector3 axis)
     {
-        var f = new MuzzleFlash();
+        var (scale, length, tint) = weapon switch
+        {
+            WeaponId.Howitzer152 => (1.85f, 3.9f, new Color(1,.58f,.19f)),
+            WeaponId.Mortar120 => (1.36f, 2.2f, new Color(1,.72f,.33f)),
+            WeaponId.RocketLauncher => (.83f, 4.8f, new Color(1,.88f,.63f)),
+            _ => (.95f, 1.65f, new Color(1,.68f,.27f))
+        };
+        var f = new MuzzleFlash { _axis = axis, _length = length, _glow = Materials.Fx(tint, 8) };
         f._light = new OmniLight3D { LightColor = new Color(1f, 0.7f, 0.35f), LightEnergy = 22f * scale, OmniRange = 30f * scale };
         f.AddChild(f._light);
         f._ball = new MeshInstance3D
         {
             Mesh = new SphereMesh { Radius = 1.2f * scale, Height = 2.4f * scale, RadialSegments = 12, Rings = 6 },
-            MaterialOverride = Materials.Fx(new Color(1f, 0.6f, 0.25f), 6f),
+            MaterialOverride = f._glow,
+            Quaternion = new Quaternion(Vector3.Up, axis),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
         };
         f.AddChild(f._ball);
-        f.AddChild(Explosion.Smoke(14, 1.6f * scale, 3.5f, new Color(0.5f, 0.48f, 0.45f), 4f));
+        var plume = Explosion.Smoke(12, 1.6f * scale, 6f, new Color(.52f,.49f,.45f), 4f);
+        ((ParticleProcessMaterial)plume.ProcessMaterial).Direction = axis;
+        f.AddChild(plume);
+        f.AddChild(Explosion.PressureWave(scale*.24f, axis));
+        f._Process(0);
         return f;
     }
 
@@ -178,10 +194,18 @@ public partial class MuzzleFlash : Node3D
     {
         _t += (float)delta;
         float k = Mathf.Max(0, 1 - _t / 0.18f);
+        if (_t > .22f)
+        {
+            if (_t > 4.5f) QueueFree();
+            else { _ball.Visible = false; _light.Visible = false; }
+            return;
+        }
         _light.LightEnergy *= Mathf.Exp(-21f * (float)delta);
-        _ball.Scale = Vector3.One * (0.5f + _t * 4f);
+        float stretch = _length * (.55f + .45f * Mathf.Sin(k*Mathf.Pi));
+        _ball.Scale = new Vector3(.35f+.42f*k, stretch, .35f+.42f*k);
+        _ball.Position = _axis * (stretch * ((SphereMesh)_ball.Mesh).Radius * .86f);
+        _glow.SetShaderParameter("intensity", 9*k*k);
         _ball.Visible = k > 0;
-        if (_t > 4.5f) QueueFree();
     }
 }
 
@@ -205,7 +229,7 @@ public partial class Explosion : Node3D
     {
         var e = new Explosion { _airborne = airborne, _size = blastRadius / 30f * (big ? 2.2f : 1f) };
         float s = e._size;
-        e._flashEnergy = 22f * s;
+        e._flashEnergy = 42f * s;
         e._flash = new OmniLight3D
         {
             LightColor = new Color(1f, 0.62f, 0.3f),
@@ -236,11 +260,12 @@ public partial class Explosion : Node3D
         };
         e.AddChild(e._shock);
 
-        e.AddChild(Smoke(28, 7f * s, 9f * s, new Color(0.30f, 0.27f, 0.24f), 9f));
+        e.AddChild(Smoke(25, 7.8f * s, 13f * s, new Color(0.30f, 0.27f, 0.24f), 9f));
         e.AddChild(Smoke(10, 4f * s, 3f * s, new Color(1.0f, 0.55f, 0.25f), 1.4f, emission: 4f));
         e.AddChild(Sparks(s));
         if (airborne) return e;
         e.AddChild(Dirt(s));
+        e.AddChild(PressureWave(s));
 
         var decal = new Decal
         {
@@ -259,27 +284,55 @@ public partial class Explosion : Node3D
     public override void _Process(double delta)
     {
         _t += (float)delta;
+        if (_t > 2.5f)
+        {
+            _flash.Visible = false;
+            if (_t < 10) return;
+            if (_airborne) { QueueFree(); return; }
+            foreach (var child in GetChildren())
+                if (child is not Decal) child.QueueFree();
+            SetProcess(false);
+            return;
+        }
         float s = _size;
         _flash.LightEnergy = _flashEnergy * Mathf.Exp(-_t * 6f) + 3f * s * Mathf.Max(0, 1 - _t / 2.5f);
         float grow = 1 - Mathf.Exp(-_t * 14f);
-        _fireball.Scale = new Vector3(1, 0.8f, 1) * (2f + 9f * s * grow);
-        _fireball.Position = Vector3.Up * (3f * s * grow + _t * 4f);
+        _fireball.Scale = new Vector3(1, .61f + .74f*grow, 1) * (1f + 10f * s * grow);
+        _fireball.Position = Vector3.Up * (4f * s * grow + _t * 6f);
         float fade = Mathf.Clamp(1 - _t / 1.1f, 0, 1);
         _fireMat.SetShaderParameter("intensity", 10f * fade);
         _fireMat.SetShaderParameter("age", 1 - fade);
         _fireball.Visible = fade > 0;
         float shock = Mathf.Clamp(_t / 0.35f, 0, 1);
-        _shock.Scale = new Vector3(1, 0.15f, 1) * (2 + 26f * s * Mathf.Sqrt(shock));
-        _shock.Visible = shock < 1;
+        _shock.Scale = new Vector3(1, .06f, 1) * (2 + 26f * s * Mathf.Sqrt(shock));
+        _shock.Visible = !_airborne && shock < 1;
         ((ShaderMaterial)_shock.MaterialOverride).SetShaderParameter("intensity", 2.4f * (1 - shock) * (1 - shock));
-        if (_t > 30f)
-        {
-            if (_airborne) { QueueFree(); return; }
-            // Keep the decal (crater) but drop everything else
-            foreach (var c in GetChildren())
-                if (c is not Decal) c.QueueFree();
-            SetProcess(false);
-        }
+    }
+
+    private static int Budget(int amount) => Graphics.Current switch
+    {
+        GraphicsQuality.Low => Mathf.Max(3, amount / 3),
+        GraphicsQuality.Medium => amount * 2 / 3,
+        _ => amount
+    };
+
+    // Emit from a narrow annulus, then spread in the plane normal to the barrel or ground.
+    public static GpuParticles3D PressureWave(float size, Vector3? muzzle = null)
+    {
+        var axis = muzzle ?? Vector3.Up;
+        var wave = Smoke(muzzle.HasValue ? 18 : 32, 4.4f*size, muzzle.HasValue ? 6 : .6f,
+            muzzle.HasValue ? new Color(.72f,.7f,.66f) : new Color(.42f,.33f,.23f), muzzle.HasValue ? 1.1f : 2.3f);
+        wave.Explosiveness = 1;
+        var pm = (ParticleProcessMaterial)wave.ProcessMaterial;
+        pm.Direction = pm.EmissionRingAxis = axis;
+        pm.Spread = 4;
+        pm.EmissionShape = ParticleProcessMaterial.EmissionShapeEnum.Ring;
+        pm.EmissionRingHeight = .1f;
+        pm.EmissionRingInnerRadius = 2.5f*size;
+        pm.EmissionRingRadius = 3*size;
+        pm.RadialVelocityMin = 10*size;
+        pm.RadialVelocityMax = 15*size;
+        return wave;
     }
 
     public static GpuParticles3D Smoke(int amount, float size, float rise, Color color, float lifetime, float emission = 0f)
@@ -316,7 +369,7 @@ public partial class Explosion : Node3D
         };
         return new GpuParticles3D
         {
-            Amount = amount,
+            Amount = Budget(amount),
             Lifetime = lifetime,
             OneShot = true,
             Explosiveness = 0.9f,
@@ -345,7 +398,7 @@ public partial class Explosion : Node3D
         pm.ParticleFlagAlignY = true;
         return new GpuParticles3D
         {
-            Amount = Graphics.Current == GraphicsQuality.High ? 84 : 40,
+            Amount = Budget(84),
             Lifetime = 1.6f,
             OneShot = true,
             Explosiveness = 1f,
@@ -375,7 +428,8 @@ public partial class Explosion : Node3D
         var mesh = new BoxMesh { Size = new Vector3(0.5f, 0.35f, 0.4f), Material = Materials.Get("rock") };
         return new GpuParticles3D
         {
-            Amount = 30,
+            Amount = Budget(38),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             Lifetime = 2.5f,
             OneShot = true,
             Explosiveness = 1f,
@@ -400,7 +454,7 @@ public partial class Explosion : Node3D
                 float r = Mathf.Sqrt(dx * dx + dy * dy);
                 float ang = Mathf.Atan2(dy, dx);
                 float jag = (float)noise.Fbm(Mathf.Cos(ang) * 2 + 5, Mathf.Sin(ang) * 2 + 5, 3) * 0.25f;
-                float rr = r + jag;
+                float rr = r + jag + .055f * Mathf.Sin(ang*23 + jag*8) * r;
                 float a = 1 - Mathf.SmoothStep(0.55f, 1.0f, rr);
                 float rim = Mathf.SmoothStep(0.45f, 0.65f, rr) * (1 - Mathf.SmoothStep(0.65f, 0.9f, rr));
                 float speck = (float)noise.Sample(x * 0.3, y * 0.3) * 0.5f + 0.5f;

@@ -75,13 +75,11 @@ public partial class Soldier
         RigBoneMesh(Joint.UpperArmL, new CylinderMesh { TopRadius = 0.105f, BottomRadius = 0.1f, Height = 0.07f, RadialSegments = 12, Rings = 1 },
             new Vector3(0, -0.13f, 0)).MaterialOverride = mats["cloth"];
 
+        Equip(picked, root.Transform);
         switch (outfit)
         {
             case Outfit.Gunner:
                 _round = RigProp(team, outfit, look, "round", Joint.ForearmR, new Vector3(0.1f, -0.33f, -0.05f));
-                break;
-            case Outfit.Sentry:
-                RigProp(team, outfit, look, "rifle", Joint.Torso, Vector3.Down * _torsoLift).Visible = true;
                 break;
             case Outfit.Builder:
                 _hammer = RigProp(team, outfit, look, "hammer", Joint.ForearmR, new Vector3(0, -0.31f, 0));
@@ -222,6 +220,76 @@ public partial class Soldier
         Turn(Joint.ShinR, p.RKnee, 0);
         Turn(Joint.FootL, Flat(p.LHip + p.LKnee), 0);
         Turn(Joint.FootR, Flat(p.RHip + p.RKnee), 0);
+        PoseWeapon(p);
+        if (_plants is { } feet)
+        {
+            Plant(Joint.ThighL,Joint.ShinL,Joint.FootL,feet.Left);
+            Plant(Joint.ThighR,Joint.ShinR,Joint.FootR,feet.Right);
+        }
+    }
+
+    private readonly record struct Footprint(Vector3 Point, float Yaw);
+    private (Footprint Left,Footprint Right)? _plants;
+    internal int Support { get; private set; }
+    internal Vector3 Ankle(bool left) => GlobalTransform * Frame(left ? Joint.FootL : Joint.FootR).Origin;
+    internal Vector3 Toe(bool left) => GlobalTransform * (Frame(left ? Joint.FootL : Joint.FootR)*new Vector3(0,0,-.17f));
+    internal Vector3 Chest => GlobalTransform * (Frame(Joint.Torso)*new Vector3(0,.26f,0));
+    internal Vector3 HelmetCenter => GlobalTransform * (Frame(Joint.Head)*new Vector3(0,.22f,0));
+    internal Vector3 Palm(bool left) => _skel!.GlobalTransform *
+        (_skel.GetBoneGlobalPose(left ? _left.Hand : _right.Hand) * PalmOffset);
+
+    internal void AdvanceCrew(Pose pose,float dt)
+    {
+        _breath += dt;
+        Snap(pose);
+    }
+
+    internal void PlantSteps(int k,float f,int steps,Vector3 start,Vector3 end,float from,float to,float detour)
+    {
+        if (_skel == null) return;
+        Support = k%2 == 0 ? 1 : -1;
+        Footprint Foot(int side)
+        {
+            var rest = _model * _skel.GetBoneGlobalRest(_bones[(int)(side<0 ? Joint.FootL : Joint.FootR)].Index).Origin;
+            Footprint Mark(float index)
+            {
+                float t = Mathf.Clamp(index/steps,0,1);
+                float yaw = Mathf.LerpAngle(from,to,t);
+                var track = start.Lerp(end,t)+Vector3.Left*(detour*Mathf.Sin(t*Mathf.Pi));
+                return new(track+rest.Rotated(Vector3.Up,yaw),yaw);
+            }
+            float Contact(int step) => step == 0 ? 0 : step == steps-1 ? steps : step+.5f;
+            if (side == Support) return Mark(Contact(k));
+            var a = Mark(k==0 ? 0 : Contact(k-1));
+            var b = Mark(k==steps-1 ? steps : Contact(k+1));
+            float swing = Mathf.SmoothStep(0,1,f);
+            return new(a.Point.Lerp(b.Point,swing)+Vector3.Up*(.125f*Mathf.Sin(f*Mathf.Pi)),
+                Mathf.LerpAngle(a.Yaw,b.Yaw,swing));
+        }
+        _plants = (Foot(-1),Foot(1));
+    }
+
+    // Two-link leg IK in skeleton coordinates, preserving the bind orientation of the sole.
+    private void Plant(Joint thigh,Joint shin,Joint foot,Footprint goal)
+    {
+        var sk = _skel!;
+        int hip = _bones[(int)thigh].Index, knee = _bones[(int)shin].Index, ankle = _bones[(int)foot].Index;
+        var origin = sk.GetBoneGlobalPose(hip).Origin;
+        var target = (Transform*_model).AffineInverse()*goal.Point-origin;
+        float a = sk.GetBoneRest(knee).Origin.Length(), b = sk.GetBoneRest(ankle).Origin.Length();
+        float length = Mathf.Clamp(target.Length(),.05f,a+b-.00001f);
+        var dir = target.Normalized();
+        float along = (a*a-b*b+length*length)/(2*length);
+        var bend = dir*along+Vector3.Back.Slide(dir).Normalized()*Mathf.Sqrt(Mathf.Max(0,a*a-along*along));
+        void Set(int bone,Quaternion q)
+        {
+            var parent = sk.GetBoneGlobalPose(sk.GetBoneParent(bone)).Basis.GetRotationQuaternion();
+            sk.SetBonePoseRotation(bone,(parent.Inverse()*q*sk.GetBoneGlobalRest(bone).Basis.GetRotationQuaternion()).Normalized());
+        }
+        Vector3 Rest(int i) => sk.GetBoneGlobalRest(i).Origin;
+        Set(hip,new Quaternion((Rest(knee)-Rest(hip)).Normalized(),bend.Normalized()));
+        Set(knee,new Quaternion((Rest(ankle)-Rest(knee)).Normalized(),(dir*length-bend).Normalized()));
+        Set(ankle,new Quaternion(Vector3.Up,goal.Yaw-Rotation.Y));
     }
 
     /// <summary>Ankle angle that keeps the sole on the ground; a shin lying flat (kneeling) leaves the foot as it is.</summary>

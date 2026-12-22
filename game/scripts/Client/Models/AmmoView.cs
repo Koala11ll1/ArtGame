@@ -5,26 +5,31 @@ using Godot;
 namespace NightArtillery.Client.Models;
 
 /// <summary>
-/// The open ammunition crate at the gun (castle space). It lies where it was put down and does not turn with the
-/// gun; its rounds run out. Also shows the man on his way to the depot and back.
+/// Ready ammunition on the weapon platform and the carrier travelling to the depot.
 /// </summary>
 public partial class AmmoView : Node3D
 {
-    /// <summary>Close to the middle and low: the howitzer's trail legs pass over it.</summary>
-    private const float Radius = 3.0f;
     private const float StrideRadians = Mathf.Tau / 1.6f;
     private Color _team;
     private PlayerLook _look;
     private WeaponId _weapon = (WeaponId)(-1);
-    private Vector3 _base = Vector3.Inf;
-    private int _rounds, _shown = -1;
+
+    private int _shown = -1;
     private MeshInstance3D _crate = null!, _box = null!, _lid = null!;
     private MeshInstance3D[] _shells = [];
     private Soldier? _carrier;
     private MeshInstance3D? _load;
     private float _step;
 
-    /// <summary>The open crate's centre on the ground.</summary>
+    /// <summary>Signed penetration of a body sphere into the crate bounds.</summary>
+    internal float CrateDepth(Vector3 world, float radius)
+    {
+        var box = _box.GetAabb();
+        var point = _box.ToLocal(world);
+        var closest = point.Clamp(box.Position,box.End);
+        return radius - (world-_box.ToGlobal(closest)).Length();
+    }
+
     public Vector3 At => _crate.Position;
 
     public static AmmoView Create(Color team, PlayerLook look)
@@ -37,32 +42,64 @@ public partial class AmmoView : Node3D
         return v;
     }
 
-    /// <summary>A step behind the loader when the gun points at this azimuth.</summary>
-    private static Vector3 SpotFor(WeaponId w, float azimuth) => w == WeaponId.RocketLauncher
-        ? new Vector3(-Radius, 0, 1.2f) // the trailer never turns
-        : new Vector3(-Mathf.Sin(Mathf.DegToRad(55)), 0, Mathf.Cos(Mathf.DegToRad(55))).Rotated(Vector3.Up, -azimuth) * Radius;
+    // A raised ready rack keeps the exposed round at the near edge.
+    internal static Vector3 Station(WeaponRig rig)
+    {
+        if (rig.Weapon == WeaponId.Howitzer152) return new(0,.32f,3.96f);
+        if (rig.Weapon == WeaponId.RocketLauncher) return new(0,1.52f,4.14f);
+        var muzzle = rig.Pivot.Position * rig.Scale.X + rig.Pivot.Basis * rig.MuzzleLocal * rig.Scale.X;
+        return new(1.82f, WeaponRig.Platform(muzzle.Y)+.39f,WeaponRig.MuzzleStepZ(muzzle.Z)-.88f);
+    }
+
+    private static int Rows(WeaponId id) => id switch
+    {
+        WeaponId.Howitzer152 => 2,
+        WeaponId.RocketLauncher => 3,
+        _ => 2
+    };
+
+    internal static float FeedHeight(WeaponId id) =>
+        .1f + CrewView.RoundSize(id).Radius*(1+2.15f*(Rows(id)-1));
+
+    private Node3D? _stand;
+    private float _gap, _lastFeed;
+    private int _columns;
 
     /// <param name="rounds">Shots left, the loaded one included.</param>
     /// <param name="taken">Rounds the loader has already carried off for the next shot.</param>
     /// <param name="trip">0..1 of a man's way to the depot and back; null when nobody is out.</param>
-    public void Tick(WeaponRig rig, int rounds, int taken, float? trip, float dt)
+    public void Tick(WeaponRig rig, int rounds, int taken, float? trip, float dt, float feed = 1)
     {
         var w = rig.Weapon;
-        bool moved = !_base.IsEqualApprox(GlobalPosition);
-        if (moved || w != _weapon || rounds > _rounds + 1) // a new crate; one more is only the server's correction
-        {
-            // A fresh base is laid out facing the middle of the map, like its gun; later crates go where the gun points now
-            _crate.Position = SpotFor(w, moved ? Mathf.Atan2(-GlobalPosition.X, GlobalPosition.Z) : -rig.Yaw.Rotation.Y);
-            _crate.Rotation = new Vector3(0, Mathf.Atan2(_crate.Position.X, _crate.Position.Z), 0);
-            if (w != _weapon) Build(w);
-            (_base, _weapon) = (GlobalPosition, w);
-        }
-        _rounds = rounds;
+        if (w != _weapon) Build(w);
+        _weapon = w;
+        var station = Station(rig);
+        _crate.Rotation = w == WeaponId.RocketLauncher ? Vector3.Zero : rig.Yaw.Rotation;
+        _crate.Position = _crate.Basis * station;
+        float height = station.Y - (w == WeaponId.RocketLauncher ? 1.29f : 0);
+        _stand!.Scale = new(1,height,1);
+        _stand.Position = new(_box.Position.X,-height,0);
+
         int visible = Mathf.Clamp(rounds * CrewView.RoundsPerShot(w) - taken, 0, _shells.Length);
-        if (visible != _shown)
+        // A serpentine feed advances one slot after the loader clears the rack.
+        if (visible != _shown || feed != _lastFeed)
         {
             _shown = visible;
-            for (int i = 0; i < _shells.Length; i++) _shells[i].Visible = i < visible;
+            _lastFeed = feed;
+            Vector3 Slot(int index)
+            {
+                int row = index / _columns, col = index % _columns;
+                if ((row & 1) != 0) col = _columns-1-col;
+                float sign = w == WeaponId.RocketLauncher ? 1 : -1;
+                return new(sign*col*_gap,FeedHeight(w)-row*_gap,0);
+            }
+            for (int i = 0; i < _shells.Length; i++)
+            {
+                _shells[i].Visible = i < visible;
+                if (i >= visible) continue;
+                int slot = visible-1-i;
+                _shells[i].Position = Slot(slot+1).Lerp(Slot(slot),feed);
+            }
         }
         Carry(rig, trip, dt);
     }
@@ -73,13 +110,18 @@ public partial class AmmoView : Node3D
         _shown = -1;
         var (r, length) = CrewView.RoundSize(w);
         int count = Balance.Weapon(w).Rounds * CrewView.RoundsPerShot(w);
-        int rows = w switch { WeaponId.Howitzer152 => 1, WeaponId.RocketLauncher => 3, _ => 2 };
-        int perRow = count / rows;
-        float gap = r * 2.15f, width = perRow * gap + 0.1f, height = rows * gap * 0.75f, depth = length + 0.14f, y = 0.06f + height / 2;
+        int rows = Rows(w);
+        int perRow = _columns = count / rows;
+        float gap = _gap = r * 2.15f, width = perRow * gap + 0.1f, height = rows * gap * 0.75f, depth = length + 0.14f;
+        _stand?.QueueFree();
+        _stand = new Node3D();
+        _stand.AddChild(PropModels.Crate(new(width,1,depth), Vector3.Zero));
+        _crate.AddChild(_stand);
+        _box.Position = new((w == WeaponId.RocketLauncher ? 1 : -1)*(perRow-1)*gap/2,0,0);
         _box.Scale = PropModels.Fit("ammo_box", new Vector3(width + 0.06f, height + 0.06f, depth));
         // The lid lies behind it
         _lid.Scale = PropModels.Fit("ammo_lid", new Vector3(width, 0.05f, 0.3f));
-        _lid.Position = new Vector3(0, 0.06f, depth / 2 + 0.22f);
+        _lid.Position = new Vector3(_box.Position.X, 0.06f, -depth / 2 - 0.22f);
 
         _shells = new MeshInstance3D[count];
         for (int i = 0; i < count; i++)
@@ -87,13 +129,12 @@ public partial class AmmoView : Node3D
             _shells[i] = new MeshInstance3D
             {
                 Mesh = CrewView.RoundMesh(w),
-                Position = new Vector3((i % perRow - (perRow - 1) / 2f) * gap, 0.1f + r + i / perRow * gap * 0.95f, 0),
             };
             _crate.AddChild(_shells[i]);
         }
     }
 
-    private void Carry(WeaponRig rig, float? trip, float dt)
+    private void Carry(WeaponRig rig, float? trip, float dt, float feed = 1)
     {
         if (trip is not { } t)
         {
@@ -110,7 +151,7 @@ public partial class AmmoView : Node3D
         // There by 46%, a moment at the stacks, back with the crate; he puts it down where the gun points now
         const float oneWay = 0.46f;
         bool back = t > 0.5f;
-        var path = Path(back ? SpotFor(rig.Weapon, -rig.Yaw.Rotation.Y) : At);
+        var path = Path(new Vector3(At.X,0,At.Z));
         float total = 0;
         for (int i = 1; i < path.Count; i++) total += path[i].DistanceTo(path[i - 1]);
         float way = total * Mathf.Min(1, (back ? 1 - t : t) / oneWay);
@@ -126,7 +167,7 @@ public partial class AmmoView : Node3D
         _carrier.Visible = true;
         var move = at - _carrier.Position;
         _carrier.Position = at;
-        _load!.Visible = back;
+        _carrier.Crate = _load!.Visible = back;
         move.Y = 0;
         if (!appears && move.LengthSquared() > 1e-8f)
         {

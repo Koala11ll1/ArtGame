@@ -22,10 +22,24 @@ public partial class WeaponRig : Node3D
     /// <summary>Boxes the loader climbs to reach the muzzle of a mortar; one on each side in front of the bipod.</summary>
     private Node3D? _steps;
     public const float StepHeight = 0.55f;
+    public static float Platform(float muzzleY) => Mathf.Max(StepHeight, muzzleY - 1.21f);
     private float _traverseLeft, _elevationLeft, _idle;
     private MeshInstance3D? _bipod;
     private float _lastBipodPitch = -1;
-    private float _recoil;
+    private float _recoil, _azimuth, _service;
+
+    // Lower the breech to its loading angle. The launcher indexes over the rear deck.
+    internal void Service(float amount)
+    {
+        _service = amount;
+        if (Weapon is WeaponId.Howitzer152 or WeaponId.RocketLauncher)
+        {
+            Pivot.Rotation = new(Mathf.Lerp(_pitch, Weapon == WeaponId.Howitzer152 ? .18f : .26f, amount),0,0);
+            if (Weapon == WeaponId.RocketLauncher)
+                Yaw.Rotation = new(0, Mathf.LerpAngle(-_azimuth, 0, amount), 0);
+        }
+    }
+
     private float _pitch = Mathf.DegToRad(65);
 
     public static WeaponRig Create(WeaponId id)
@@ -48,6 +62,17 @@ public partial class WeaponRig : Node3D
             _ => 1.25f,
         };
         rig.AddWheels();
+        if (id == WeaponId.RocketLauncher)
+        {
+            var deck = new Node3D { Scale = Vector3.One / rig.Scale.X };
+            rig.AddChild(deck);
+            deck.AddChild(PropModels.Crate(new(2.2f,1.29f,2.22f),new(-.31f,0,3.99f)));
+            var bridge = new MeshBuilder();
+            bridge.Box("steel",new(-.55f,1.255f,2.45f),new(1.48f,.07f,.88f),bottom:true);
+            for (int i=0;i<8;i++)
+                bridge.Box("metal_dark",new(-.55f,1.291f,2.06f+i*.11f),new(1.47f,.008f,.025f));
+            deck.AddChild(new MeshInstance3D { Mesh = bridge.Build(Materials.All) });
+        }
         rig.SetAim(0, rig._pitch);
         (rig._traverseLeft, rig._elevationLeft) = (0, 0);
         return rig;
@@ -58,11 +83,13 @@ public partial class WeaponRig : Node3D
     {
         // The wheels owe some turns for this; a big jump is shown as a couple of turns, not dozens
         const float gear = 14;
+        _azimuth = azimuth;
         _traverseLeft = Mathf.Clamp(_traverseLeft + Mathf.AngleDifference(-Yaw.Rotation.Y, azimuth) * gear, -8, 8);
         _elevationLeft = Mathf.Clamp(_elevationLeft + (pitch - _pitch) * gear, -8, 8);
         Yaw.Rotation = new Vector3(0, -azimuth, 0);
         _pitch = pitch;
         Pivot.Rotation = new Vector3(pitch, 0, 0);
+        Service(_service);
         if (_bipod != null && Mathf.Abs(pitch - _lastBipodPitch) > 0.005f)
         {
             _lastBipodPitch = pitch;
@@ -71,7 +98,9 @@ public partial class WeaponRig : Node3D
             var collar = new Vector3(0, 0.1f + Mathf.Sin(pitch) * 0.89f, -Mathf.Cos(pitch) * 0.89f) * s;
             TraverseWheel.Position = collar + new Vector3(-0.32f, -0.15f, 0) * s;
             ElevationWheel.Position = collar + new Vector3(-0.26f, -0.36f, 0.06f) * s;
-            _steps!.Position = new Vector3(0, 0, MuzzleStepZ(Mathf.Cos(pitch) * MuzzleLocal.Z * Scale.X) / Scale.X);
+            float muzzleY = (Pivot.Position.Y - Mathf.Sin(pitch) * MuzzleLocal.Z) * Scale.X;
+            _steps!.Scale = new Vector3(1, Platform(muzzleY) / StepHeight, 1) / Scale.X;
+            _steps.Position = new Vector3(0, 0, MuzzleStepZ(Mathf.Cos(pitch) * MuzzleLocal.Z * Scale.X) / Scale.X);
         }
     }
 
@@ -79,7 +108,7 @@ public partial class WeaponRig : Node3D
     public void Follow(float azimuth, float pitch, float speed, float dt)
     {
         float k = 1 - Mathf.Exp(-speed * dt);
-        SetAim(Mathf.LerpAngle(-Yaw.Rotation.Y, azimuth, k), Mathf.Lerp(_pitch, pitch, k));
+        SetAim(Mathf.LerpAngle(_azimuth, azimuth, k), Mathf.Lerp(_pitch, pitch, k));
     }
 
     /// <summary>Spins the wheels by what the gun has turned, with small corrections when it stands still.</summary>
@@ -106,14 +135,14 @@ public partial class WeaponRig : Node3D
         get
         {
             bool mortar = Weapon is WeaponId.Mortar82 or WeaponId.Mortar120;
-            var at = mortar ? MuzzleLocal : Weapon == WeaponId.Howitzer152 ? new Vector3(0, 0, 1.35f) : new Vector3(0, 0.27f, 1.1f);
+            var at = mortar ? MuzzleLocal : Weapon == WeaponId.Howitzer152 ? new Vector3(0, 0, 1.102f) : new Vector3(0, 0.44f, 1.1f);
             return (Recoil.ToGlobal(at), BarrelDirection * (mortar ? -1 : 1));
         }
     }
 
     /// <summary>Where the step stands for a muzzle at this z (metres from the pivot).</summary>
-    public static float MuzzleStepZ(float muzzleZ) => muzzleZ - 0.6f;
-    public const float StepX = 0.5f;
+    public static float MuzzleStepZ(float muzzleZ) => muzzleZ - .18f;
+    public const float StepX = 0.56f;
 
     private const float WheelRadius = 0.17f;
     private static ArrayMesh? _wheelMesh;
@@ -151,8 +180,7 @@ public partial class WeaponRig : Node3D
         if (_bipod != null)
         {
             _steps = new MeshInstance3D { Scale = Vector3.One / Scale.X, Name = "Steps" };
-            foreach (int side in new[] { -1, 1 })
-                _steps.AddChild(PropModels.Crate(new Vector3(0.6f, StepHeight, 0.5f), new Vector3(side * StepX, 0, 0)));
+            _steps.AddChild(PropModels.Crate(new Vector3(2.12f, StepHeight, .83f), new Vector3(1.29f, 0, 0)));
             Yaw.AddChild(_steps);
             return;
         }
@@ -170,14 +198,20 @@ public partial class WeaponRig : Node3D
     public Vector3 MuzzleGlobal => Recoil.GlobalTransform * MuzzleLocal;
     public Vector3 BarrelDirection => -Pivot.GlobalTransform.Basis.Z.Normalized();
 
-    public void Kick() => _recoil = 1f;
+    public void Kick()
+    {
+        Service(0);
+        _recoil = 1;
+    }
 
     public override void _Process(double delta)
     {
         if (_recoil <= 0) return;
         _recoil = Mathf.Max(0, _recoil - (float)delta * 1.7f);
-        float k = _recoil * _recoil;
-        float dist = Weapon switch { WeaponId.Howitzer152 => 1.2f, WeaponId.RocketLauncher => 0.15f, _ => 0.35f };
+        // Fast compression followed by the slower hydraulic return.
+        float k = _recoil > .9f ? Mathf.SmoothStep(0, 1, (1-_recoil)*10)
+            : Mathf.SmoothStep(0, 1, _recoil/.9f);
+        float dist = Weapon switch { WeaponId.Howitzer152 => Mathf.Lerp(.53f,.12f,Mathf.SmoothStep(0,1,Mathf.Clamp((_pitch-.6f)/.68f,0,1))), WeaponId.RocketLauncher => 0.15f, _ => 0.35f };
         Recoil.Position = new Vector3(0, 0, dist * k);
         Position = new Vector3(0, 0.1f * Mathf.Sin(Mathf.Pi * k), 0); // the whole gun hops
     }
@@ -350,7 +384,7 @@ public partial class WeaponRig : Node3D
         if (Model("rockets", "Trailer") is { } trailer && Model("rockets", "Turntable") is { } turntable
             && Model("rockets", "Pod") is { } pod)
         {
-            rig.AddChild(PropModels.Crate(new Vector3(0.65f, 0.3f, 0.55f), new Vector3(-0.62f, 1.01f, 1.85f)));
+
             rig.AddChild(trailer);
             rig.Yaw.AddChild(turntable);
             rig.Pivot = new Node3D { Name = "Pivot", Position = new Vector3(0, 2.1f, 0.4f) };

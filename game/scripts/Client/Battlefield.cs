@@ -75,10 +75,10 @@ public partial class BaseView : Node3D
         FixedSize = true, NoDepthTest = true, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, RenderPriority = 2, OutlineRenderPriority = 1,
     };
 
-    public void UpdateCrew(int men, float reload, int rounds, float? trip, float dt)
+    public void UpdateCrew(int men, float reload, int rounds, float? trip, float dt, float? duration = null)
     {
-        Crew.Tick(Weapon, men, reload, dt, rounds > 0 ? Ammo.At : null);
-        Ammo.Tick(Weapon, rounds, Crew.Taken, trip, dt);
+        Crew.Tick(Weapon, men, reload, dt, rounds > 0, duration ?? (float)Balance.Weapon(Weapon.Weapon).Reload);
+        Ammo.Tick(Weapon, rounds, Crew.Taken, trip, dt, Crew.Feed);
     }
 
     /// <summary>Fortifications, scaffolding, breaches and builders from the player's state.</summary>
@@ -268,12 +268,13 @@ public partial class Battlefield : Node3D
                 v.Crew.OnShot();
                 if (v.Visible)
                 {
-                    var flash = MuzzleFlash.Create(shot.Weapon switch
-                    {
-                        WeaponId.Howitzer152 => 2.2f, WeaponId.Mortar120 => 1.4f, WeaponId.RocketLauncher => 1.6f, _ => 1f,
-                    });
+                    var flash = MuzzleFlash.Create(shot.Weapon, v.Weapon.BarrelDirection);
                     AddChild(flash);
                     flash.GlobalPosition = v.Weapon.MuzzleGlobal;
+                    var dust = Explosion.PressureWave(shot.Weapon == WeaponId.Howitzer152 ? .55f : .28f);
+                    AddChild(dust);
+                    dust.GlobalPosition = v.GlobalPosition + Vector3.Up * .22f;
+                    GetTree().CreateTimer(3).Timeout += dust.QueueFree;
                     if (shot.ShooterId != _localId) Camera?.Shake(0.05f);
                     else
                     {
@@ -281,11 +282,6 @@ public partial class Battlefield : Node3D
                         {
                             WeaponId.Howitzer152 => 1.7f, WeaponId.Mortar120 => 1f, WeaponId.RocketLauncher => 0.8f, _ => 0.6f,
                         });
-                        // Dust the blast throws up around the gun
-                        var dust = Explosion.Smoke(26, 1.8f, 7f, new Color(0.42f, 0.38f, 0.32f), 2.6f);
-                        AddChild(dust);
-                        dust.GlobalPosition = v.GlobalPosition + Vector3.Up * 0.3f;
-                        GetTree().CreateTimer(5).Timeout += dust.QueueFree;
                     }
                 }
                 break;
@@ -366,7 +362,7 @@ public partial class Battlefield : Node3D
             int men = p.InCover ? 0 : (p.Id == _localId ? LocalMen : 1) + p.Crew;
             b.SetDamage(p.Hp / p.MaxHp, p.Fire > 0);
             float? trip = p.RestockTimer > 0 && !p.InCover ? 1 - (float)(p.RestockTimer / Balance.RestockTime) : null;
-            if (b.Visible) b.UpdateCrew(trip == null ? men : Mathf.Max(0, men - 1), (float)p.ReloadProgress, p.Rounds, trip, (float)delta);
+            if (b.Visible) b.UpdateCrew(trip == null ? men : Mathf.Max(0, men - 1), (float)p.ReloadProgress, p.Rounds, trip, (float)delta, (float)p.Stats.Reload);
             b.UpdateWorks(p, _match.ActivityOf(p.Id), (float)delta);
         }
 
