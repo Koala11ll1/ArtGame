@@ -191,8 +191,8 @@ public static class Localization
         ["upgrade.2"] = ("Потужність (+20% шкоди)", "Power (+20% damage)"),
         ["upgrade.3"] = ("Радіус (+15%)", "Blast radius (+15%)"),
 
-        ["menu.title"] = ("НІЧНА АРТИЛЕРІЯ", "NIGHT ARTILLERY"),
-        ["menu.subtitle"] = ("Пристрілюйся. Влучай. Тримай замок.", "Range in. Hit hard. Hold the castle."),
+        ["menu.title"] = ("UNDERSHOT", "UNDERSHOT"),
+        ["menu.subtitle"] = ("Артилерія замків", "Castle Artillery"),
         ["menu.new_game"] = ("Нова гра", "New game"),
         ["menu.multiplayer"] = ("Мережева гра", "Multiplayer"),
         ["menu.settings"] = ("Налаштування", "Settings"),

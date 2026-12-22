@@ -188,7 +188,7 @@ public partial class App : Node
     private void RunDedicated()
     {
         Engine.MaxFps = 60; // nothing to draw; don't burn a CPU core
-        string name = _cli.Name == "Vlad" ? "Night Artillery" : _cli.Name;
+        string name = _cli.Name == "Vlad" ? "Undershot" : _cli.Name;
         var err = Net.RunDedicated(name, _cli.Port, _cli.FillTo);
         if (err != Error.Ok)
         {

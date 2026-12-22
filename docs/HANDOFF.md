@@ -14,6 +14,11 @@
 Знімки: `-- --screenshots ШЛЯХ --shots squads` або `--shots assault`.
 Не зроблено: піхота у хвилях «Оборони» (нападники її не наймають), стрільба гравця зі стіни (етапи 2–3).
 
+## Назва
+
+Гра тепер **Undershot**, підзаголовок «Артилерія замків» / Castle Artillery. Технічні імена старі навмисно, див. `CLAUDE.md`.
+Ще стара назва: тема листів із кодом (`supabase/functions/na/logic.ts`), змінити разом із наступним деплоєм.
+
 ## Сайт
 
 Живе в публічному репо `NightArtillery-releases` (GitHub Pages, https://koala11ll1.github.io/NightArtillery-releases/), кнопка завантаження

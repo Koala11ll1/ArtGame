@@ -43,11 +43,11 @@ Path(sys.argv[1]).write_text(f"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
-<title>Політика приватності · Нічна артилерія</title>
+<title>Політика приватності · Undershot</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="dark" style="padding:16px max(5vw,16px)"><nav class="in"><b><a href="./">Нічна артилерія</a></b><a href="#en">English</a></nav></header>
+<header class="dark" style="padding:16px max(5vw,16px)"><nav class="in"><b><a href="./">Undershot</a></b><a href="#en">English</a></nav></header>
 <main class="band"><div class="doc">
 {chr(10).join(out)}
 </div></main>

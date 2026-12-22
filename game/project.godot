@@ -3,9 +3,13 @@ config_version=5
 
 [application]
 
-config/name="Night Artillery"
+config/name="Undershot"
+; the game was "Night Artillery" once: players' settings and accounts stay in that folder
+config/use_custom_user_dir=true
+config/custom_user_dir_name="Godot/app_userdata/Night Artillery"
+config/custom_user_dir_name.linuxbsd="godot/app_userdata/Night Artillery"
 config/version="0.5.1"
-config/description="Multiplayer night artillery game"
+config/description="Multiplayer castle artillery game"
 run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.8", "C#", "Forward Plus")
 boot_splash/bg_color=Color(0.02, 0.025, 0.04, 1)

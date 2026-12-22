@@ -43,7 +43,7 @@ public partial class Benchmark : Node
         var r = Summary(_frames);
         var size = GetViewport().GetVisibleRect().Size;
         string text = string.Join('\n',
-            $"Night Artillery benchmark {Updater.Current}",
+            $"Undershot benchmark {Updater.Current}",
             $"Quality: {_quality}",
             $"Resolution: {size.X:0} x {size.Y:0}",
             $"GPU: {RenderingServer.GetVideoAdapterName()} ({RenderingServer.GetVideoAdapterVendor()})",
