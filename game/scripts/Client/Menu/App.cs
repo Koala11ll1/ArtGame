@@ -24,7 +24,7 @@ public partial class App : Node
     public GameArgs Cli => _cli;
 
     /// <summary>A dev run that drives itself (screenshots, previews).</summary>
-    public bool Scripted => _cli.ScreenshotDir != null || _cli.PreviewDir != null || _cli.UiShotsDir != null || _cli.SiegeShotsDir != null;
+    public bool Scripted => _cli.ScreenshotDir != null || _cli.PreviewDir != null || _cli.UiShotsDir != null || _cli.SiegeShotsDir != null || _cli.Film != null;
 
     public override void _Ready()
     {

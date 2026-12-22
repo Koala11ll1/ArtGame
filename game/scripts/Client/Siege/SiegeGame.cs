@@ -54,10 +54,14 @@ public partial class SiegeGame : Node3D
     private double _due, _overFor;
     private bool _use, _ended;
     private string? _shotsDir;
+    private SiegeFilm? _film;
+    private double _filmed;
+    /// <summary>Seconds the filmed bot still keeps the rifle at the eye.</summary>
+    private float _aiming;
     private Input.MouseModeEnum? _mouse;
 
     public static SiegeGame Create(App app, SiegePlan plan, ulong seed, string? shotsDir = null) =>
-        new() { Name = "Siege", _app = app, _side = plan.Side, _plan = plan, _seed = seed, _shotsDir = shotsDir, ProcessMode = ProcessModeEnum.Pausable };
+        new() { Name = "Siege", _app = app, _side = plan.Side, _plan = plan, _seed = seed, _shotsDir = shotsDir, _film = app.Cli.Film, ProcessMode = ProcessModeEnum.Pausable };
 
     public static SiegeGame CreateOnline(App app, ClientSession client) =>
         new() { Name = "Siege", _app = app, _online = client, _m = client.Siege!, _me = client.LocalId, _side = client.Siege!.Fighters[client.LocalId].Side };
@@ -66,8 +70,13 @@ public partial class SiegeGame : Node3D
     {
         var s = _app.Settings;
         // The pictures take their quality from the command line
-        var (style, graphics) = _shotsDir != null ? (_app.Cli.Style, _app.Cli.Graphics) : (_plan?.Style ?? s.Style, s.Graphics);
+        var (style, graphics) = _shotsDir != null || _film != null ? (_app.Cli.Style, _app.Cli.Graphics) : (_plan?.Style ?? s.Style, s.Graphics);
         if (_online != null) style = _online.Style;
+        else if (_film != null)
+        {
+            _m = SiegeMatch.WithBots(_film.Seed, [], _plan!.Map);
+            (_me, _side) = (_film.Fighter, _m.Fighters[_film.Fighter].Side);
+        }
         else _m = SiegeMatch.WithBots(_seed, new[] { new SiegeSeat(s.Name, _side, _plan!.Group, false) }, _plan.Map, _plan.Bots, _plan.Skill);
         style = style with { Biome = SiegeMap.BiomeOf(_m.World.Id) };
 
@@ -129,6 +138,7 @@ public partial class SiegeGame : Node3D
         };
         AddChild(new Audio.Ambience { Strength = 0.3f });
 
+        while (_film != null && _m.Now <= _film.From && _m.Winner == null) _m.Tick();
         _m.Shot += OnShot;
         _m.CannonFired += OnCannon;
         _m.Burst += OnBurst;
@@ -184,7 +194,7 @@ public partial class SiegeGame : Node3D
 
     // ───────────── Input ─────────────
 
-    private bool Playing => !_pause.Visible && _m.Winner == null && _shotsDir == null;
+    private bool Playing => !_pause.Visible && _m.Winner == null && _shotsDir == null && _film == null;
 
     public override void _Input(InputEvent e)
     {
@@ -247,11 +257,20 @@ public partial class SiegeGame : Node3D
             if (_online != null) _online.StepSiege(orders);
             else
             {
-                Me.Orders = orders;
+                if (_film == null) Me.Orders = orders;
                 _m.Tick();
             }
         }
         _slip *= Mathf.Exp(-dt * 12);
+        if (_film != null)
+        {
+            // The bot turns in small jerks; eyes are smoother
+            float turn = 1 - Mathf.Exp(-dt * 11);
+            _yaw = Mathf.LerpAngle(_yaw, (float)Me.Orders.Steps.Yaw, turn);
+            _pitch = Mathf.Lerp(_pitch, (float)Me.Orders.Pitch, turn);
+            _aiming = Me.Orders.Fire ? 0.6f : _aiming - dt;
+            if ((_filmed += delta) > _film.Seconds) GetTree().Quit();
+        }
         Look(dt);
         Guns(dt);
         Marks();
@@ -276,7 +295,7 @@ public partial class SiegeGame : Node3D
         bool serving = Me.Cannon >= 0;
         _kick = Mathf.Max(0, _kick - dt * (_kick * 7 + 0.02f));
         _shake = Mathf.Max(0, _shake - dt * 1.6f);
-        _aim = Mathf.MoveToward(_aim, Playing && !serving && Me.Alive && Me.Reloading <= 0 && Controls.Down(Act.Aim) ? 1 : 0, dt * 7);
+        _aim = Mathf.MoveToward(_aim, (_film != null ? _aiming > 0 : Playing && Controls.Down(Act.Aim)) && !serving && Me.Alive && Me.Reloading <= 0 ? 1 : 0, dt * 7);
         _cam.Fov = Mathf.Lerp(HipFov, AimFov, Mathf.SmoothStep(0, 1, _aim));
         _eyes = Mathf.Lerp(_eyes, (float)Me.Body.Eyes, 1 - Mathf.Exp(-dt * 14));
 

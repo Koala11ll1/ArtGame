@@ -8,6 +8,9 @@ using static NightArtillery.Client.Localization;
 
 namespace NightArtillery.Client;
 
+/// <summary>Which match of bots, whose eyes, from which tick and for how long.</summary>
+public sealed record SiegeFilm(ulong Seed, int Fighter, int From, double Seconds);
+
 /// <summary>
 /// Match setup. Defaults come from the saved <see cref="Settings"/>; the command line overrides them:
 /// -- --seed 42 --bots 5 --name Vlad --map desert|forest|mountains --time day|night
@@ -45,6 +48,8 @@ public sealed class GameArgs
     public SiegeMapId? SiegeMap;
     /// <summary>Dev: render the siege castle to PNG files and quit.</summary>
     public string? SiegeShotsDir;
+    /// <summary>Dev: watch a siege of bots only through the eyes of one of them, then quit. For --write-movie.</summary>
+    public SiegeFilm? Film;
     // Multiplayer (command line)
     /// <summary>Run a headless dedicated server.</summary>
     public bool Server;
@@ -114,6 +119,10 @@ public sealed class GameArgs
                 case "--export-sounds": g.ExportSoundsDir = Next(); break;
                 case "--siege": if (Enum.TryParse<SiegeSide>(Next(), true, out var side) && Enum.IsDefined(side)) g.Siege = side; break;
                 case "--siege-map": if (Enum.TryParse<SiegeMapId>(Next(), true, out var castle) && Enum.IsDefined(castle)) g.SiegeMap = castle; break;
+                case "--siege-film": // SEED:FIGHTER:FIRST TICK:SECONDS
+                    var film = Array.ConvertAll(Next().Split(':'), int.Parse);
+                    (g.Film, g.Siege) = (new SiegeFilm((ulong)film[0], film[1], film[2], film[3]), SiegeSide.Attack);
+                    break;
                 case "--siege-shots": g.SiegeShotsDir = Next(); g.Siege ??= SiegeSide.Defence; break;
                 case "--server": g.Server = true; break;
                 case "--public": g.PublicAddress = Next(); break;
