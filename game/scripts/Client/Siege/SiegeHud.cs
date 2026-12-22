@@ -23,6 +23,13 @@ public partial class SiegeHud : Control
     private bool _killed;
     /// <summary>The wall the player could rebuild now, or −1.</summary>
     public int Mendable = -1;
+    /// <summary>The outpost's flag on the screen, if it is ahead, and how far it is.</summary>
+    public Vector2? OutpostAt;
+    public float OutpostFar;
+    private SiegeSide? _outpostNews;
+    private float _outpostNewsLeft;
+
+    public void Outpost(SiegeSide side) => (_outpostNews, _outpostNewsLeft) = (side, 5);
 
     public static SiegeHud Create(SiegeMatch m, int me, bool online)
     {
@@ -90,6 +97,7 @@ public partial class SiegeHud : Control
         (_age, _aim) = (_age + dt, aim);
         _mark = Mathf.Max(0, _mark - dt);
         _pain = Mathf.Max(0, _pain - dt * 0.9f);
+        _outpostNewsLeft -= dt;
         for (int i = _news.Count - 1; i >= 0; i--)
         {
             _news[i] = (_news[i].Text, _news[i].Left - dt);
@@ -98,7 +106,8 @@ public partial class SiegeHud : Control
         int left = (int)Math.Ceiling(Math.Max(0, _m.TimeLeft));
         _clock.Text = $"{left / 60}:{left % 60:00}";
         bool mine = Me.Side == SiegeSide.Defence;
-        _goal.Text = _m.Contested ? T("siege.contested") : _m.Capture > 0 ? T(mine ? "siege.losing" : "siege.taking", (int)(_m.Capture * 100)) : _age < 14 || !Me.Alive ? T(mine ? "siege.goal_defence" : "siege.goal_attack") : "";
+        _goal.Text = _m.Contested ? T("siege.contested") : _m.Capture > 0 ? T(mine ? "siege.losing" : "siege.taking", (int)(_m.Capture * 100))
+            : _outpostNewsLeft > 0 ? T(_outpostNews == SiegeSide.Attack ? "siege.outpost_taken" : "siege.outpost_back") : _m.AtOutpost(Me) && (mine ? _m.OutpostTaken > 0 : _m.OutpostTaken < 1) ? T(mine ? "siege.outpost_retake" : "siege.outpost_take", (int)((mine ? 1 - _m.OutpostTaken : _m.OutpostTaken) * 100)) : _age < 14 || !Me.Alive ? T(mine ? "siege.goal_defence" : "siege.goal_attack") : "";
         _goal.AddThemeColorOverride("font_color", _m.Capture > 0 ? (mine ? UiStyle.Danger : UiStyle.Good) : UiStyle.Text);
         _throne.Visible = _m.Capture > 0;
         _throne.Value = _m.Capture;
@@ -138,6 +147,7 @@ public partial class SiegeHud : Control
     public override void _Draw()
     {
         var c = Size / 2;
+        DrawOutpost(c);
         if (_pain > 0)
         {
             DrawRect(new Rect2(Vector2.Zero, Size), new Color(0.6f, 0, 0, 0.22f * _pain));
@@ -161,6 +171,22 @@ public partial class SiegeHud : Control
                 var d = Vector2.Right.Rotated(a);
                 DrawLine(c + d * 9, c + d * 20, _killed ? UiStyle.Danger : Colors.White, 3);
             }
+    }
+
+    /// <summary>A small flag in its owner's colour, with a ring that shows how much of the outpost is taken.</summary>
+    private void DrawOutpost(Vector2 c)
+    {
+        if (OutpostAt is not { } at || _m.Winner != null || _aim > 0.6f || at.X < 0 || at.X > Size.X || at.Y > Size.Y) return;
+        at.Y = Mathf.Max(at.Y, 130);
+        // Fades where one is looking, so as not to cover an enemy
+        float strong = Mathf.Clamp(at.DistanceTo(c) / 160, 0.25f, 0.9f);
+        var color = SiegeModels.ColorOf(_m.OutpostOf).Lightened(0.25f) with { A = strong };
+        DrawCircle(at, 15, new Color(0, 0, 0, 0.45f * strong));
+        DrawArc(at, 15, 0, Mathf.Tau, 28, new Color(1, 1, 1, 0.25f * strong), 2, true);
+        if (_m.OutpostTaken > 0) DrawArc(at, 15, -Mathf.Pi / 2, -Mathf.Pi / 2 + Mathf.Tau * (float)_m.OutpostTaken, 28, SiegeModels.AttackColor.Lightened(0.3f) with { A = strong }, 3, true);
+        DrawLine(at + new Vector2(-5, -8), at + new Vector2(-5, 9), Colors.White with { A = strong }, 2);
+        DrawRect(new Rect2(at + new Vector2(-4, -8), new Vector2(12, 8)), color);
+        DrawString(ThemeDB.FallbackFont, at + new Vector2(-30, 32), T("siege.metres", (int)OutpostFar), HorizontalAlignment.Center, 60, 14, Colors.White with { A = strong });
     }
 
     public void ShowEnd(bool won, Action? again, Action? other, Action menu)

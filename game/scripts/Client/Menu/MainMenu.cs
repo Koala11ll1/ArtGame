@@ -195,6 +195,7 @@ public partial class MainMenu : Node
         }
         Text(T("siege.about", Balance.FightersPerSide, (int)Balance.CaptureSeconds, (int)(Balance.SiegeSeconds / 60)));
         Text(T("siege.keys"));
+        Text(T("siege.dangers"));
         var about = UiStyle.Label("", 17, UiStyle.Text);
         about.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         void About() => about.Text = T($"siegemap.{_app.Settings.SiegeMap}.about");

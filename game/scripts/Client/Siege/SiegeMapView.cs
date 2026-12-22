@@ -69,6 +69,7 @@ public partial class SiegeMapView : Node3D
         ["carpet"] = Materials.Cloth(new Color(0.42f, 0.05f, 0.05f)),
         ["linen"] = Materials.Cloth(new Color(0.75f, 0.7f, 0.6f)),
         ["cloth"] = Materials.Cloth(new Color(0.1f, 0.2f, 0.5f)),
+        ["danger"] = new StandardMaterial3D { AlbedoColor = new Color(0.75f, 0.07f, 0.03f), Roughness = 0.6f, EmissionEnabled = true, Emission = new Color(0.7f, 0.05f, 0.02f), EmissionEnergyMultiplier = 0.35f },
         ["books"] = new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 0.8f },
     };
 
@@ -111,6 +112,8 @@ public partial class SiegeMapView : Node3D
             v.Lights();
         }
         else v.Dress();
+        v.Dangers();
+        v.Flag();
         p.Changed += v.OnChanged;
         p.Worn += v.OnWorn;
         return v;
@@ -122,7 +125,11 @@ public partial class SiegeMapView : Node3D
         _p.Worn -= OnWorn;
     }
 
-    private void OnChanged(int block, bool _) => Stale(block);
+    private void OnChanged(int block, bool fell)
+    {
+        Stale(block);
+        if (_hanging.TryGetValue(block, out var h)) Fall(h, fell);
+    }
     private readonly Dictionary<int, int> _wear = new();
 
     /// <summary>A new mesh only when the block looks different, not on every tick of rebuilding.</summary>
@@ -143,10 +150,11 @@ public partial class SiegeMapView : Node3D
     /// <summary>Furniture goes apart from the walls: nobody sees it from the camp, and it throws no moon shadow.</summary>
     private static (int, int, int, bool) KeyOf(Block b) =>
         ((int)Math.Floor(b.Middle.X / ChunkSize), (int)Math.Floor((b.Middle.Y + 0.3) / SiegeMap.Storey), (int)Math.Floor(b.Middle.Z / ChunkSize),
-            !(b.Repairable || b.Stuff is Stuff.Stone or Stuff.DarkStone or Stuff.Paving or Stuff.Planks or Stuff.Glass or Stuff.Palisade or Stuff.Hedge or Stuff.Chimney or Stuff.Sandbags or Stuff.Merlon or Stuff.Trunk));
+            !(b.Repairable || b.Stuff is Stuff.Stone or Stuff.DarkStone or Stuff.Paving or Stuff.Planks or Stuff.Glass or Stuff.Palisade or Stuff.Hedge or Stuff.Chimney or Stuff.Sandbags or Stuff.Merlon or Stuff.Trunk or Stuff.Beam or Stuff.Powder or Stuff.Awning or Stuff.Load));
 
     public override void _Process(double delta)
     {
+        Move((float)delta);
         // A few a frame: a ball tears open several at once
         for (int i = 0; i < 3 && _todo.TryDequeue(out var key); i++)
         {
@@ -414,6 +422,39 @@ public partial class SiegeMapView : Node3D
                 }
                 break;
             }
+            case Stuff.Beam:
+                b.Box("wood_dark", mid, size, true);
+                break;
+            case Stuff.Powder:
+            {
+                // A small barrel with red bands: nobody should take it for ale
+                var foot = new Vector3(mid.X, min.Y, mid.Z);
+                float r = size.X / 2 * 0.95f, half = size.Y / 2;
+                b.Cylinder("wood_dark", foot, r * 0.8f, r, half, 14, capTop: false);
+                b.Cylinder("wood_dark", foot + Vector3.Up * half, r, r * 0.8f, half, 14);
+                foreach (float t in new[] { 0.06f, 0.88f }) b.Cylinder("metal_dark", foot + Vector3.Up * size.Y * t, r * 0.86f, r * 0.86f, 0.07f, 14, capTop: false);
+                b.Cylinder("danger", foot + Vector3.Up * size.Y * 0.36f, r * 1.0f, r * 1.03f, size.Y * 0.14f, 14, capTop: false);
+                b.Cylinder("danger", foot + Vector3.Up * size.Y * 0.5f, r * 1.03f, r * 1.0f, size.Y * 0.14f, 14, capTop: false);
+                b.Cylinder("linen", foot + Vector3.Up * size.Y, 0.035f, 0.02f, 0.16f, 5);
+                break;
+            }
+            case Stuff.Awning:
+            {
+                // In stripes, on four poles, sagging a little
+                int n = Mathf.Max(2, Mathf.RoundToInt(size.X / 0.8f));
+                for (int i = 0; i < n; i++)
+                {
+                    float w = size.X / n, x = min.X + w * i;
+                    string mat = i % 2 == 0 ? "linen" : index % 2 == 0 ? "cloth" : "carpet";
+                    b.Box(mat, new Vector3(x + w / 2, mid.Y, mid.Z), new Vector3(w, size.Y * 0.7f, size.Z), true);
+                    foreach (float z in new[] { min.Z, max.Z }) b.Box(mat, new Vector3(x + w / 2, min.Y - 0.14f, z), new Vector3(w * 0.96f, 0.3f, 0.03f), true);
+                }
+                foreach (float x in new[] { min.X + 0.08f, max.X - 0.08f })
+                    foreach (float z in new[] { min.Z + 0.08f, max.Z - 0.08f }) b.Cylinder("wood_dark", new Vector3(x, 0, z), 0.05f, 0.05f, min.Y, 6);
+                break;
+            }
+            case Stuff.Chandelier or Stuff.Bell or Stuff.Load:
+                break; // these move, see Dangers
             case Stuff.Merlon:
                 b.Masonry("stone", min, max);
                 b.Box("stone_dark", new Vector3(mid.X, max.Y + 0.06f, mid.Z), new Vector3(size.X + 0.12f, 0.14f, size.Z + 0.12f), true);
@@ -506,6 +547,7 @@ public partial class SiegeMapView : Node3D
         foreach (var f in _p.Flights)
         {
             var b = new MeshBuilder();
+            if (f.Ladder) { Ladder(b, f); Mesh(b); continue; }
             bool x = f.Up is Climb.East or Climb.West;
             double run = x ? f.X1 - f.X0 : f.Z1 - f.Z0;
             int n = (int)Math.Round((f.Y1 - f.Y0) / 0.23);
@@ -609,28 +651,13 @@ public partial class SiegeMapView : Node3D
         foreach (var c in _p.Crowns) Topped(b, c);
         Mesh(b);
 
-        MeshBuilder rugs = new(), air = new();
+        var rugs = new MeshBuilder();
         foreach (var c in _p.Cloths)
         {
             var (x0, z0, x1, z1) = c.Over;
-            if (!c.Awning)
-            {
-                rugs.Box(c.Blue ? "cloth" : "carpet", V((x0 + x1) / 2, c.Y + 0.03, (z0 + z1) / 2), V(x1 - x0, 0.024, z1 - z0));
-                continue;
-            }
-            // On four poles, sloping to the south, in stripes
-            int n = (int)Math.Round((x1 - x0) / 0.8);
-            for (int i = 0; i < n; i++)
-            {
-                double a = x0 + (x1 - x0) * i / n, e = x0 + (x1 - x0) * (i + 1) / n;
-                string mat = i % 2 == 0 ? "linen" : c.Blue ? "cloth" : "carpet";
-                air.Quad(mat, V(a, c.Y + 0.5, z0), V(a, c.Y, z1), V(e, c.Y, z1), V(e, c.Y + 0.5, z0), Vector2.Zero, Vector2.Down, Vector2.One, Vector2.Right);
-            }
-            foreach (double x in new[] { x0 + 0.1, x1 - 0.1 })
-                foreach (var (z, h) in new[] { (z0 + 0.1, c.Y + 0.5), (z1 - 0.1, c.Y) }) air.Cylinder("wood_dark", V(x, 0, z), 0.05f, 0.05f, (float)h, 6);
+            rugs.Box(c.Blue ? "cloth" : "carpet", V((x0 + x1) / 2, c.Y + 0.03, (z0 + z1) / 2), V(x1 - x0, 0.024, z1 - z0));
         }
         Mesh(rugs, inside: true);
-        Mesh(air);
 
         foreach (var k in _p.Blocks)
             if (k.Stuff == Stuff.Hearth) HearthFire(k);
@@ -638,7 +665,6 @@ public partial class SiegeMapView : Node3D
         foreach (var l in _p.Lamps)
         {
             if (l.Kind == LampKind.Campfire) { Hearth.Camp(this, l.At.ToGd()); continue; }
-            if (l.Kind == LampKind.Chandelier) Chandelier(b, l.At.X, l.At.Y + l.Drop, l.At.Z, (float)l.Drop, 1.4f);
             Light(l.At, (float)l.Range, (float)l.Energy);
         }
         Mesh(b, inside: true);
@@ -795,9 +821,6 @@ public partial class SiegeMapView : Node3D
                 b.Box("cloth", V(x + side * 0.52, Palace.Upper + 1.9, z), new Vector3(0.05f, 3.2f, 0.75f), true);
                 b.Box("brass", V(x + side * 0.55, Palace.Upper + 3.5, z), new Vector3(0.08f, 0.08f, 0.95f), true);
             }
-        Chandelier(b, 0, Palace.Roof - 0.5, -16.5, 5.2f, 1.7f);
-        Chandelier(b, 0, Palace.Roof - 0.5, 0, 5.2f, 1.7f);
-        Chandelier(b, 0, Palace.Roof - 0.5, 19, 5.6f, 1.6f);
         foreach (double z in new[] { -17.5, -3.5 }) Chandelier(b, 26, Palace.Roof - 0.5, z, 1.6f, 1.2f);
         Chandelier(b, 28, Palace.Upper - 0.5, -1.2, 1.5f, 1);
         Chandelier(b, -26, Palace.Upper - 0.5, -19, 1.3f, 1);

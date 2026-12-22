@@ -39,6 +39,7 @@ public partial class SiegeGame : Node3D
     private MeshInstance3D _mend = null!, _landing = null!;
     /// <summary>By fighter; the player has none.</summary>
     private readonly List<FighterView?> _people = new();
+    private SiegeMapView _castle = null!;
     private readonly List<(Node3D Turn, Node3D Barrel)> _cannons = new();
     private readonly Dictionary<int, MeshInstance3D> _balls = new();
     private readonly List<(MeshInstance3D Line, float Left)> _tracers = new();
@@ -77,7 +78,8 @@ public partial class SiegeGame : Node3D
         AddChild(Vegetation.Create(map, terrain, trees, p => Mathf.Abs(p.X - middle.X) < 72 && p.Z - middle.Z is > -84 and < 84));
         _world = new Node3D { Position = middle + Offset };
         AddChild(_world);
-        _world.AddChild(SiegeMapView.Create(_m.World));
+        _world.AddChild(_castle = SiegeMapView.Create(_m.World));
+        _castle.Follow(_m);
         foreach (var c in _m.Cannons) _cannons.Add(SiegeModels.Cannon(_world, c.At));
         foreach (var f in _m.Fighters)
         {
@@ -132,10 +134,24 @@ public partial class SiegeGame : Node3D
         _m.Hurt += OnHurt;
         _m.Died += OnDied;
         _m.Appeared += id => { if (id == _me) FaceMe(); };
+        _m.OutpostChanged += side =>
+        {
+            Audio.Sfx.Ui(Audio.SoundBank.Horn, -6);
+            _hud.Outpost(side);
+        };
+        _castle.Landed = at =>
+        {
+            float far = at.DistanceTo(_cam.Position);
+            Audio.Sfx.At(_world, Audio.SoundBank.BoomNear, _world.ToGlobal(at), 25, -9, delay: far / 340f);
+            _shake = Mathf.Max(_shake, Mathf.Clamp(0.9f - far / 18, 0, 1));
+            var p = _puffs[_puff++ % _puffs.Length];
+            p.Position = at;
+            p.Restart();
+        };
         _m.World.Changed += (block, fell) =>
         {
             var b = _m.World.Blocks[block];
-            if (!fell) Audio.Sfx.At(_world, Audio.SoundBank.Hammer, _world.ToGlobal(b.Middle.ToGd()), 14);
+            if (!fell && b.Repairable) Audio.Sfx.At(_world, Audio.SoundBank.Hammer, _world.ToGlobal(b.Middle.ToGd()), 14);
         };
         FaceMe();
         Graphics.Apply(this, quality);
@@ -236,6 +252,9 @@ public partial class SiegeGame : Node3D
         Look(dt);
         Guns(dt);
         Marks();
+        FlagMark();
+        if (Me.Body.Velocity.Y > Balance.AwningBounce - 1 && !_flung) Audio.Sfx.At(_world, Audio.SoundBank.Step, _world.ToGlobal(_shown), 8, 2, pitchJitter: 0.1f, maxDistance: 40);
+        _flung = Me.Body.Velocity.Y > Balance.AwningBounce - 1;
         _hud.Tick(dt, _aim);
         if (_m.Winner is { } winner && !_ended && (_overFor += delta) > 1.2)
         {
@@ -370,6 +389,17 @@ public partial class SiegeGame : Node3D
             v -= new Vec3(0, Balance.CannonGravity * step, 0);
         }
         _landing.Position = at.ToGd();
+    }
+
+    private bool _flung;
+
+    /// <summary>Where the flag of the outpost is on the screen, or at its edge.</summary>
+    private void FlagMark()
+    {
+        var at = _m.World.Outpost.At.ToGd() + Vector3.Up * 4.4f;
+        var local = _cam.Transform.AffineInverse() * at;
+        _hud.OutpostAt = local.Z < -0.1f ? _cam.UnprojectPosition(_world.ToGlobal(at)) : null;
+        _hud.OutpostFar = local.Length();
     }
 
     // ───────────── What happens ─────────────
@@ -512,6 +542,29 @@ public partial class SiegeGame : Node3D
                     if (look.Length() < 2) look = Vector3.Forward * 8;
                     await Shot($"r{n++:00}_{r.Key}", eye + Vector3.Up * 1.65f, eye + look + Vector3.Up * 1.3f);
                 }
+            }
+            // Each kind of danger, the ladders and the outpost
+            var flag = _m.World.Outpost.At.ToGd();
+            await Shot("30_outpost", flag + new Vector3(9, 3, 11), flag + new Vector3(0, 2, 0));
+            foreach (var kind in new[] { Stuff.Chandelier, Stuff.Bell, Stuff.Load, Stuff.Awning, Stuff.Powder })
+                foreach (var (k, i) in _m.World.Blocks.Where(k => k.Stuff == kind && k.Middle.X >= -0.1).Take(2).Select((k, i) => (k, i)))
+                {
+                    var p = k.Middle.ToGd() with { Y = (float)(k.Hangs ? _m.Under(k) : k.Min.Y) };
+                    foreach (var way in new[] { new Vector3(2, 0, 8), new Vector3(-2, 0, -8), new Vector3(7, 0, 2), new Vector3(-7, 0, 2), new Vector3(1, 0, 4), new Vector3(-1, 0, -4), new Vector3(4, 0, 1), new Vector3(-4, 0, 1) })
+                    {
+                        var eye = p + way + Vector3.Up * 1.7f;
+                        Vec3 from = new(eye.X, eye.Y, eye.Z), to = k.Middle - from;
+                        if (_m.World.Ray(from, to * (1 / to.Length), to.Length) is not { } seen || seen.Block < 0 || _m.World.Blocks[seen.Block] != k) continue;
+                        await Shot($"3_{kind}{i}", eye, k.Middle.ToGd().Lerp(p + Vector3.Up, 0.3f));
+                        break;
+                    }
+                }
+            int rung = 0;
+            foreach (var l in _m.World.Flights.Where(l => l.Ladder && l.X1 > 0))
+            {
+                var foot = new Vector3((float)(l.X0 + l.X1) / 2, (float)l.Y0, (float)(l.Z0 + l.Z1) / 2);
+                var away = l.Up switch { Climb.North => new Vector3(3, 0, 8), Climb.South => new Vector3(3, 0, -8), Climb.West => new Vector3(6, 0, 3), _ => new Vector3(-6, 0, 3) };
+                await Shot($"3_ladder{rung++}", foot + away + Vector3.Up * 2, foot + Vector3.Up * 3);
             }
             Step(6);
             await Frames(10);
