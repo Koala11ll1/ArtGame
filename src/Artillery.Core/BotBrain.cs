@@ -56,7 +56,8 @@ public sealed class BotBrain
 
         var target = match.Player(_targetId);
         var tp = match.SpotOf(target).Position;
-        var aim = new Vec2(tp.X, tp.Z) + _error;
+        double ranging = Math.Max(0, 1 - match.Time / Balance.BotRangingTime);
+        var aim = new Vec2(tp.X, tp.Z) + _error + _rng.InDisk(Balance.BotRangingError * ranging);
 
         // Wind compensation: aim against the expected drift.
         double dist = (aim - my2).Length;

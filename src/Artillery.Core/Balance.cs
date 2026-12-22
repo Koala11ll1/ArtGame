@@ -211,6 +211,10 @@ public static class Balance
 
     // Bots
     public const double BotFirstShotError = 85;
+    /// <summary>At the start of a match every bot is still ranging in: this much extra error per shot, metres,
+    /// gone after <see cref="BotRangingTime"/> seconds. Without it sharp bots flatten a castle before its owner can do anything.</summary>
+    public const double BotRangingError = 130;
+    public const double BotRangingTime = 75;
     public const double BotThinkMin = 0.6;
     public const double BotThinkMax = 2.2;
 
@@ -222,8 +226,8 @@ public static class Balance
     /// </summary>
     public static readonly IReadOnlyDictionary<BotSkill, BotSkillStats> BotSkills = new Dictionary<BotSkill, BotSkillStats>
     {
-        [BotSkill.Recruit] = new(ErrorDecay: 0.95, Scatter: 160, WindMin: 0.0, WindMax: 0.25, Forget: 0.1, Slack: 4.0),
-        [BotSkill.Easy] = new(ErrorDecay: 0.9, Scatter: 90, WindMin: 0.15, WindMax: 0.5, Forget: 0.08, Slack: 2.5),
+        [BotSkill.Recruit] = new(ErrorDecay: 0.93, Scatter: 125, WindMin: 0.0, WindMax: 0.3, Forget: 0.1, Slack: 3.0),
+        [BotSkill.Easy] = new(ErrorDecay: 0.86, Scatter: 62, WindMin: 0.2, WindMax: 0.55, Forget: 0.08, Slack: 1.8),
         [BotSkill.Normal] = new(ErrorDecay: 0.82, Scatter: 42, WindMin: 0.4, WindMax: 0.7, Forget: 0.08, Slack: 1.2),
         [BotSkill.Hard] = new(ErrorDecay: 0.68, Scatter: 18, WindMin: 0.65, WindMax: 0.95, Forget: 0.02, Slack: 0.4),
         [BotSkill.Veteran] = new(ErrorDecay: 0.55, Scatter: 6, WindMin: 0.8, WindMax: 1.0, Forget: 0.0, Slack: 0.0),
