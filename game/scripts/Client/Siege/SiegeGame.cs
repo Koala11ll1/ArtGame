@@ -577,6 +577,7 @@ public partial class SiegeGame : Node3D
             void Step(double seconds) { for (int i = 0; i < seconds * 60 && _m.Winner == null; i++) _m.Tick(); }
             float M = (float)Palace.Main + 1.65f, U = (float)Palace.Upper + 1.65f;
             _hud.Visible = false;
+            RenderingServer.RenderLoopEnabled = false;
             await Frames(4);
             await Shot("01_front", new(38, 26, 98), new(0, 9, 10), 60);
             if (_m.World is Palace)
@@ -667,12 +668,12 @@ public partial class SiegeGame : Node3D
             // One hole in a tower and one in the stairs
             foreach (var (kind, name) in new[] { (ShapeKind.Round, "24_tower"), (ShapeKind.Flight, "25_stairs") })
             {
-                var parts = Enumerable.Range(0, ruin.Blocks.Count).Where(i => ruin.ShapeOf(i) is { } p && p.Kind == kind && ruin.Blocks[i] is { Strength: > 200, Min.Y: < 3 } b && b.Middle.X > 0 && b.Middle.Z > 0).ToList();
+                var parts = Enumerable.Range(0, ruin.Blocks.Count).Where(i => ruin.ShapeOf(i) is { } p && p.Kind == kind && ruin.Blocks[i] is { Strength: > 200, Min.Y: < 3 } b && b.Middle.X > 0 && b.Middle.Z > 0 && (kind == ShapeKind.Flight || ruin.Rounds[p.Shape].DoorSills.Length > 0)).ToList();
                 if (parts.Count == 0) continue;
                 var k = ruin.Blocks[parts.OrderByDescending(i => kind == ShapeKind.Round ? ruin.Blocks[i].Middle.Z : ruin.ShapeOf(i)!.Value.Sub == 1 ? 1 : 0).First()];
                 ruin.Blast(k.Middle, 900, 1.2);
                 await Seconds(1.5);
-                await Shot(name, k.Middle.ToGd() + new Vector3(2.5f, 2, 7), k.Middle.ToGd());
+                await Shot(name, k.Middle.ToGd() + new Vector3(3.5f, 2, 8), k.Middle.ToGd());
             }
             // Everything to the ground
             foreach (var (from, to) in new[] { (60.0, 20.0), (20, -8), (-8, -60) })

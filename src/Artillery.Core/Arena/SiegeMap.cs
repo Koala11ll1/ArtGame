@@ -133,7 +133,7 @@ public abstract class SiegeMap : ArenaWorld
         if (strength < 0) strength = Balance.StrengthOf(m);
         else if (strength == 0) { Add(new Block(m, new(x0, y0, z0), new(x1, y1, z1))); return; }
         // Paving laid on the ground or on rock is the ground
-        bool lining = m == Stuff.Paving && y1 - y0 < 0.4;
+        bool lining = m == Stuff.Paving && y1 - y0 < 0.4 && (y0 < 0.05 || Blocks.Any(r => r is { Stuff: Stuff.DarkStone, Strength: <= 0 } && r.Max.Y > y0 && r.Max.Y <= y1 && r.Min.X <= x0 && r.Max.X >= x1 && r.Min.Z <= z0 && r.Max.Z >= z1));
         if (strength > 0 || lining) { Add(new Block(m, new(x0, y0, z0), new(x1, y1, z1), strength, wall)); return; }
         // The frame, in panels
         static int Cuts(double size) => size > Balance.PanelSize * 1.25 ? (int)Math.Ceiling(size / Balance.PanelSize) : 1;

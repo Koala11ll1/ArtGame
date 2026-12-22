@@ -20,7 +20,7 @@ public class SiegeRuinTests
     {
         var w = SiegeMap.Create(id);
         // Paving on the ground, and the rock the stronghold stands on with the steps cut in it
-        Assert.All(w.Blocks.Where(b => b.Strength <= 0), b => Assert.True(b.Stuff == Stuff.Paving && b.Size.Y < 0.4 || b.Stuff is Stuff.DarkStone or Stuff.Stair && id == SiegeMapId.Stronghold, $"{b}"));
+        Assert.All(w.Blocks.Where(b => b.Strength <= 0), b => Assert.True(b.Stuff == Stuff.Paving && (b.Max.Y < 0.1 || id == SiegeMapId.Stronghold) || b.Stuff is Stuff.DarkStone or Stuff.Stair && id == SiegeMapId.Stronghold, $"{b}"));
         Assert.Equal(w.Flights.Sum(ArenaWorld.PartsOf) + w.Rounds.Sum(r => ArenaWorld.SectorsOf(r) * ArenaWorld.RowsOf(r)) + w.Spirals.Sum(s => s.Turns * ArenaWorld.PartsPerTurn + 1), w.Blocks.Count(b => b.Shell));
     }
 
