@@ -61,6 +61,15 @@ public static class UiStyle
     }
 
     /// <summary>Merges the game's look for buttons and inputs into the default theme, once at startup.</summary>
+    private static ImageTexture EmptyBox(Color color)
+    {
+        const int size = 16, from = 1, to = 14;
+        var img = Image.CreateEmpty(size, size, false, Image.Format.Rgba8);
+        for (int i = from; i <= to; i++)
+            foreach (var (x, y) in new[] { (i, from), (i, to), (from, i), (to, i) }) img.SetPixel(x, y, color);
+        return ImageTexture.CreateFromImage(img);
+    }
+
     public static void InstallTheme()
     {
         var t = new Theme();
@@ -94,6 +103,9 @@ public static class UiStyle
             t.SetColor("font_pressed_color", type, Text);
             t.SetFontSize("font_size", type, 18);
         }
+        // The engine's own empty box is as dark as our panels: an option that is off looked like no option at all
+        t.SetIcon("unchecked", "CheckBox", EmptyBox(Dim));
+        t.SetIcon("unchecked_disabled", "CheckBox", EmptyBox(new Color(0.4f, 0.4f, 0.4f)));
         foreach (var type in new[] { "LineEdit", "SpinBox" })
         {
             t.SetStylebox("normal", type, Btn(new Color(0, 0, 0, 0.55f), Border));

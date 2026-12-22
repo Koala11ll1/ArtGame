@@ -76,6 +76,12 @@ public partial class RuinModel : Node3D
         _job = Task.Run(() => Broken(still));
     }
 
+    /// <summary>The engine must not shut down under a mesh that is still being built: that crashes the game on the way out.</summary>
+    public override void _ExitTree()
+    {
+        if (_job != null) Task.WaitAny(_job);
+    }
+
     private ArrayMesh Broken(CastleRuins ruins)
     {
         var cut = _whole.Cut((min, max) => Clear(ruins, min, max), p => Gone(ruins, p));

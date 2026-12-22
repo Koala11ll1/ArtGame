@@ -30,7 +30,9 @@ public class NetTests
         var dmg = (EventMsg)NetCodec.Decode(RoundTrip(new EventMsg(new BaseDamaged(1, 0, 70, 570, 349))));
         Assert.Equal(349, ((BaseDamaged)dmg.Event).WallHpLeft);
         RoundTrip(new SnapshotMsg(m.TakeSnapshot(0)));
-        RoundTrip(new Hello("Влад", NetCodec.Protocol, 77));
+        RoundTrip(new Hello("Влад", NetCodec.Protocol, 77, "замок"));
+        RoundTrip(new KickPlayer("Влад"));
+        RoundTrip(new PeopleMsg(new[] { "A", "Б" }));
         RoundTrip(new SetProfile("Влад", Team.Green, new PlayerLook(CamoStyle.Night, HatStyle.Boonie, KitStyle.Scarf, StoneStyle.RedBrick, RoofStyle.Blue, TowerStyle.Flat, BannerStyle.Halves)));
         RoundTrip(new SetUpMatch(new MapStyle(Biome.Mountains, DayTime.Day), BotSkill.Hard));
         RoundTrip(new StartRequest());
@@ -94,11 +96,11 @@ public class NetTests
 
         public Net(int fillTo = 6) => Server = new ServerSession("test", fillTo, () => 4242, new Rng(1).NextULong);
 
-        public ClientSession Join(int peer, string name, ulong rejoinKey = 0)
+        public ClientSession Join(int peer, string name, ulong rejoinKey = 0, string password = "", string address = "")
         {
-            var c = new ClientSession(name, rejoinKey);
+            var c = new ClientSession(name, rejoinKey, password);
             Clients[peer] = c;
-            Server.Connect(peer);
+            Server.Connect(peer, address);
             Pump();
             return c;
         }
@@ -112,9 +114,9 @@ public class NetTests
 
         public void Pump()
         {
-            foreach (var (peer, c) in Clients)
+            foreach (var (peer, c) in Clients.ToList())
                 foreach (var m in c.TakeOutgoing())
-                    Server.Receive(peer, NetCodec.Decode(NetCodec.Encode(m)));
+                    Server.Receive(peer, NetCodec.Encode(m));
             foreach (var (peer, m) in Server.TakeOutgoing())
             {
                 Log.Add((peer, m));
@@ -719,6 +721,7 @@ public class LanDiscoveryTests
     {
         var s = new LanServer("Влад | сервер", 3, 7777, true);
         Assert.Equal(s with { Name = "Влад | сервер" }, LanDiscovery.Parse(LanDiscovery.Answer(s)));
+        Assert.True(LanDiscovery.Parse(LanDiscovery.Answer(s with { Locked = true }))!.Locked);
         Assert.True(LanDiscovery.IsProbe(LanDiscovery.Probe()));
         Assert.Null(LanDiscovery.Parse(new byte[] { 1, 2, 3 }));
         Assert.Null(LanDiscovery.Parse(System.Text.Encoding.UTF8.GetBytes("NIGHTART!0|7777|1|0|x")));

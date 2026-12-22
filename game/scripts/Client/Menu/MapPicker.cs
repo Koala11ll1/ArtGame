@@ -27,7 +27,7 @@ public sealed class MapPicker
     }
 
     /// <summary>A row of toggle buttons, one per enum value; calls <paramref name="changed"/> on a new pick.</summary>
-    public static HBoxContainer Choice<TEnum>(TEnum value, Func<TEnum, string> name, Action<TEnum> changed, int width = 120)
+    public static HBoxContainer Choice<TEnum>(TEnum value, Func<TEnum, string> name, Action<TEnum> changed, int width = 120, params TEnum[] except)
         where TEnum : struct, Enum
     {
         var row = new HBoxContainer();
@@ -35,6 +35,7 @@ public sealed class MapPicker
         var group = new ButtonGroup();
         foreach (var v in Enum.GetValues<TEnum>())
         {
+            if (Array.IndexOf(except, v) >= 0) continue;
             var b = Toggle(name(v), group, v.Equals(value), () => changed(v));
             b.CustomMinimumSize = new Vector2(width, 36);
             row.AddChild(b);
@@ -45,6 +46,8 @@ public sealed class MapPicker
     public static string SkillName(BotSkill s) => T($"skill.{s}");
 
     public static string ModeName(GameMode m) => T($"mode.{m}");
+
+    public static string SiegeMapName(SiegeMapId m) => T($"siegemap.{m}");
 
     public static string BiomeName(Biome b) => T($"biome.{b}");
     public static string TimeName(DayTime t) => T($"daytime.{t}");
@@ -57,7 +60,7 @@ public sealed class MapPicker
         Changed?.Invoke(s);
     }
 
-    private static Button Toggle(string text, ButtonGroup group, bool on, Action pressed)
+    internal static Button Toggle(string text, ButtonGroup group, bool on, Action pressed)
     {
         var b = new Button
         {

@@ -43,13 +43,13 @@ public partial class PhotoCamera : Camera3D
     public override void _Process(double delta)
     {
         var move = Vector3.Zero;
-        if (Input.IsKeyPressed(Key.W)) move -= Basis.Z;
-        if (Input.IsKeyPressed(Key.S)) move += Basis.Z;
-        if (Input.IsKeyPressed(Key.A)) move -= Basis.X;
-        if (Input.IsKeyPressed(Key.D)) move += Basis.X;
-        if (Input.IsKeyPressed(Key.E)) move += Vector3.Up;
-        if (Input.IsKeyPressed(Key.Q)) move -= Vector3.Up;
-        Position += move.Normalized() * (float)delta * (Input.IsKeyPressed(Key.Shift) ? 80f : 15f);
+        if (Controls.Down(Act.Forward)) move -= Basis.Z;
+        if (Controls.Down(Act.Back)) move += Basis.Z;
+        if (Controls.Down(Act.Left)) move -= Basis.X;
+        if (Controls.Down(Act.Right)) move += Basis.X;
+        if (Input.IsPhysicalKeyPressed(Key.E)) move += Vector3.Up;
+        if (Input.IsPhysicalKeyPressed(Key.Q)) move -= Vector3.Up;
+        Position += move.Normalized() * (float)delta * (Controls.Down(Act.Fast) ? 80f : 15f);
     }
 
     // _Input, not _UnhandledInput: nothing else may act on keys or the mouse while the photo is being framed.
@@ -57,11 +57,8 @@ public partial class PhotoCamera : Camera3D
     {
         if (e is InputEventMouseMotion m)
             Rotation = new Vector3(Mathf.Clamp(Rotation.X - m.Relative.Y * 0.003f, -1.5f, 1.5f), Rotation.Y - m.Relative.X * 0.003f, 0);
-        else if (e is InputEventKey { Pressed: true, Echo: false } k)
-        {
-            if (k.Keycode is Key.P or Key.Escape) Close();
-            else if (k.Keycode == Key.F12) Save();
-        }
+        else if (e is InputEventKey { Pressed: true, Keycode: Key.Escape } || Controls.Pressed(e, ActGroup.Gun) == Act.Photo) Close();
+        else if (Controls.Pressed(e, ActGroup.Gun) == Act.Screenshot) Save();
         GetViewport().SetInputAsHandled();
     }
 

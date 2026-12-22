@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Artillery.Core;
 using Godot;
 using NightArtillery.Server;
@@ -91,6 +92,18 @@ public partial class TacticalMap : Control
         }
     }
 
+    /// <summary>Set: the next click picks the circle this squad goes to.</summary>
+    public SquadKind? Pick;
+    public System.Action<SquadKind, int>? Picked;
+
+    /// <summary>The living enemy whose circle is under this point of the map.</summary>
+    private PlayerState? EnemyUnder(Vector2 p)
+    {
+        var m = _host.Match;
+        return m.Players.FirstOrDefault(x => x.Alive && !m.AreAllies(_me, x.Id)
+            && (m.Map.Spots[x.SpotIndex].CircleCenter - new Vec2(p.X, p.Y)).Length < Balance.CircleRadius * 1.4);
+    }
+
     public System.Func<bool> CanAim = () => true;
 
     private float PixelsPerMeter => Mathf.Min(Size.X, Size.Y) * 0.92f / (float)Balance.MapSize * _zoom;
@@ -117,7 +130,15 @@ public partial class TacticalMap : Control
             else if (mb.ButtonIndex == MouseButton.Left && mb.Pressed)
             {
                 var p = ToMap(mb.Position);
-                if (mb.ShiftPressed && MarkPlaced != null) MarkPlaced(new Vec2(p.X, p.Y));
+                if (Pick is { } kind)
+                {
+                    if (EnemyUnder(p) is { } enemy)
+                    {
+                        Pick = null;
+                        Picked?.Invoke(kind, enemy.SpotIndex);
+                    }
+                }
+                else if (mb.ShiftPressed && MarkPlaced != null) MarkPlaced(new Vec2(p.X, p.Y));
                 else if (CanAim()) _aim.AimAt(new Vec2(p.X, p.Y));
             }
             AcceptEvent();
@@ -188,6 +209,13 @@ public partial class TacticalMap : Control
             if (!_mini) DrawString(font, cc + new Vector2(-40, -(float)Balance.CircleRadius * ppm - 8), $"{p.Name}  {p.Hp:0}", HorizontalAlignment.Left, -1, 16, ally ? UiStyle.Good : new Color(1f, 0.6f, 0.5f));
         }
 
+        if (Pick != null && EnemyUnder(ToMap(GetLocalMousePosition())) is { } under)
+        {
+            var c = m.Map.Spots[under.SpotIndex].CircleCenter;
+            DrawArc(ToScreen(c.X, c.Z), (float)Balance.CircleRadius * ppm + 5, 0, Mathf.Tau, 64, UiStyle.Good, 4, true);
+        }
+        DrawSquads(m, font, ppm);
+
         // Own hits
         foreach (var (pos, time, radius) in _hits)
         {
@@ -240,13 +268,32 @@ public partial class TacticalMap : Control
 
         // Title, legend, scale bar
         DrawString(font, new Vector2(30, 46), T("map.title"), HorizontalAlignment.Left, -1, 26, UiStyle.Accent);
-        DrawString(font, new Vector2(30, 72), T("map.hint") + (MarkPlaced != null ? " · " + T("map.hint_mark") : ""), HorizontalAlignment.Left, -1, 15, UiStyle.Dim);
+        DrawString(font, new Vector2(30, 72), (Pick is { } q ? T("squad.pick", T(Balance.Squad(q).Key)) : T("map.hint")) + (Pick == null && MarkPlaced != null ? " · " + T("map.hint_mark") : ""), HorizontalAlignment.Left, -1, Pick == null ? 15 : 22, Pick == null ? UiStyle.Dim : UiStyle.Good);
         float bar = 500 * ppm;
         var bl = new Vector2(30, Size.Y - 40);
         DrawLine(bl, bl + new Vector2(bar, 0), UiStyle.Text, 2);
         DrawLine(bl, bl - new Vector2(0, 8), UiStyle.Text, 2);
         DrawLine(bl + new Vector2(bar, 0), bl + new Vector2(bar, -8), UiStyle.Text, 2);
         DrawString(font, bl + new Vector2(0, -14), Localization.T("unit.m_value", 500), HorizontalAlignment.Left, -1, 14, UiStyle.Text);
+    }
+
+    /// <summary>Squads as diamonds with the men left; own and allied ones with the way ahead.</summary>
+    private void DrawSquads(MatchState m, Font font, float ppm)
+    {
+        foreach (var q in m.VisibleSquads(_me))
+        {
+            bool friendly = m.AreAllies(_me, q.OwnerId);
+            var colour = q.OwnerId == _me ? UiStyle.Accent : friendly ? UiStyle.Good : UiStyle.Danger;
+            var at = ToScreen(q.Position.X, q.Position.Z);
+            if (friendly && q.SpotIndex >= 0 && q.State is SquadState.Riding or SquadState.Marching)
+            {
+                var c = m.Map.Spots[q.SpotIndex].CircleCenter;
+                DrawDashedLine(at, ToScreen(c.X, c.Z), new Color(colour, 0.6f), _mini ? 1 : 2, _mini ? 4 : 9);
+            }
+            float s = _mini ? 5 : 9;
+            DrawColoredPolygon([at + new Vector2(0, -s), at + new Vector2(s, 0), at + new Vector2(0, s), at + new Vector2(-s, 0)], colour);
+            if (!_mini) DrawString(font, at + new Vector2(s + 4, 6), q.MenLeft.ToString(), HorizontalAlignment.Left, -1, 16, colour);
+        }
     }
 
     private void DrawDashedCircle(Vector2 c, float r, Color color)

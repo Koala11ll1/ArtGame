@@ -22,3 +22,6 @@ public sealed record RestockIntent : Intent;
 /// <summary>The player, on foot, took a crate in the depot / put it down at the gun.</summary>
 public sealed record TakeCrateIntent : Intent;
 public sealed record PlaceCrateIntent : Intent;
+public sealed record HireSquadIntent(SquadKind Kind, int SpotIndex) : Intent;
+/// <summary>The squad turns back and is dismissed once home.</summary>
+public sealed record RecallSquadIntent(int SquadId) : Intent;

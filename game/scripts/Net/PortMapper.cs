@@ -68,9 +68,9 @@ public sealed class PortMapper
     }
 
     private static bool Map(Upnp u, int port) =>
-        u.AddPortMapping(port, port, "Night Artillery", "UDP", LeaseSeconds) == (int)Upnp.UpnpResult.Success
+        u.AddPortMapping(port, port, "Undershot", "UDP", LeaseSeconds) == (int)Upnp.UpnpResult.Success
         // Some routers accept only permanent mappings
-        || u.AddPortMapping(port, port, "Night Artillery", "UDP", 0) == (int)Upnp.UpnpResult.Success;
+        || u.AddPortMapping(port, port, "Undershot", "UDP", 0) == (int)Upnp.UpnpResult.Success;
 
     private void Renew(Upnp u, int port)
     {

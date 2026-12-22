@@ -162,7 +162,7 @@ public partial class MuzzleFlash : Node3D
     private float _length;
     private ShaderMaterial _glow = null!;
 
-    public static MuzzleFlash Create(WeaponId weapon, Vector3 axis)
+    public static MuzzleFlash Create(WeaponId weapon, Vector3 axis, float size = 1)
     {
         var (scale, length, tint) = weapon switch
         {
@@ -171,6 +171,7 @@ public partial class MuzzleFlash : Node3D
             WeaponId.RocketLauncher => (.83f, 4.8f, new Color(1,.88f,.63f)),
             _ => (.95f, 1.65f, new Color(1,.68f,.27f))
         };
+        scale *= size;
         var f = new MuzzleFlash { _axis = axis, _length = length, _glow = Materials.Fx(tint, 8) };
         f._light = new OmniLight3D { LightColor = new Color(1f, 0.7f, 0.35f), LightEnergy = 22f * scale, OmniRange = 30f * scale };
         f.AddChild(f._light);
@@ -309,7 +310,7 @@ public partial class Explosion : Node3D
         ((ShaderMaterial)_shock.MaterialOverride).SetShaderParameter("intensity", 2.4f * (1 - shock) * (1 - shock));
     }
 
-    private static int Budget(int amount) => Graphics.Current switch
+    private static int Budget(int amount) => Graphics.Effects switch
     {
         GraphicsQuality.Low => Mathf.Max(3, amount / 3),
         GraphicsQuality.Medium => amount * 2 / 3,

@@ -22,6 +22,7 @@ public partial class MatchHost : Node
     {
         var host = new MatchHost { Name = "MatchHost" };
         host.Match = new MatchState(seed, slots, style, botSkill, mode);
+        host.Match.Map.PreparePaths();
         return host;
     }
 

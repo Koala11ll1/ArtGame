@@ -456,6 +456,21 @@ public class BotSkillTests
     }
 
     [Fact]
+    public void SharpBotsLeaveTimeToSettleIn()
+    {
+        var slots = Enumerable.Range(0, 6).Select(i => new PlayerSlot($"B{i}", true)).ToList();
+        var first = new List<double>();
+        for (ulong seed = 1; seed <= 9; seed++)
+        {
+            var m = new MatchState(seed, slots, default, BotSkill.Veteran);
+            while (!m.IsOver && !m.Events.Any(e => e is BaseDestroyed)) { m.ClearEvents(); m.Tick(); }
+            first.Add(m.Time);
+        }
+        first.Sort();
+        Assert.True(first[4] > 45, $"median first loss {first[4]:0} s");
+    }
+
+    [Fact]
     public void BotsThatReplaceLeaversUseTheMatchSkill()
     {
         var m = new MatchState(3, new[] { new PlayerSlot("A", false), new PlayerSlot("B", true) }, default, BotSkill.Easy);

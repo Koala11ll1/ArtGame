@@ -9,6 +9,8 @@ public partial class Soldier
     internal static readonly string[] Arms = { "Alder", "Kite", "Badger", "Finch", "Dusk" };
     private static readonly Dictionary<string, PackedScene> Armoury = new();
     internal bool Armed, Crate;
+    /// <summary>The siege gives its fighters their own rifle: no second one on the back.</summary>
+    internal bool OwnRifle;
     internal float? EarCover;
     internal (Vector3 Left, Vector3 Right)? WorkHands;
     private Node3D _weapon = null!, _mag = null!, _bolt = null!;
@@ -99,6 +101,11 @@ public partial class Soldier
 
     private void PoseWeapon(in Pose p)
     {
+        if (OwnRifle)
+        {
+            _weapon.Visible = _harness.Visible = false;
+            return;
+        }
         var spine = Frame(Joint.Torso);
         bool cover = p.LShoulder > 100 && p.LElbow > 95;
         bool ready = Armed && !Crate && !cover;

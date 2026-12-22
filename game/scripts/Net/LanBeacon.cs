@@ -27,7 +27,7 @@ public partial class LanBeacon : Node
             var data = _udp.GetPacket();
             if (!LanDiscovery.IsProbe(data)) continue;
             var answer = LanDiscovery.Answer(new LanServer(server.ServerName, server.HumanCount, _net.Port,
-                server.Current == ServerSession.Phase.Match));
+                server.Current == ServerSession.Phase.Match, server.Password.Length > 0));
             _udp.SetDestAddress(_udp.GetPacketIP(), _udp.GetPacketPort());
             _udp.PutPacket(answer);
         }

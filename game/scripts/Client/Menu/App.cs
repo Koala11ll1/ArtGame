@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Artillery.Core;
 using Godot;
@@ -6,6 +7,9 @@ using NightArtillery.Net;
 using static NightArtillery.Client.Localization;
 
 namespace NightArtillery.Client;
+
+/// <summary>A siege against bots: where the player stands, and who else is there.</summary>
+public sealed record SiegePlan(SiegeSide Side, int Group, SiegeMapId Map, MapStyle Style, BotSkill Skill, SiegeBotCount Bots);
 
 /// <summary>
 /// Root node: loads settings, then shows the main menu or, when the command line asks for it, starts a match at once.
@@ -20,7 +24,7 @@ public partial class App : Node
     public GameArgs Cli => _cli;
 
     /// <summary>A dev run that drives itself (screenshots, previews).</summary>
-    public bool Scripted => _cli.ScreenshotDir != null || _cli.PreviewDir != null || _cli.UiShotsDir != null;
+    public bool Scripted => _cli.ScreenshotDir != null || _cli.PreviewDir != null || _cli.UiShotsDir != null || _cli.SiegeShotsDir != null || _cli.Film != null;
 
     public override void _Ready()
     {
@@ -33,6 +37,9 @@ public partial class App : Node
         Localization.Install(_cli.Locale);
         UiStyle.InstallTheme();
         Audio.Sfx.Install(this, Settings);
+        Settings.ApplyMicrophone();
+        AddChild(Audio.VoiceChat.Create(Settings));
+        Audio.VoiceChat.Instance!.Tone = _cli.Tone;
         if (_cli.ExportSoundsDir != null)
         {
             Audio.SoundBank.Export(_cli.ExportSoundsDir);
@@ -51,12 +58,18 @@ public partial class App : Node
         }
 
         bool scripted = Scripted;
-        if (!scripted) Settings.ApplyWindow();
+        if (!scripted)
+        {
+            Settings.ApplyWindow();
+            if (_cli.BenchmarkFile != null) Graphics.ApplyPace(VSync.Off, 0); // nothing may hold the numbers down
+            else Graphics.ApplyPace(Settings.VSync, Settings.FpsLimit);
+        }
 
         if (_cli.PreviewDir != null) Swap(ModelPreview.Create(_cli.PreviewDir));
         else if (_cli.UiShotsDir != null) _ = UiShots.Run(this, _cli.UiShotsDir);
-        else if (_cli.HostFromCli) HostGame(_cli.Name, _cli.Port, _cli.FillTo, _cli.Style);
-        else if (_cli.Connect != null && LanDiscovery.ParseAddress(_cli.Connect) is { } a) JoinGame(a.Host, a.Port, _cli.Name);
+        else if (_cli.Siege is { } side) StartSiege(new SiegePlan(side, 0, _cli.SiegeMap ?? Settings.SiegeMap, _cli.Style, BotSkill.Normal, default));
+        else if (_cli.HostFromCli) HostGame(_cli.Name, _cli.Port, _cli.FillTo, _cli.Style, _cli.Password);
+        else if (_cli.Connect != null && LanDiscovery.ParseAddress(_cli.Connect) is { } a) JoinGame(a.Host, a.Port, _cli.Name, _cli.Password);
         else if (_cli.StartsMatch) StartMatch(_cli);
         else
         {
@@ -128,27 +141,96 @@ public partial class App : Node
     // ───────────── Network ─────────────
 
     /// <summary>Starts a server in this game and opens the lobby as its host.</summary>
-    public Error HostGame(string name, int port, int fillTo, MapStyle style)
+    public Error HostGame(string name, int port, int fillTo, MapStyle style, string password = "")
     {
         var err = Net.Host(name, port, fillTo);
         if (err != Error.Ok) return err;
-        Net.Server!.SetStyle(style);
+        Net.Server!.Password = password;
+        Net.Server.SetStyle(style);
         Net.Server.SetBotSkill(Settings.BotSkill);
         Net.Server.SetMode(_cli.HostFromCli ? _cli.Mode : Settings.Mode);
+        Net.Server.SetSiegeMap(_cli.SiegeMap ?? Settings.SiegeMap);
+        if (!_cli.HostFromCli) Net.Server.SetSiegeBots(Settings.SiegeBots);
         Follow(Net.Client!);
+        if (!_cli.HostFromCli) Net.Client!.Send(new JoinGroup(Settings.SiegeSide, Settings.SiegeGroup));
         Swap(LobbyScreen.Create(this));
         return Error.Ok;
     }
 
-    public void JoinGame(string host, int port, string name)
+    /// <summary>The lobby of a siege against bots only, as it was left last time.</summary>
+    public void OpenSiegeLobby()
     {
-        if (Net.Join(host, port, name, Settings.RejoinKey) != Error.Ok)
+        Net.HostLocal(Settings.Name);
+        var server = Net.Server!;
+        server.SetStyle(Settings.Style);
+        server.SetBotSkill(Settings.BotSkill);
+        server.SetMode(GameMode.Siege);
+        server.SetSiegeMap(Settings.SiegeMap);
+        server.SetSiegeBots(Settings.SiegeBots);
+        Follow(Net.Client!);
+        Net.Client!.Send(new JoinGroup(Settings.SiegeSide, Settings.SiegeGroup));
+        Swap(LobbyScreen.Create(this));
+    }
+
+    /// <summary>Keys that servers gave us in place of our own, which someone else there already used (one account twice).</summary>
+    private readonly System.Collections.Generic.Dictionary<string, ulong> _givenKeys = new();
+
+    public void JoinGame(string host, int port, string name, string password = "")
+    {
+        Settings.Save(); // the secret behind the key must outlive a crash
+        ulong own = Settings.SeatKey(host, port);
+        string server = $"{host}:{port}";
+        if (Net.Join(host, port, name, _givenKeys.GetValueOrDefault(server, own), password) != Error.Ok)
         {
             ShowMenu(T("net.failed"));
             return;
         }
-        Follow(Net.Client!);
-        Swap(LobbyScreen.Create(this, $"{host}:{port}"));
+        var client = Net.Client!;
+        Follow(client);
+        client.MatchStarted += () =>
+        {
+            if (client.RejoinKey == own) _givenKeys.Remove(server);
+            else _givenKeys[server] = client.RejoinKey;
+        };
+        client.RejectedByServer += () => Callable.From(() =>
+        {
+            if (client.Reason is RejectReason.NeedPassword or RejectReason.WrongPassword) AskPassword(host, port, name);
+        }).CallDeferred();
+        Swap(LobbyScreen.Create(this, server));
+    }
+
+    private void AskPassword(string host, int port, string name)
+    {
+        if (_current is not MainMenu menu) return;
+        var ask = new ConfirmationDialog { Title = T("mp.password"), OkButtonText = T("mp.connect"), CancelButtonText = T("mp.cancel") };
+        var col = new VBoxContainer();
+        col.AddChild(UiStyle.Label(T("mp.password_ask", $"{host}:{port}"), 18, UiStyle.Text));
+        var field = new LineEdit { MaxLength = NetCodec.MaxPasswordLength, CustomMinimumSize = new Vector2(380, 0) };
+        col.AddChild(field);
+        ask.AddChild(col);
+        ask.RegisterTextEnter(field);
+        ask.Confirmed += () => JoinGame(host, port, name, field.Text);
+        menu.AddChild(ask);
+        ask.PopupCentered();
+        field.GrabFocus();
+    }
+
+    /// <summary>The leader sends someone away, after a question: a slip of the mouse would cost them half an hour.</summary>
+    public void AskKick(Node over, string player, Action? done = null)
+    {
+        var client = Net.Client;
+        var ask = new ConfirmationDialog
+        {
+            Title = T("kick.title"), DialogText = T("kick.ask", player, (int)(ServerSession.KickBan / 60)), DialogAutowrap = true,
+            OkButtonText = T("kick.do"), CancelButtonText = T("mp.cancel"), ProcessMode = ProcessModeEnum.Always,
+        };
+        ask.Confirmed += () =>
+        {
+            client?.Send(new KickPlayer(player));
+            done?.Invoke();
+        };
+        over.AddChild(ask);
+        ask.PopupCentered(new Vector2I(520, 180));
     }
 
     /// <summary>Switches screens as the server moves the client between the lobby and matches.</summary>
@@ -158,12 +240,17 @@ public partial class App : Node
         bool Current() => Net.Client == client;
         client.MatchStarted += () => Callable.From(() =>
         {
-            if (!Current() || client.Match == null) return;
+            if (!Current()) return;
+            if (client.Siege is { } siege)
+            {
+                GD.Print($"Siege started: you are {siege.SeatOf(client.LocalId)}");
+                Swap(Siege.SiegeGame.CreateOnline(this, client));
+                return;
+            }
+            if (client.Match == null) return;
             GD.Print($"Match started: {client.Match.Players.Count} players, you are #{client.LocalId}");
-            Settings.RejoinKey = client.RejoinKey;
-            Settings.Save();
             var args = ArgsFromSettings();
-            args.TreeDensity = _cli.TreeDensity;
+            args.Graphics = args.Graphics with { Trees = _cli.Graphics.Trees };
             Swap(Main.CreateOnline(args, this, client));
         }).CallDeferred();
         client.LobbyChanged += () => Callable.From(() =>
@@ -175,12 +262,14 @@ public partial class App : Node
                 client.SetReady(true);
                 if (_cli.Crew != null && l.You >= 0 && l.Players[l.You].CrewOf != _cli.Crew && l.Players.Any(p => p.Name == _cli.Crew))
                     client.Send(new JoinCrew(_cli.Crew));
+                if (_cli.Group is { } g && l.You >= 0 && (l.Players[l.You].Side, l.Players[l.You].Group) != g) client.Send(new JoinGroup(g.Side, g.Group));
                 if (l.Players.Length > 1 && l.Players[l.You].IsLeader && l.Problem() == StartProblem.None) client.Send(new StartRequest());
             }
             if (_current is not LobbyScreen) Swap(LobbyScreen.Create(this));
         }).CallDeferred();
         client.RejectedByServer += () => Callable.From(() =>
         {
+            GD.Print($"Turned away: {client.Reason}");
             if (Current()) ShowMenu(T($"reject.{client.Reason}"));
         }).CallDeferred();
     }
@@ -188,7 +277,7 @@ public partial class App : Node
     private void RunDedicated()
     {
         Engine.MaxFps = 60; // nothing to draw; don't burn a CPU core
-        string name = _cli.Name == "Vlad" ? "Night Artillery" : _cli.Name;
+        string name = _cli.Name == "Vlad" ? "Undershot" : _cli.Name;
         var err = Net.RunDedicated(name, _cli.Port, _cli.FillTo);
         if (err != Error.Ok)
         {
@@ -197,9 +286,11 @@ public partial class App : Node
             return;
         }
         if (_cli.PublicAddress != null) (Net.Public, Net.PublicAddress) = (true, _cli.PublicAddress);
-        Net.Server!.SetStyle(_cli.Style);
+        Net.Server!.Password = _cli.Password;
+        Net.Server.SetStyle(_cli.Style);
         Net.Server.SetBotSkill(_cli.BotSkill);
         Net.Server.SetMode(_cli.Mode);
+        Net.Server.SetSiegeMap(_cli.SiegeMap ?? default);
         GD.Print($"Dedicated server \"{name}\" on UDP {_cli.Port}, bots ({_cli.BotSkill}) fill up to {_cli.FillTo} players, map {_cli.Style.Biome}, {_cli.Style.Time}.");
         GD.Print($"Same network: {string.Join(", ", NetNode.LocalAddresses())}. Whoever joins first leads the lobby and starts the match.");
     }
@@ -207,6 +298,18 @@ public partial class App : Node
     public void StartMatch(GameArgs args)
     {
         Swap(Main.Create(args.Copy(), this));
+    }
+
+    /// <summary>The first-person siege against bots. The rules run right here, without the lobby's server, so it can be paused.</summary>
+    public void StartSiege(SiegePlan plan)
+    {
+        Net.Stop();
+        if (_cli.Siege == null) // not a dev run
+        {
+            (Settings.SiegeSide, Settings.SiegeGroup, Settings.SiegeMap, Settings.Style, Settings.BotSkill, Settings.SiegeBots) = (plan.Side, plan.Group, plan.Map, plan.Style, plan.Skill, plan.Bots);
+            Settings.Save();
+        }
+        Swap(Siege.SiegeGame.Create(this, plan, GameArgs.NewSeed(), _cli.SiegeShotsDir));
     }
 
     /// <summary>Match setup from the saved settings (menu's "new game").</summary>

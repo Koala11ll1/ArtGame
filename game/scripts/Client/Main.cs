@@ -8,11 +8,14 @@ using static NightArtillery.Client.Localization;
 
 namespace NightArtillery.Client;
 
+/// <summary>Which match of bots, whose eyes, from which tick and for how long.</summary>
+public sealed record SiegeFilm(ulong Seed, int Fighter, int From, double Seconds);
+
 /// <summary>
 /// Match setup. Defaults come from the saved <see cref="Settings"/>; the command line overrides them:
 /// -- --seed 42 --bots 5 --name Vlad --map desert|forest|mountains --time day|night
 /// --difficulty recruit|easy|normal|hard|veteran --lang en --no-volumetric --trees 0.5
-/// --mode battle|waves --play --screenshots DIR --preview DIR.
+/// --siege defence|attack (first person) --siege-map palace|monastery|kasbah|stronghold|town --mode battle|waves --play --screenshots DIR --preview DIR.
 /// Any of --seed, --bots, --name, --play, --screenshots, --preview skips the main menu and starts the match at once.
 /// </summary>
 public sealed class GameArgs
@@ -27,28 +30,42 @@ public sealed class GameArgs
     public GameMode Mode;
     public string Name = "Vlad";
     public string Locale = "uk";
-    public bool VolumetricFog = true;
-    public float TreeDensity = 1f;
-    public GraphicsQuality Quality = GraphicsQuality.High;
+    public GraphicsOptions Graphics = GraphicsOptions.Preset(GraphicsQuality.High);
     /// <summary>Dev and players: run the fixed benchmark, write the result to this file and quit.</summary>
     public string? BenchmarkFile;
     public string? ScreenshotDir;
+    /// <summary>Only this part of the screenshot tour ("squads").</summary>
+    public string? ShotsOnly;
     public string? PreviewDir;
     /// <summary>Dev: render the menus to PNG files and quit.</summary>
     public string? UiShotsDir;
     /// <summary>Dev: write every synthesized sound to a WAV file and quit.</summary>
     public string? ExportSoundsDir;
     public bool StartsMatch;
+    /// <summary>Start the first-person siege on this side at once.</summary>
+    public SiegeSide? Siege;
+    /// <summary>Which map of the siege; null = as in the settings.</summary>
+    public SiegeMapId? SiegeMap;
+    /// <summary>Dev: render the siege castle to PNG files and quit.</summary>
+    public string? SiegeShotsDir;
+    /// <summary>Dev: watch a siege of bots only through the eyes of one of them, then quit. For --write-movie.</summary>
+    public SiegeFilm? Film;
     // Multiplayer (command line)
     /// <summary>Run a headless dedicated server.</summary>
     public bool Server;
     public string? PublicAddress;
     public int Port = LanDiscovery.DefaultGamePort;
     public int FillTo = 6;
+    /// <summary>Password of the server being run or joined.</summary>
+    public string Password = "";
     /// <summary>Join this server at once ("ip:port").</summary>
     public string? Connect;
     /// <summary>Dev: mark ready in the lobby by itself (network tests).</summary>
     public bool AutoReady;
+    /// <summary>Dev: side and group to join in the lobby of a siege, D1–D4 or A1–A4.</summary>
+    public (SiegeSide Side, int Group)? Group;
+    /// <summary>Dev: a tone in place of the microphone.</summary>
+    public bool Tone;
     /// <summary>Dev: join this player's gun crew in the lobby.</summary>
     public string? Crew;
     /// <summary>Dev: team to join in the lobby.</summary>
@@ -59,8 +76,8 @@ public sealed class GameArgs
 
     public static GameArgs FromSettings(Settings s) => new()
     {
-        Name = s.Name, Bots = s.Bots, Locale = s.Locale, VolumetricFog = s.VolumetricFog, TreeDensity = s.TreeDensity, Quality = s.Quality,
-        RandomSeed = s.RandomSeed, Seed = s.RandomSeed ? NewSeed() : s.Seed, Style = s.Style, BotSkill = s.BotSkill, Mode = s.Mode, Look = s.Look,
+        Name = s.Name, Bots = s.Bots, Locale = s.Locale, Graphics = s.Graphics,
+        RandomSeed = s.RandomSeed, Seed = s.RandomSeed ? NewSeed() : s.Seed, Style = s.Style, BotSkill = s.BotSkill, Mode = s.Mode == GameMode.Siege ? GameMode.Battle : s.Mode, Look = s.Look,
     };
 
     public static ulong NewSeed() => (ulong)Random.Shared.Next(1, 1_000_000);
@@ -88,23 +105,34 @@ public sealed class GameArgs
                 case "--crew": g.Crew = Next(); break;
                 case "--time": if (MapStyle.TryParseTime(Next(), out var time)) g.Style = g.Style with { Time = time }; break;
                 case "--lang": g.Locale = Next(); break;
-                case "--no-volumetric": g.VolumetricFog = false; break;
-                case "--trees": g.TreeDensity = Math.Clamp(float.Parse(Next(), System.Globalization.CultureInfo.InvariantCulture), 0f, 4f); break;
-                case "--quality": if (Enum.TryParse<GraphicsQuality>(Next(), true, out var q) && Enum.IsDefined(q)) g.Quality = q; break;
+                case "--no-volumetric": g.Graphics = g.Graphics with { Fog = false }; break;
+                case "--trees": g.Graphics = g.Graphics with { Trees = Math.Clamp(float.Parse(Next(), System.Globalization.CultureInfo.InvariantCulture), 0f, 4f) }; break;
+                case "--quality": if (Enum.TryParse<GraphicsQuality>(Next(), true, out var q) && Enum.IsDefined(q)) g.Graphics = GraphicsOptions.Preset(q) with { Fog = g.Graphics.Fog, Trees = g.Graphics.Trees }; break;
                 case "--benchmark":
                     g.BenchmarkFile = i + 1 < a.Length && !a[i + 1].StartsWith("--") ? Next() : "user://benchmark.txt";
                     (g.StartsMatch, g.Seed, g.Bots, g.Mode, g.BotSkill) = (true, 2024, 9, GameMode.Battle, BotSkill.Normal);
                     break;
                 case "--screenshots": g.ScreenshotDir = Next(); g.StartsMatch = true; break;
+                case "--shots": g.ShotsOnly = Next(); break;
                 case "--preview": g.PreviewDir = Next(); g.StartsMatch = true; break;
                 case "--ui-shots": g.UiShotsDir = Next(); break;
                 case "--export-sounds": g.ExportSoundsDir = Next(); break;
+                case "--siege": if (Enum.TryParse<SiegeSide>(Next(), true, out var side) && Enum.IsDefined(side)) g.Siege = side; break;
+                case "--siege-map": if (Enum.TryParse<SiegeMapId>(Next(), true, out var castle) && Enum.IsDefined(castle)) g.SiegeMap = castle; break;
+                case "--siege-film": // SEED:FIGHTER:FIRST TICK:SECONDS
+                    var film = Array.ConvertAll(Next().Split(':'), int.Parse);
+                    (g.Film, g.Siege) = (new SiegeFilm((ulong)film[0], film[1], film[2], film[3]), SiegeSide.Attack);
+                    break;
+                case "--siege-shots": g.SiegeShotsDir = Next(); g.Siege ??= SiegeSide.Defence; break;
                 case "--server": g.Server = true; break;
                 case "--public": g.PublicAddress = Next(); break;
                 case "--port": g.Port = Math.Clamp(int.Parse(Next()), 1024, 65535); break;
                 case "--fill": g.FillTo = Math.Clamp(int.Parse(Next()), 2, Balance.MaxPlayers); break;
+                case "--password": g.Password = Next(); break;
                 case "--connect": g.Connect = Next(); break;
                 case "--team": if (Enum.TryParse<Team>(Next(), true, out var team) && Enum.IsDefined(team)) g.Team = team; break;
+                case "--group": if (Next() is { Length: 2 } place && place[1] is >= '1' and <= '4') g.Group = (place[0] == 'A' ? SiegeSide.Attack : SiegeSide.Defence, place[1] - '1'); break;
+                case "--tone": g.Tone = true; break;
                 case "--ready": g.AutoReady = true; break;
                 case "--host": g.HostFromCli = true; break;
             }
@@ -173,12 +201,12 @@ public partial class Main : Node3D
         AddChild(Host);
         var match = Host.Match;
 
-        Night = NightEnvironment.Create(Args.VolumetricFog, match.Map.Style);
+        Night = NightEnvironment.Create(Args.Graphics.Fog, match.Map.Style);
         AddChild(Night);
         var t0 = Time.GetTicksMsec();
         Terrain = TerrainRenderer.Create(match.Map);
         AddChild(Terrain);
-        AddChild(Vegetation.Create(match.Map, Terrain, Args.TreeDensity));
+        AddChild(Vegetation.Create(match.Map, Terrain, Args.Graphics.Trees));
         AddChild(Bunkers.Create(match.Map, Terrain.Ground));
         GD.Print($"World built in {Time.GetTicksMsec() - t0} ms");
 
@@ -228,6 +256,19 @@ public partial class Main : Node3D
         ui.AddChild(_minimap);
         Shop = ShopPanel.Create(Host, LocalId);
         ui.AddChild(Shop);
+        Shop.SquadWanted = kind =>
+        {
+            Shop.Visible = false;
+            Map.Pick = kind;
+            Map.Visible = true;
+            Map.ShowAll();
+        };
+        Map.Picked = (kind, spot) =>
+        {
+            var r = match.HireSquad(LocalId, kind, spot);
+            Audio.Sfx.Ui(r == HireResult.Ok ? Audio.SoundBank.UiBuy : Audio.SoundBank.UiDeny, r == HireResult.Ok ? -3 : -6);
+            Hud.AddFeed(r == HireResult.Ok ? T("squad.sent", T(Balance.Squad(kind).Key)) : T($"squad.refused.{(int)r}"), r == HireResult.Ok ? UiStyle.Good : UiStyle.Dim);
+        };
         if (_online != null)
         {
             _chat = ChatBox.Create(_online, inMatch: true);
@@ -248,6 +289,7 @@ public partial class Main : Node3D
             ui.AddChild(_tutorial);
         }
         _pause = PauseMenu.Create(_app, Online);
+        _pause.SettingsChanged += _ => Hud.SetOnFoot(OnFoot); // keys in the hints
         _pause.SettingsChanged += lang => { if (lang) Callable.From(_pause.Relabel).CallDeferred(); };
         ui.AddChild(_pause);
 
@@ -273,9 +315,9 @@ public partial class Main : Node3D
             if (e is BaseMoved b && b.PlayerId == LocalId) Aim.AimAt(new Vec2(0, 0));
         };
 
-        Graphics.Apply(this, Args.BenchmarkFile != null ? Args.Quality : _app.Settings.Quality);
+        Client.Graphics.Apply(this, Args.BenchmarkFile != null || Args.ScreenshotDir != null ? Args.Graphics : _app.Settings.Graphics);
         ui.AddChild(FpsCounter.Create(() => Args.BenchmarkFile != null || _app.Settings.ShowFps));
-        if (Args.BenchmarkFile != null) AddChild(Benchmark.Create(this, Args.BenchmarkFile, Args.Quality));
+        if (Args.BenchmarkFile != null) AddChild(Benchmark.Create(this, Args.BenchmarkFile, Args.Graphics));
         if (Args.ScreenshotDir != null)
         {
             Host.AutoRun = false;
@@ -413,68 +455,73 @@ public partial class Main : Node3D
             }
         }
 
-        Hud.ScoreboardVisible = Input.IsKeyPressed(Key.Tab);
+        Hud.ScoreboardVisible = Controls.Down(Act.Players);
         // Online the battle goes on behind the pause menu, so the keys must not move the gun there.
         if (Args.ScreenshotDir != null || Shop.Visible || _end != null || OnFoot || Typing || _pause.Visible || _photo != null || !Serves(Station.Gunner)) return;
         float dt = (float)delta;
-        float fast = Input.IsKeyPressed(Key.Shift) ? 4f : 1f;
-        if (Input.IsKeyPressed(Key.A)) Aim.Azimuth -= dt * 0.35 * fast;
-        if (Input.IsKeyPressed(Key.D)) Aim.Azimuth += dt * 0.35 * fast;
-        if (Input.IsKeyPressed(Key.W)) Aim.Distance += dt * 120 * fast;
-        if (Input.IsKeyPressed(Key.S)) Aim.Distance -= dt * 120 * fast;
+        float fast = Controls.Down(Act.Fast) ? 4f : 1f;
+        if (Controls.Down(Act.Left)) Aim.Azimuth -= dt * 0.35 * fast;
+        if (Controls.Down(Act.Right)) Aim.Azimuth += dt * 0.35 * fast;
+        if (Controls.Down(Act.Forward)) Aim.Distance += dt * 120 * fast;
+        if (Controls.Down(Act.Back)) Aim.Distance -= dt * 120 * fast;
     }
 
     public override void _UnhandledInput(InputEvent e)
     {
         if (Args.ScreenshotDir != null || _end != null) return;
-        if (e is InputEventKey { Pressed: true, Echo: false } k)
+        if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape })
         {
-            switch (k.Keycode)
+            if (Map.Visible || Shop.Visible) { Map.Visible = false; Map.Pick = null; Shop.Visible = false; }
+            else if (_end == null)
             {
-                case Key.Enter or Key.KpEnter when _chat != null:
-                    _chat.Open(teamOnly: !k.ShiftPressed && (Host.Match.Player(LocalId).Team != Team.None || _online!.Crew.Mates.Length > 1));
+                CaptureMouse(false); // the battle stops under the pause menu, so _Process won't do it
+                _pause.Open();
+            }
+        }
+        else if (Controls.Pressed(e, ActGroup.Gun) is { } act)
+        {
+            switch (act)
+            {
+                case Act.Chat when _chat != null:
+                    _chat.Open(teamOnly: e is InputEventWithModifiers { ShiftPressed: false } && (Host.Match.Player(LocalId).Team != Team.None || _online!.Crew.Mates.Length > 1));
                     GetViewport().SetInputAsHandled();
                     break;
-                case Key.F: SetOnFoot(!OnFoot); break;
-                case Key.N: Host.Match.Restock(LocalId); break;
-                case Key.Space when !OnFoot: Fire(); break;
-                case Key.M:
+                case Act.OnFoot: SetOnFoot(!OnFoot); break;
+                case Act.Restock: Host.Match.Restock(LocalId); break;
+                case Act.Fire when !OnFoot: Fire(); break;
+                case Act.Map:
                     Map.Visible = !Map.Visible;
+                    Map.Pick = null;
                     if (Map.Visible) Map.ShowAll();
                     break;
-                case Key.B: Shop.Toggle(); break;
-                case Key.E when OnFoot: UseCrate(); break;
-                case Key.E: LoadStep(); break;
-                case Key.Q: Host.Match.SetCover(LocalId, !Host.Match.Player(LocalId).InCover); break;
-                case Key.R when Host.Match.Player(LocalId).Fire > 0:
+                case Act.Shop:
+                    Map.Pick = null;
+                    Shop.Toggle();
+                    break;
+                case Act.Load when OnFoot: UseCrate(); break;
+                case Act.Load: LoadStep(); break;
+                case Act.Cover: Host.Match.SetCover(LocalId, !Host.Match.Player(LocalId).InCover); break;
+                case Act.Douse when Host.Match.Player(LocalId).Fire > 0:
                     Host.Match.Douse(LocalId);
                     Audio.Sfx.Ui(Audio.SoundBank.Splash, -5, 0.9f + 0.2f * Random.Shared.NextSingle());
                     break;
-                case Key.H: MoveBase(); break;
-                case Key.T when _online is { } o && o.Crew.Mates.Length > 1:
+                case Act.Move: MoveBase(); break;
+                case Act.Post when _online is { } o && o.Crew.Mates.Length > 1:
                     o.Send(new SetStation((Station)(((int)o.Station + 1) % 3)));
                     break;
-                case Key.V when !OnFoot: Cam.High = !Cam.High; break;
-                case Key.X when _tutorial != null: _tutorial.Finish(); break;
-                case Key.G: Host.Match.SetCrewHold(LocalId, !Host.Match.Player(LocalId).CrewHold); break;
-                case Key.C when !OnFoot: Cam.Mode = Cam.Mode == CameraMode.Shell ? CameraMode.Weapon : CameraMode.Shell; break;
-                case Key.Key1: Host.Match.EquipWeapon(LocalId, WeaponId.Mortar82); break;
-                case Key.Key2: Host.Match.EquipWeapon(LocalId, WeaponId.Mortar120); break;
-                case Key.Key3: Host.Match.EquipWeapon(LocalId, WeaponId.Howitzer152); break;
-                case Key.Key4: Host.Match.EquipWeapon(LocalId, WeaponId.RocketLauncher); break;
-                case Key.Escape:
-                    if (Map.Visible || Shop.Visible) { Map.Visible = false; Shop.Visible = false; }
-                    else if (_end == null)
-                    {
-                        CaptureMouse(false); // the battle stops under the pause menu, so _Process won't do it
-                        _pause.Open();
-                    }
-                    break;
-                case Key.P when !_pause.Visible && !Typing:
+                case Act.HighView when !OnFoot: Cam.High = !Cam.High; break;
+                case Act.SkipHints when _tutorial != null: _tutorial.Finish(); break;
+                case Act.HoldCrew: Host.Match.SetCrewHold(LocalId, !Host.Match.Player(LocalId).CrewHold); break;
+                case Act.ShellCam when !OnFoot: Cam.Mode = Cam.Mode == CameraMode.Shell ? CameraMode.Weapon : CameraMode.Shell; break;
+                case Act.Gun1: Host.Match.EquipWeapon(LocalId, WeaponId.Mortar82); break;
+                case Act.Gun2: Host.Match.EquipWeapon(LocalId, WeaponId.Mortar120); break;
+                case Act.Gun3: Host.Match.EquipWeapon(LocalId, WeaponId.Howitzer152); break;
+                case Act.Gun4: Host.Match.EquipWeapon(LocalId, WeaponId.RocketLauncher); break;
+                case Act.Photo when !_pause.Visible && !Typing:
                     _photo = PhotoCamera.Create(_ui, GetViewport().GetCamera3D(), pauses: _online == null, () => _photo = null);
                     AddChild(_photo); // last child, so it sees input before the match does
                     break;
-                case Key.F12: SaveScreenshot($"user://screenshot_{Time.GetUnixTimeFromSystem():0}.png"); break;
+                case Act.Screenshot: SaveScreenshot($"user://screenshot_{Time.GetUnixTimeFromSystem():0}.png"); break;
             }
         }
         else if (e is InputEventMouseButton mb)
@@ -487,8 +534,8 @@ public partial class Main : Node3D
             }
             else if (mb.ButtonIndex == MouseButton.Left && mb.Pressed && !Map.Visible && !Shop.Visible) Fire();
             else if (!Serves(Station.Gunner)) return;
-            else if (mb.ButtonIndex == MouseButton.WheelUp) Aim.Distance += Input.IsKeyPressed(Key.Shift) ? 100 : 20;
-            else if (mb.ButtonIndex == MouseButton.WheelDown) Aim.Distance -= Input.IsKeyPressed(Key.Shift) ? 100 : 20;
+            else if (mb.ButtonIndex == MouseButton.WheelUp) Aim.Distance += Controls.Down(Act.Fast) ? 100 : 20;
+            else if (mb.ButtonIndex == MouseButton.WheelDown) Aim.Distance -= Controls.Down(Act.Fast) ? 100 : 20;
         }
         else if (e is InputEventMouseMotion mm && _rotating)
         {

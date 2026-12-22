@@ -107,7 +107,7 @@ public sealed class Account
         Profile = me;
         _settings.Nick = _settings.Name = me.Nick;
         _settings.Email = me.Email;
-        if (ulong.TryParse(me.GameKey, out var key)) _settings.RejoinKey = _settings.GameKey = key;
+        if (ulong.TryParse(me.GameKey, out var key)) _settings.GameKey = key;
         foreach (var (id, value) in me.Achievements)
             _settings.Achievements[id] = Math.Max(_settings.Achievements.GetValueOrDefault(id), value);
     }
@@ -116,7 +116,7 @@ public sealed class Account
     {
         Profile = null;
         _settings.Token = _settings.Nick = _settings.Email = _settings.AccountLook = "";
-        _settings.GameKey = _settings.RejoinKey = 0;
+        _settings.GameKey = 0;
         _settings.UnsentSeconds = 0;
         _settings.Achievements.Clear(); // the same dictionary: a running match keeps writing into it
     }

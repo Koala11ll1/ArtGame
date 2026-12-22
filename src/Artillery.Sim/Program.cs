@@ -3,6 +3,9 @@ using Artillery.Core;
 // Console match: N bots play until someone reaches the kill limit or time runs out.
 // Usage: dotnet run --project src/Artillery.Sim -- [seed] [bots] [forest|desert|mountains] [recruit|easy|normal|hard|veteran] [waves]
 //        (with "waves" the bots defend together against the attacking waves)
+//        dotnet run --project src/Artillery.Sim -c Release -- sweep [seeds] [bots] [biome]
+//        (medians over many matches for every difficulty, all cores)
+if (args.Length > 0 && args[0] == "sweep") { Sweep.Run(args); return; }
 ulong seed = args.Length > 0 ? ulong.Parse(args[0]) : 2024;
 int bots = args.Length > 1 ? int.Parse(args[1]) : 6;
 var biome = args.Length > 2 && MapStyle.TryParseBiome(args[2], out var b) ? b : Biome.ForestHills;

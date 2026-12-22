@@ -12,9 +12,12 @@ namespace NightArtillery.Client;
 /// </summary>
 public partial class Vegetation : Node3D
 {
-    public static Vegetation Create(GameMap map, TerrainRenderer terrain, float density = 1f)
+    private Func<Vector3, bool>? _keepOut;
+
+    /// <param name="keepOut">Places where nothing may grow or lie.</param>
+    public static Vegetation Create(GameMap map, TerrainRenderer terrain, float density = 1f, Func<Vector3, bool>? keepOut = null)
     {
-        var veg = new Vegetation { Name = "Vegetation" };
+        var veg = new Vegetation { Name = "Vegetation", _keepOut = keepOut };
         veg.Build(map, terrain, density);
         return veg;
     }
@@ -178,6 +181,13 @@ public partial class Vegetation : Node3D
 
     internal void AddBatch(Mesh mesh, List<Transform3D> xforms, List<Color> colors, float range, float margin = 100, bool shadows = true)
     {
+        if (_keepOut != null)
+            for (int i = xforms.Count - 1; i >= 0; i--)
+                if (_keepOut(xforms[i].Origin))
+                {
+                    xforms.RemoveAt(i);
+                    colors.RemoveAt(i);
+                }
         if (xforms.Count == 0) return;
         var mm = new MultiMesh
         {
@@ -212,11 +222,13 @@ public partial class Vegetation : Node3D
             _nearby.Add(batch);
             batch.Refresh(_centers, spots);
         }
-        AddChild(new MultiMeshInstance3D
+        var plants = new MultiMeshInstance3D
         {
             Multimesh = mm, VisibilityRangeEnd = range, VisibilityRangeEndMargin = margin,
             CastShadow = shadows ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off
-        });
+        };
+        plants.AddToGroup(Graphics.PlantGroup);
+        AddChild(plants);
     }
 
     // ─────────────── Meshes ───────────────

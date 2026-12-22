@@ -13,14 +13,15 @@ public partial class PauseMenu : Control
 {
     private App _app = null!;
     private bool _online;
+    private Action? _toLobby;
     private VBoxContainer _buttons = null!;
     private SettingsPanel? _settings;
     /// <summary>Raised after a settings change, so the match can pick up e.g. mouse sensitivity.</summary>
     public event Action<bool>? SettingsChanged;
 
-    public static PauseMenu Create(App app, bool online = false)
+    public static PauseMenu Create(App app, bool online = false, Action? toLobby = null)
     {
-        var m = new PauseMenu { _app = app, _online = online, Name = "PauseMenu", Visible = false, ProcessMode = ProcessModeEnum.Always };
+        var m = new PauseMenu { _app = app, _online = online, _toLobby = toLobby, Name = "PauseMenu", Visible = false, ProcessMode = ProcessModeEnum.Always };
         m.SetAnchorsPreset(LayoutPreset.FullRect);
         return m;
     }
@@ -51,8 +52,39 @@ public partial class PauseMenu : Control
         _buttons.AddChild(new Control { CustomMinimumSize = new Vector2(0, 20) });
         Add("pause.resume", Close);
         Add("menu.settings", OpenSettings);
+        if (_toLobby != null) Add("pause.to_lobby", _toLobby);
         Add(_online ? "pause.leave" : "pause.to_menu", () => _app.ShowMenu());
         Add("pause.quit", _app.Quit);
+        if (_online) AddVoices();
+        if (_online && _app.Net.Client?.People is { Count: > 0 } people)
+        {
+            _buttons.AddChild(UiStyle.Label(T("kick.people"), 18, UiStyle.Dim));
+            foreach (var name in people)
+            {
+                var row = new HBoxContainer();
+                var who = UiStyle.Label(name, 20, UiStyle.Text);
+                who.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+                row.AddChild(who);
+                var kick = UiStyle.Button(T("kick.do"), () => _app.AskKick(this, name, Close), 110);
+                kick.AddThemeFontSizeOverride("font_size", 15);
+                row.AddChild(kick);
+                _buttons.AddChild(row);
+            }
+        }
+    }
+
+    /// <summary>The others in the own group of a siege: whom to listen to.</summary>
+    private void AddVoices()
+    {
+        if (Audio.VoiceChat.Instance is not { } voice || !voice.Mates.Any()) return;
+        _buttons.AddChild(UiStyle.Label(T("voice.listen"), 18, UiStyle.Dim));
+        foreach (var name in voice.Mates.Select(f => f.Name).ToList())
+        {
+            var hear = new CheckButton { Text = name, ButtonPressed = !voice.IsMuted(name) };
+            hear.AddThemeFontSizeOverride("font_size", 20);
+            hear.Toggled += on => voice.Mute(name, !on);
+            _buttons.AddChild(hear);
+        }
     }
 
     private void Add(string key, Action action)
@@ -64,6 +96,7 @@ public partial class PauseMenu : Control
 
     public void Open()
     {
+        if (_online) Build(); // who is here changes
         Visible = true;
         if (!_online) GetTree().Paused = true;
         (_buttons.GetChildren().OfType<Button>().FirstOrDefault())?.GrabFocus();

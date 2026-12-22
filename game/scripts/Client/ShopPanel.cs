@@ -16,6 +16,10 @@ public partial class ShopPanel : PanelContainer
     private Label _coins = null!;
     private Button? _fortButton;
     private string _state = "";
+    private bool _squadTab;
+    private Button _castleTab = null!, _squadsTab = null!;
+    /// <summary>A squad was chosen; where it goes is picked on the map.</summary>
+    public System.Action<SquadKind>? SquadWanted;
 
     public static ShopPanel Create(MatchHost host, int me)
     {
@@ -32,6 +36,11 @@ public partial class ShopPanel : PanelContainer
         s._coins = UiStyle.Label("", 24, new Color(1f, 0.84f, 0.35f));
         header.AddChild(s._coins);
         root.AddChild(header);
+        var tabs = new HBoxContainer();
+        tabs.AddThemeConstantOverride("separation", 8);
+        tabs.AddChild(s._castleTab = BuyButton(T("shop.tab_castle"), false, () => s.OpenTab(false)));
+        tabs.AddChild(s._squadsTab = BuyButton(T("shop.tab_squads"), false, () => s.OpenTab(true)));
+        root.AddChild(tabs);
         var cols = new HBoxContainer();
         cols.AddThemeConstantOverride("separation", 36);
         s._left = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -44,6 +53,12 @@ public partial class ShopPanel : PanelContainer
         root.AddChild(cols);
         s.AddChild(root);
         return s;
+    }
+
+    public void OpenTab(bool squads)
+    {
+        _squadTab = squads;
+        Rebuild();
     }
 
     public void Toggle()
@@ -69,6 +84,8 @@ public partial class ShopPanel : PanelContainer
         string Can(IEnumerable<int> prices) => string.Concat(prices.Select(p => me.Coins >= p ? '1' : '0'));
         var affordable = Can(Balance.Weapons.Select(w => w.Price)) + Can(Balance.UpgradePrices) + Can(Balance.CrewPrices)
             + Can(Balance.BuilderPrices) + Can(Balance.FortPrices) + Can(Balance.AirDefensePrices);
+        var squads = string.Concat(_host.Match.Squads.Where(q => q.OwnerId == _me).Select(q => $"{q.Id}{q.State}{q.MenLeft}"));
+        affordable += Can(Balance.Squads.Select(q => q.Price)) + squads;
         return $"{me.Weapon}|{me.Crew}|{me.Builders}|{me.FortLevel}|{me.AirDefense}|{me.BuildingLevel}|{me.Alive}|" +
                $"{string.Join(",", me.OwnedWeapons.OrderBy(w => w))}|{string.Join(",", me.UpgradeLevels)}|{affordable}";
     }
@@ -108,6 +125,38 @@ public partial class ShopPanel : PanelContainer
         return row;
     }
 
+    /// <summary>Left: squads for hire. Right: the ones in the field and the sentries.</summary>
+    private void RebuildSquads(MatchState m, PlayerState me)
+    {
+        var mine = m.Squads.Where(q => q.OwnerId == _me).ToList();
+        _left.AddChild(UiStyle.Label(T("squad.hire"), 20, UiStyle.Dim));
+        foreach (var d in Balance.Squads)
+        {
+            bool no = me.Coins < d.Price || !me.Alive || mine.Count >= Balance.SquadLimit;
+            _left.AddChild(Row(T(d.Key), T($"{d.Key}_desc", d.Men, d.Speed, d.WallDamage), 0, 0,
+                BuyButton(T("shop.buy", d.Price), no, () => SquadWanted?.Invoke(d.Kind), 40)));
+        }
+        var how = UiStyle.Label(T("squad.how", Balance.SquadLimit), 15, UiStyle.Dim);
+        how.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        how.CustomMinimumSize = new Vector2(600, 0);
+        _left.AddChild(how);
+
+        _right.AddChild(UiStyle.Label(T("squad.mine", mine.Count, Balance.SquadLimit), 20, UiStyle.Dim));
+        foreach (var q in mine)
+        {
+            var target = q.State == SquadState.Retreating ? null : m.EnemyAt(_me, q.SpotIndex);
+            string doing = T($"squad.state.{(int)q.State}") + (target == null ? "" : $": {target.Name}");
+            _right.AddChild(Row(T(q.Def.Key), doing, q.MenLeft, q.Men.Count,
+                BuyButton(T("squad.recall"), q.State == SquadState.Retreating, () => { m.RecallSquad(_me, q.Id); Rebuild(); })));
+        }
+        if (mine.Count == 0) _right.AddChild(UiStyle.Label(T("squad.none"), 16, UiStyle.Dim));
+        _right.AddChild(new HSeparator());
+        var guards = UiStyle.Label(T("squad.guards", me.Guards, Balance.GuardCount, Balance.GuardRange, Balance.GuardReturnTime), 15, UiStyle.Dim);
+        guards.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        guards.CustomMinimumSize = new Vector2(600, 0);
+        _right.AddChild(guards);
+    }
+
     private void Rebuild()
     {
         _state = StateKey();
@@ -116,6 +165,14 @@ public partial class ShopPanel : PanelContainer
         _fortButton = null;
         var m = _host.Match;
         var me = m.Player(_me);
+
+        _castleTab.Disabled = !_squadTab;
+        _squadsTab.Disabled = _squadTab;
+        if (_squadTab)
+        {
+            RebuildSquads(m, me);
+            return;
+        }
 
         // Left: weapons and weapon upgrades
         _left.AddChild(UiStyle.Label(T("shop.weapons"), 20, UiStyle.Dim));

@@ -104,6 +104,12 @@ public partial class MatchAudio : Node3D
             case MatchEnded end:
                 Sfx.Ui(end.WinnerId >= 0 && _m.AreAllies(end.WinnerId, _me) ? SoundBank.Victory : SoundBank.Defeat, -3);
                 break;
+            case SquadSpotted s when s.PlayerId == _me:
+                Sfx.Ui(SoundBank.Horn, -8, 1.3f);
+                break;
+            case SquadHurt { ByGuards: false } h when h.AttackerId == _me:
+                Sfx.Ui(SoundBank.HitConfirm, -6);
+                break;
             case BaseDamaged dmg when dmg.AttackerId == _me && dmg.TargetId != _me:
                 Sfx.Ui(SoundBank.HitConfirm, -6);
                 break;

@@ -523,6 +523,12 @@ public partial class SentryView : Node3D
     private const float StrideRadians = Mathf.Tau / 1.5f; // one full cycle per 1.5 m
     private readonly List<Patrol> _patrols = new();
     private CastleRuins _ruins = null!;
+    private Soldier _gate = null!;
+    /// <summary>Living sentries; the one at the gate is the last to fall.</summary>
+    public int Count = Balance.GuardCount;
+
+    /// <summary>Where sentry number i is now.</summary>
+    public Vector3 PlaceOf(int i) => i == 0 ? _gate.Position : _patrols[Mathf.Min(i, _patrols.Count) - 1].Man.Position;
 
     public static SentryView Create(Color team, ulong seed, CastleRuins ruins, PlayerLook look = default)
     {
@@ -552,6 +558,7 @@ public partial class SentryView : Node3D
         guard.Rotation = new Vector3(0, Mathf.Pi, 0); // faces south, away from the castle
         guard.Snap(Pose.Guard);
         v.AddChild(guard);
+        v._gate = guard;
         return v;
     }
 
@@ -559,13 +566,16 @@ public partial class SentryView : Node3D
     {
         if (!IsVisibleInTree()) return;
         float dt = (float)delta;
+        _gate.Visible = Count > 0;
+        int number = 0;
         foreach (var p in _patrols)
         {
+            bool alive = ++number < Count;
             float length = p.A.DistanceTo(p.B);
             // Nobody walks on a wall that is gone: the guard turns back before a breach
             bool Broken(float t) =>
                 _ruins.WallTop(p.Side, p.A.Lerp(p.B, t).Dot(WallView.Along(p.Side))) < CastleModel.WallH - 0.15;
-            p.Man.Visible = !Broken(p.T);
+            p.Man.Visible = alive && !Broken(p.T);
             if (p.Man.Visible && p.Pause <= 0 && Broken(p.T + p.Dir * 0.8f / length)) p.Dir = -p.Dir;
             if (p.Pause > 0)
             {

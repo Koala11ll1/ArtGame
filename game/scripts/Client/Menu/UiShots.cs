@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Artillery.Core;
 using Godot;
@@ -22,6 +23,82 @@ public static class UiShots
                 GD.Print($"Saved {path}");
             }
 
+            async System.Threading.Tasks.Task SiegeLobby()
+            {
+                app.OpenSiegeLobby();
+                await Frames(20);
+                Shot("lobby_siege");
+            }
+            // The pages of the settings, and what a few of the options do to a running game
+            if (app.Cli.ShotsOnly is "graphics" or "graphics-live")
+            {
+                app.ShowMenu();
+                await Frames(3);
+                ((MainMenu)app.Current!).OpenForm(settings: true);
+                var pages = (SettingsPanel)app.Current!.FindChild("Settings", true, false);
+                foreach (var tab in app.Cli.ShotsOnly == "graphics" ? Enum.GetValues<SettingsPanel.Tab>() : [])
+                {
+                    pages.Show(tab);
+                    await Frames(2);
+                    Shot($"settings_{tab}");
+                }
+                var high = GraphicsOptions.Preset(GraphicsQuality.High);
+                foreach (var (name, o) in app.Cli.ShotsOnly == "graphics" ? [] : new[] { ("high", high), ("smaa_small", high with { Smoothing = AntiAliasing.Smaa, Scale = 0.5f, TreeSight = 0.4f, Fog = false }), ("bright_no_shadows", high with { Smoothing = AntiAliasing.Off, Brightness = 1.5f, Shadows = ShadowDetail.Off, Glow = false }), ("back", high) })
+                {
+                    Graphics.Apply(app.GetTree().Root, o);
+                    pages.Visible = false;
+                    await Frames(3);
+                    Shot($"graphics_{name}");
+                }
+                app.Settings.Graphics = high with { Shadows = ShadowDetail.Low, Scale = 0.85f };
+                app.Settings.FpsLimit = 144;
+                app.Settings.Save();
+                var again = Settings.Load();
+                GD.Print($"Kept: {again.Graphics == app.Settings.Graphics}, limit {again.FpsLimit}, preset {again.Graphics.Matches?.ToString() ?? "own"}; plain high is {high.Matches}");
+                app.GetTree().Quit();
+                return;
+            }
+            if (app.Cli.ShotsOnly == "siege")
+            {
+                await SiegeFromLobby();
+                app.GetTree().Quit();
+                return;
+            }
+            // Rebinds a key as a player would, then sets a small siege up in the lobby and starts it
+            async System.Threading.Tasks.Task SiegeFromLobby()
+            {
+                app.ShowMenu();
+                await Frames(3);
+                ((MainMenu)app.Current!).OpenForm(settings: true);
+                var form = (SettingsPanel)app.Current!.FindChild("Settings", true, false);
+                form.Show(SettingsPanel.Tab.Keys);
+                await Frames(2);
+                foreach (var (act, key) in new[] { (Act.Use, Key.J), (Act.Jump, Key.J), (Act.Forward, Key.Up), (Act.Fire, Key.Up) })
+                {
+                    form.Listen(act);
+                    Input.ParseInputEvent(new InputEventKey { PhysicalKeycode = key, Keycode = key, Pressed = true });
+                    await Frames(3);
+                    GD.Print($"{act}: {string.Join(", ", Enum.GetValues<Act>().Where(a => !Controls.IsDefault(a)).Select(a => $"{a} = {Controls.Name(a)}"))}");
+                }
+                Shot("menu_keys_changed");
+                await SiegeLobby();
+                var net = app.Net.Client!;
+                net.Send(new JoinGroup(SiegeSide.Attack, 2));
+                net.Send(new SetUpMatch(new MapStyle(default, DayTime.Day), BotSkill.Hard, GameMode.Siege, SiegeMapId.Town, SiegeBotCount.Of(7, 4)));
+                await Frames(20);
+                Shot("lobby_siege_small");
+                foreach (var b in app.Current!.FindChildren("*", "Button", true, false)) if (((Button)b).Text == Localization.T("lobby.start")) b.EmitSignal(BaseButton.SignalName.Pressed);
+                await Frames(30);
+                Shot("siege_small");
+                var game = (Siege.SiegeGame)app.Current!;
+                GD.Print($"Siege: {string.Join(", ", game.Match.Fighters.GroupBy(f => (f.Side, f.IsBot)).Select(g => $"{g.Key} {g.Count()}"))} on {game.Match.World.Id}, server {(app.Net.Active ? "still on" : "off")}");
+                Input.ParseInputEvent(new InputEventKey { PhysicalKeycode = Key.Escape, Keycode = Key.Escape, Pressed = true });
+                await Frames(5);
+                Shot("siege_pause");
+                Controls.Reset();
+                app.Settings.Save();
+            }
+
             app.ShowMenu();
             await Frames(40);
             Shot("menu");
@@ -29,12 +106,21 @@ public static class UiShots
             menu.OpenForm(settings: false);
             await Frames(6);
             Shot("menu_new_game");
+            app.Settings.Online = true;
+            menu.OpenForm(settings: true);
+            menu.OpenForm(settings: false);
+            await Frames(6);
+            Shot("menu_new_game_online");
+            app.Settings.Online = false;
             menu.OpenAchievements();
             await Frames(6);
             Shot("menu_achievements");
             menu.OpenForm(settings: true);
             await Frames(6);
             Shot("menu_settings");
+            (menu.FindChild("Settings", true, false) as SettingsPanel)!.Show(SettingsPanel.Tab.Keys);
+            await Frames(6);
+            Shot("menu_keys");
             menu.OpenForm(settings: false, multiplayer: true);
             await Frames(30);
             Shot("menu_multiplayer");
@@ -69,6 +155,8 @@ public static class UiShots
                 app.GetNode("Login").QueueFree();
                 await Frames(2);
             }
+
+            await SiegeLobby();
 
             // Host a server and wait for UPnP to give up or succeed
             app.HostGame("Vlad", 7795, 6, new MapStyle(Biome.Desert, DayTime.Day));

@@ -1,4 +1,4 @@
-# Night Artillery
+# Undershot
 
 Multiplayer 3D artillery game for PC (Godot 4.8 .NET, C#). See `CLAUDE.md` for the design and
 `docs/ROADMAP.md` for progress. **Picking the project up in a new session or on another PC: start with
@@ -71,6 +71,8 @@ All sounds are synthesized at startup (`game/scripts/Client/Audio`), there are n
 Far guns and explosions are heard late (speed of sound, 343 m/s); unrevealed enemy guns are heard from the centre of their map circle.
 
 ## Controls
+
+The defaults; every key can be changed under Settings, Controls.
 
 | Key | Action |
 |---|---|

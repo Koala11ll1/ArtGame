@@ -3,7 +3,7 @@ namespace Artillery.Core;
 /// <summary>Bot difficulty, from barely hitting anything to the prototype's sharp shooters.</summary>
 public enum BotSkill : byte { Recruit, Easy, Normal, Hard, Veteran }
 
-public sealed record BotSkillStats(double ErrorDecay, double Scatter, double WindMin, double WindMax, double Forget, double Slack);
+public sealed record BotSkillStats(double ErrorDecay, double Scatter, double WindMin, double WindMax, double Forget, double Slack, double Infantry);
 
 /// <summary>
 /// Server-side bot, like the prototype: the first shot lands somewhere inside the target's circle, each next shot
@@ -19,7 +19,8 @@ public sealed class BotBrain
     private int _targetId = -1;
     private int _targetSpot = -1;
     private Vec2 _error;
-    private double _think;
+    private double _think, _nextSquad;
+    private bool _wantsSquad;
 
     public BotSkill Skill { get; }
 
@@ -50,28 +51,46 @@ public sealed class BotBrain
         var mySpot = match.SpotOf(me);
         var my2 = new Vec2(mySpot.Position.X, mySpot.Position.Z);
 
+        if (ShootAtSquad(match, stats, my2)) return;
+
         if (!ValidTarget(match, me, stats))
             PickTarget(match, me, stats, my2);
         if (_targetId < 0) return;
 
         var target = match.Player(_targetId);
         var tp = match.SpotOf(target).Position;
-        var aim = new Vec2(tp.X, tp.Z) + _error;
+        double ranging = Math.Max(0, 1 - match.Time / Balance.BotRangingTime);
+        var aim = new Vec2(tp.X, tp.Z) + _error + _rng.InDisk(Balance.BotRangingError * ranging);
 
-        // Wind compensation: aim against the expected drift.
-        double dist = (aim - my2).Length;
-        var drift = Ballistics.WindDrift(dist, stats.LaunchSpeed, match.CurrentWind);
-        aim -= drift * _windSkill;
-
-        dist = Math.Clamp((aim - my2).Length, Balance.MinFireDistance, stats.Range);
-        double az = Ballistics.AzimuthTo(my2, aim);
-        if (match.Fire(_playerId, az, dist) == FireResult.Ok)
+        if (Shoot(match, stats, my2, aim))
         {
             double decay = Math.Min(0.97, _skill.ErrorDecay * _rng.Range(0.85, 1.15));
             _error = _error * decay + _rng.InDisk(_skill.Scatter);
             // Weak bots lose track of their corrections now and then.
             if (_rng.NextDouble() < _skill.Forget) _error = _rng.InDisk(Balance.BotFirstShotError * 0.7);
         }
+    }
+
+    private bool Shoot(MatchState match, WeaponStats stats, Vec2 from, Vec2 aim)
+    {
+        // Wind compensation: aim against the expected drift.
+        aim -= Ballistics.WindDrift((aim - from).Length, stats.LaunchSpeed, match.CurrentWind) * _windSkill;
+        double dist = Math.Clamp((aim - from).Length, Balance.MinFireDistance, stats.Range);
+        return match.Fire(_playerId, Ballistics.AzimuthTo(from, aim), dist) == FireResult.Ok;
+    }
+
+    /// <summary>A squad on its way here comes first: aim where it will be when the shell lands.</summary>
+    private bool ShootAtSquad(MatchState match, WeaponStats stats, Vec2 from)
+    {
+        var squad = match.VisibleSquads(_playerId).Where(q => !match.AreAllies(q.OwnerId, _playerId) && q.State != SquadState.Retreating)
+            .MinBy(q => (q.Position - from).Length);
+        if (squad == null) return false;
+        double pitch = Ballistics.PitchFor((squad.Position - from).Length, stats.LaunchSpeed);
+        double flight = 2 * stats.LaunchSpeed * Math.Sin(pitch) / Balance.Gravity;
+        var aim = squad.Position + squad.Velocity * flight;
+        // Too close for the gun: that one is up to the sentries.
+        if ((aim - from).Length < Balance.MinFireDistance) return false;
+        return Shoot(match, stats, from, aim + _rng.InDisk(Balance.BotSquadError + _skill.Scatter));
     }
 
     private bool ValidTarget(MatchState match, PlayerState me, WeaponStats stats)
@@ -108,6 +127,7 @@ public sealed class BotBrain
         // One goal at a time, saving up for it: guns up to the howitzer, a builder and walls, rockets, then upgrades.
         // No crew: a bot fires as soon as it has reloaded, so gunners would never get a turn.
         if (Wants(WeaponId.Mortar120) || Wants(WeaponId.Howitzer152)) return;
+        if (HireSquad(match, me)) return;
         if (me.Builders == 0) { match.BuyBuilder(me.Id); return; }
         if (me.FortLevel == 0 && !me.IsBuilding) { match.StartFortification(me.Id); return; }
         if (me.AirDefense == 0) { match.BuyAirDefense(me.Id); return; }
@@ -125,5 +145,25 @@ public sealed class BotBrain
             match.BuyWeapon(me.Id, id);
             return true;
         }
+    }
+
+    /// <summary>Saves up for a squad (true: buy nothing else) as often as the skill says, and sends it to the nearest whole
+    /// castle: a battered one falls to the guns before the men get there.</summary>
+    private bool HireSquad(MatchState match, PlayerState me)
+    {
+        if (match.Time < _nextSquad || match.Squads.Any(q => q.OwnerId == me.Id)) return false;
+        if (!_wantsSquad)
+        {
+            _wantsSquad = _rng.NextDouble() < _skill.Infantry;
+            if (!_wantsSquad) { _nextSquad = match.Time + Balance.BotSquadPause; return false; }
+        }
+        if (me.Coins < Balance.Squad(SquadKind.Assault).Price) return true;
+        var here = match.Map.Spots[me.SpotIndex].CircleCenter;
+        var target = match.Players.Where(p => p.Alive && !match.AreAllies(p.Id, me.Id))
+            .MinBy(p => (match.Map.Spots[p.SpotIndex].CircleCenter - here).Length * (2 - (p.Hp + p.WallHp) / (p.MaxHp + p.MaxWallHp)));
+        if (target == null || match.HireSquad(me.Id, SquadKind.Assault, target.SpotIndex) != HireResult.Ok) return false;
+        _wantsSquad = false;
+        _nextSquad = match.Time + Balance.BotSquadPause;
+        return true;
     }
 }

@@ -11,6 +11,11 @@ public sealed class GameMap
     public MapStyle Style { get; }
     public IReadOnlyList<Spot> Spots { get; }
     public Terrain Terrain { get; }
+    private readonly Lazy<PathGrid> _paths;
+    /// <summary>Ways for infantry, built when the first squad marches or by <see cref="PreparePaths"/>.</summary>
+    public PathGrid Paths => _paths.Value;
+    /// <summary>Builds them in the background (up to 0.3 s), so the first squad does not hold up the match.</summary>
+    public void PreparePaths() => Task.Run(() => _paths.Value);
 
     private GameMap(ulong seed, MapStyle style, IReadOnlyList<Spot> spots, Terrain terrain)
     {
@@ -18,6 +23,7 @@ public sealed class GameMap
         Style = style;
         Spots = spots;
         Terrain = terrain;
+        _paths = new Lazy<PathGrid>(() => new PathGrid(this));
     }
 
     public static GameMap Generate(ulong seed, MapStyle style = default)

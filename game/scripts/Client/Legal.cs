@@ -7,8 +7,8 @@ namespace NightArtillery.Client;
 /// <summary>Credits and the privacy policy: where they live and how the game shows them.</summary>
 public static class Legal
 {
-    /// <summary>The privacy policy (docs/PRIVACY.md). Change it here if the policy moves to its own site.</summary>
-    public const string PrivacyUrl = "https://github.com/Koala11ll1/ArtGame/blob/claude/optimistic-faraday-j213kq/docs/PRIVACY.md";
+    /// <summary>The privacy policy: docs/PRIVACY.md, put on the game's site with tools/site_privacy.py.</summary>
+    public const string PrivacyUrl = "https://koala11ll1.github.io/NightArtillery-releases/privacy.html";
 
     /// <summary>game/CREDITS.md, exported with the game (include_filter in export_presets.cfg).</summary>
     private const string CreditsPath = "res://CREDITS.md";

@@ -19,7 +19,7 @@ public static class CrashLog
     {
         if (_installed) return;
         _installed = true;
-        GD.Print($"Night Artillery {Updater.Current} | {OS.GetName()} {OS.GetVersion()} | {OS.GetProcessorName()} | " +
+        GD.Print($"Undershot {Updater.Current} | {OS.GetName()} {OS.GetVersion()} | {OS.GetProcessorName()} | " +
                  $"{RenderingServer.GetVideoAdapterName()} | {RenderingServer.GetCurrentRenderingDriverName()}");
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Write("Unhandled exception", e.ExceptionObject?.ToString());
         System.Threading.Tasks.TaskScheduler.UnobservedTaskException += (_, e) =>
@@ -31,7 +31,7 @@ public static class CrashLog
 
     private static void Write(string what, string? detail)
     {
-        string text = $"{what} in Night Artillery {Updater.Current} at {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n{detail}\n";
+        string text = $"{what} in Undershot {Updater.Current} at {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n{detail}\n";
         GD.PushError(text);
         try
         {
