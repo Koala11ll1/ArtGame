@@ -17,6 +17,9 @@ public sealed class ArenaBody
 
     public ArenaBody(Vec3 feet) => Feet = feet;
 
+    /// <summary>As the server says it is.</summary>
+    internal void Set(Vec3 feet, Vec3 velocity, bool grounded, bool crouched) => (Feet, Velocity, Grounded, Crouched) = (feet, velocity, grounded, crouched);
+
     /// <param name="shove">Speed at which people standing too close press this one away.</param>
     public void Tick(ArenaWorld world, Steps s, Vec3 shove = default)
     {

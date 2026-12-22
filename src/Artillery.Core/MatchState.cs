@@ -75,6 +75,7 @@ public sealed partial class MatchState
         BotSkill = botSkill;
         Mode = mode;
         if (mode == GameMode.Waves) Wave = new WaveInfo(0, Balance.WaveLives(slots.Count(s => s.Team != Waves.Attackers)), Balance.WaveBreakTime, 0);
+        if (mode == GameMode.Siege) throw new ArgumentException("A siege is a SiegeMatch");
         if (slots.Count > Balance.MaxPlayers)
             throw new ArgumentException($"At most {Balance.MaxPlayers} players");
         Map = map;

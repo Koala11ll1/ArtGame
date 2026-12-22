@@ -12,6 +12,8 @@ public sealed record SetReady(bool Ready) : NetMessage;
 public sealed record SetProfile(string Name, Team Team, PlayerLook Look) : NetMessage;
 /// <summary>Lobby: serve at another player's gun instead of having an own castle. Empty = own castle.</summary>
 public sealed record JoinCrew(string Commander) : NetMessage;
+/// <summary>Lobby of a siege: the side to fight on and the group to talk with. A full one stays closed.</summary>
+public sealed record JoinGroup(SiegeSide Side, int Group) : NetMessage;
 /// <summary>Match: take a post at the shared gun.</summary>
 public sealed record SetStation(Station Station) : NetMessage;
 /// <summary>Where the gun points: from the gunner to the server, and on to the rest of the crew.</summary>
@@ -37,6 +39,14 @@ public enum Station : byte { Gunner, Loader, Spotter }
 public sealed record WalkerMsg(string Name, int PlayerId, PlayerLook Look, double X, double Z, double Floor, double Yaw,
     bool Out, bool Carrying) : NetMessage;
 
+/// <summary>Siege: what this fighter does, tick by tick; the last few are repeated in each message, as some get lost.</summary>
+/// <param name="First">Number of the first of the orders; they count up from the start.</param>
+/// <param name="Seen">The moment of the match the others were shown at.</param>
+public sealed record OrdersMsg(int First, double Seen, Orders[] Orders) : NetMessage;
+/// <summary>Siege: a piece of speech (<see cref="Voice"/>). The server passes it on to the speaker's own group and to
+/// nobody else, and fills in whose it is.</summary>
+public sealed record VoiceMsg(int From, ushort Number, byte[] Sound) : NetMessage;
+
 // Server → client
 public sealed record CrewMate(string Name, Station Station);
 /// <summary>The people at this client's gun, sent whenever it changes. One person alone gets it too.</summary>
@@ -44,18 +54,24 @@ public sealed record CrewMsg(CrewMate[] Mates, int You) : NetMessage;
 public enum RejectReason { WrongVersion = 0, Full = 1, InProgress = 2, NameTaken = 3, Kicked = 4, Banned = 5, NeedPassword = 6, WrongPassword = 7, Idle = 8 }
 public sealed record Rejected(RejectReason Reason) : NetMessage;
 
-public sealed record LobbyPlayer(string Name, bool Ready, bool IsLeader, Team Team = Team.None, PlayerLook Look = default, string CrewOf = "");
-public enum StartProblem { None, NotReady, NoOpponents, TooManyCastles }
+public sealed record LobbyPlayer(string Name, bool Ready, bool IsLeader, Team Team = Team.None, PlayerLook Look = default, string CrewOf = "",
+    SiegeSide Side = SiegeSide.Defence, int Group = 0);
+public enum StartProblem { None, NotReady, NoOpponents, TooManyCastles, TooManyPeople }
 /// <param name="FillTo">The match is filled with bots up to this many players.</param>
 public sealed record LobbyInfo(string ServerName, int FillTo, LobbyPlayer[] Players, int You, MapStyle Style = default, BotSkill BotSkill = BotSkill.Normal, GameMode Mode = GameMode.Battle) : NetMessage
 {
     /// <summary>Players with a castle of their own (the others serve in one of these).</summary>
     public IEnumerable<LobbyPlayer> Castles => Players.Where(p => p.CrewOf.Length == 0);
 
+    /// <summary>People the next match has room for.</summary>
+    public int Places => Mode == GameMode.Siege ? Balance.FightersPerSide * 2 : Balance.MaxPlayers;
+
     /// <summary>What keeps the leader from starting. The leader starts the match, so they need not be ready.</summary>
     public StartProblem Problem()
     {
         if (Players.Any(p => !p.Ready && !p.IsLeader)) return StartProblem.NotReady;
+        if (Players.Length > Places) return StartProblem.TooManyPeople;
+        if (Mode == GameMode.Siege) return StartProblem.None;
         if (Mode == GameMode.Waves) return Castles.Count() > Balance.MaxWaveDefenders ? StartProblem.TooManyCastles : StartProblem.None;
         var castles = Castles.ToList();
         bool bots = FillTo > castles.Count;
@@ -70,5 +86,15 @@ public sealed record ChatMsg(string From, Team Team, bool TeamOnly, string Text)
 public sealed record MatchStart(ulong Seed, PlayerSlot[] Slots, int YourId, MatchSnapshot State, BaseRevealed[] Revealed, MapStyle Style = default, ulong RejoinKey = 0, GameMode Mode = GameMode.Battle) : NetMessage;
 /// <summary>Match, to the leader only: the other people here, whom they may kick.</summary>
 public sealed record PeopleMsg(string[] Others) : NetMessage;
+/// <summary>Starts a siege on the client, or lets them in on one that is running.</summary>
+/// <param name="Walls">Those that are not as they were built.</param>
+public sealed record SiegeStart(int You, SiegeSeat[] Seats, WallState[] Walls, MapStyle Style, ulong RejoinKey) : NetMessage;
+/// <summary>Someone took this place, or left it to a bot.</summary>
+public sealed record SeatMsg(int Id, SiegeSeat Seat) : NetMessage;
+/// <summary>Siege, many times a second: how everything stands. A lost one is not sent again.</summary>
+public sealed record SiegeState(int Tick, double TimeLeft, double Capture, bool Contested, double Stone, SiegeSide? Winner,
+    FighterState[] Fighters, GunState[] Cannons, BallState[] Balls, OwnState You) : NetMessage;
+/// <summary>Siege: what happened since the last one; always arrives.</summary>
+public sealed record SiegeNews(SiegeShot[] Shots, int[] Cannons, Vec3[] Bursts, SiegeHurt[] Hurts, SiegeDeath[] Deaths, WallState[] Walls) : NetMessage;
 public sealed record EventMsg(GameEvent Event) : NetMessage;
 public sealed record SnapshotMsg(MatchSnapshot State) : NetMessage;

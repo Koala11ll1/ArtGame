@@ -8,7 +8,7 @@ namespace Artillery.Core;
 /// to clients, players leaving (a bot takes over) and coming back. The Godot layer only moves the bytes.
 /// Peer ids come from the transport; <see cref="HostPeer"/> is the host's own client when the server runs inside the game.
 /// </summary>
-public sealed class ServerSession
+public sealed partial class ServerSession
 {
     public const int HostPeer = 1;
     public const int SnapshotEvery = 6; // ticks: 10 per second
@@ -62,6 +62,15 @@ public sealed class ServerSession
         public double Budget = MessageBurst;
         public int Flood;
         public double IdleFor;
+        // Siege
+        public SiegeSide Side;
+        public int Group;
+        public readonly Queue<(int Number, Orders Orders, double Seen)> Orders = new();
+        /// <summary>The last order that came in, and the last one carried out.</summary>
+        public int LastQueued, LastOrder;
+        public int Unheard;
+        public bool UsePending;
+        public double VoiceLeft = VoiceBurst;
     }
 
     /// <summary>A place in the running match that its holder can come back to.</summary>
@@ -195,7 +204,13 @@ public sealed class ServerSession
         _peers.Remove(p);
         if (p.Id != HostPeer) _door.Forgive(p.Id); // a leader who is gone no longer decides who stays out
         foreach (var x in _peers.Where(x => x.Commander == p)) x.Commander = null;
-        if (Current == Phase.Match && p.PlayerId >= 0 && Match != null)
+        if (Current == Phase.Match && p.PlayerId >= 0 && Siege != null)
+        {
+            Siege.SetBot(p.PlayerId, true);
+            TellSeat(p.PlayerId);
+            SendPeople();
+        }
+        else if (Current == Phase.Match && p.PlayerId >= 0 && Match != null)
         {
             if (_peers.Any(x => x.PlayerId == p.PlayerId)) { ManGun(p.PlayerId, p); SendCrew(p.PlayerId); }
             else Match.SetBot(p.PlayerId, true);
@@ -239,7 +254,16 @@ public sealed class ServerSession
             case JoinCrew j when p.Name != null && Current == Phase.Lobby:
                 SetCommander(p, j.Commander);
                 break;
-            case SetStation s when p.PlayerId >= 0 && p.Station != s.Station:
+            case JoinGroup g when p.Name != null && Current == Phase.Lobby:
+                SetGroup(p, g);
+                break;
+            case OrdersMsg o when p.PlayerId >= 0 && Siege != null:
+                TakeOrders(p, o);
+                break;
+            case VoiceMsg v when p.PlayerId >= 0 && Siege != null:
+                PassVoice(p, v);
+                break;
+            case SetStation s when p.PlayerId >= 0 && Match != null && p.Station != s.Station:
                 // Gun and breech take one person each: asking for a held one swaps posts.
                 if (s.Station != Station.Spotter && _peers.Find(x => x.PlayerId == p.PlayerId && x.Station == s.Station) is { } holder)
                     holder.Station = p.Station;
@@ -247,7 +271,7 @@ public sealed class ServerSession
                 ManGun(p.PlayerId, p);
                 SendCrew(p.PlayerId);
                 break;
-            case AimMsg a when p.PlayerId >= 0 && Serves(p, Station.Gunner):
+            case AimMsg a when p.PlayerId >= 0 && Match != null && Serves(p, Station.Gunner):
                 foreach (var x in _peers.Where(x => x != p && x.PlayerId == p.PlayerId)) Send(x, a);
                 break;
             case WalkerMsg w when p.PlayerId >= 0 && Match != null:
@@ -306,12 +330,13 @@ public sealed class ServerSession
         string text = NetCodec.Chat(s.Text);
         if (text.Length == 0 || from.ChatLeft < 1) return;
         from.ChatLeft--;
-        bool InSide(Peer x) => x.PlayerId >= 0 && Match!.AreAllies(x.PlayerId, from.PlayerId);
+        bool InSide(Peer x) => x.PlayerId >= 0 && (Siege != null ? Siege.Fighters[x.PlayerId].Side == Siege.Fighters[from.PlayerId].Side : Match!.AreAllies(x.PlayerId, from.PlayerId));
+        var team = Siege != null && from.PlayerId >= 0 ? Siege.Fighters[from.PlayerId].Side == SiegeSide.Defence ? Team.Blue : Team.Red : from.Team;
         // Someone alone against everyone has no side to whisper to.
         bool teamOnly = s.TeamOnly && Current == Phase.Match && from.PlayerId >= 0
-            && (Match!.Player(from.PlayerId).Team != Team.None || _peers.Any(x => x != from && x.PlayerId == from.PlayerId));
+            && (Siege != null || Match!.Player(from.PlayerId).Team != Team.None || _peers.Any(x => x != from && x.PlayerId == from.PlayerId));
         foreach (var p in _peers.Where(x => x.Name != null && (!teamOnly || InSide(x))))
-            Send(p, new ChatMsg(from.Name!, from.Team, teamOnly, text));
+            Send(p, new ChatMsg(from.Name!, team, teamOnly, text));
     }
 
     private void Join(Peer p, Hello h)
@@ -330,7 +355,7 @@ public sealed class ServerSession
         if (Current == Phase.Match)
         {
             // Only someone who started this match can come back. Their old connection may not have timed out yet.
-            if (_seats.Find(x => x.Key == h.RejoinKey) is { } seat && Match != null)
+            if (_seats.Find(x => x.Key == h.RejoinKey) is { } seat && InMatch)
             {
                 int id = seat.PlayerId;
                 if (_peers.Find(x => x.Seat == seat) is { } old)
@@ -341,7 +366,13 @@ public sealed class ServerSession
                 MoveToEnd(p);
                 p.Name = seat.Name;
                 p.Seat = seat;
-                p.Team = Match.Player(id).Team;
+                if (Siege != null)
+                {
+                    SitDown(p, seat);
+                    SendPeople();
+                    return;
+                }
+                p.Team = Match!.Player(id).Team;
                 p.Look = Match.Player(id).Look;
                 p.PlayerId = id;
                 Match.SetBot(id, false);
@@ -351,10 +382,11 @@ public sealed class ServerSession
                 SendCrew(id);
                 SendPeople();
             }
+            else if (Siege != null && LetIntoSiege(p, name)) SendPeople();
             else Reject(p, RejectReason.InProgress);
             return;
         }
-        if (HumanCount >= Balance.MaxPlayers)
+        if (HumanCount >= Places)
         {
             var idle = _peers.Where(x => x.Name != null && x.Id != HostPeer && x.IdleFor >= IdlePlace).MaxBy(x => x.IdleFor);
             if (idle == null) { Reject(p, RejectReason.Full); return; }
@@ -362,8 +394,12 @@ public sealed class ServerSession
         }
         MoveToEnd(p);
         p.Name = UniqueName(name, p);
+        PlaceInGroup(p);
         BroadcastLobby();
     }
+
+    /// <summary>People there is room for.</summary>
+    private int Places => Mode == GameMode.Siege ? Balance.FightersPerSide * 2 : Balance.MaxPlayers;
 
     private bool PasswordFits(string said) => _password.Length == 0
         || CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(said), Encoding.UTF8.GetBytes(_password));
@@ -430,8 +466,36 @@ public sealed class ServerSession
     public bool StartMatch()
     {
         if (Current != Phase.Lobby) return false;
-        var humans = _peers.Where(x => x.Name != null).Take(Balance.MaxPlayers).ToList();
+        var humans = _peers.Where(x => x.Name != null).Take(Places).ToList();
         if (humans.Count == 0) return false;
+        if (Mode == GameMode.Siege) StartSiege(humans);
+        else StartBattle(humans);
+        Current = Phase.Match;
+        _tick = 0;
+        _overFor = 0;
+        _emptyFor = 0;
+        _seats.Clear();
+        foreach (var p in humans)
+        {
+            p.Ready = false;
+            p.Seat = new Seat(SeatKeyFor(p), p.PlayerId, p.Name!);
+            _seats.Add(p.Seat);
+            p.Orders.Clear();
+            (p.LastQueued, p.LastOrder, p.Unheard, p.UsePending) = (0, 0, 0, false);
+        }
+        foreach (var p in humans) Send(p, StartMessage(p.Seat!));
+        if (Match != null)
+            foreach (int id in humans.Select(p => p.PlayerId).Distinct()) SendCrew(id);
+        SendPeople();
+        return true;
+    }
+
+    /// <summary>A signed-in player brings their account's key and so can come back from any computer.
+    /// It is only good on this server: see RejoinKeys.</summary>
+    private ulong SeatKeyFor(Peer p) => p.Key != 0 && _seats.All(x => x.Key != p.Key) ? p.Key : BitConverter.ToUInt64(RandomNumberGenerator.GetBytes(8));
+
+    private void StartBattle(List<Peer> humans)
+    {
         var owners = humans.Where(x => x.Commander == null).ToList();
         var slots = owners.Select(x => new PlayerSlot(x.Name!, false, x.Team, x.Look)).ToList();
         if (Mode == GameMode.Waves) slots = Waves.Slots(slots, BotNames);
@@ -444,31 +508,13 @@ public sealed class ServerSession
         }
         Match = new MatchState(_newSeed(), slots, Style, BotSkill, Mode, _secret);
         Match.Map.PreparePaths();
-        Current = Phase.Match;
-        _tick = 0;
-        _overFor = 0;
-        _emptyFor = 0;
-        _seats.Clear();
-        foreach (var p in humans)
-        {
-            p.PlayerId = owners.IndexOf(p.Commander ?? p);
-            p.Ready = false;
-            // A signed-in player brings their account's key and so can come back from any computer.
-            // It is only good on this server: see RejoinKeys.
-            ulong key = p.Key != 0 && _seats.All(x => x.Key != p.Key) ? p.Key : BitConverter.ToUInt64(RandomNumberGenerator.GetBytes(8));
-            p.Seat = new Seat(key, p.PlayerId, p.Name!);
-            _seats.Add(p.Seat);
-        }
+        foreach (var p in humans) p.PlayerId = owners.IndexOf(p.Commander ?? p);
         for (int i = 0; i < owners.Count; i++)
         {
             int post = 0;
             foreach (var p in humans.Where(p => p.PlayerId == i).OrderBy(p => p.Commander != null))
                 p.Station = (Station)(post < 3 ? post++ : (int)Station.Spotter);
         }
-        foreach (var p in humans) Send(p, StartMessage(p.Seat!));
-        for (int i = 0; i < owners.Count; i++) SendCrew(i);
-        SendPeople();
-        return true;
     }
 
     /// <summary>Bots even out the teams the players picked (one team alone gets an opposing one); without teams they play alone.</summary>
@@ -480,8 +526,10 @@ public sealed class ServerSession
         return teams.MinBy(t => slots.Count(s => s.Team == t));
     }
 
-    private MatchStart StartMessage(Seat seat)
+    private NetMessage StartMessage(Seat seat)
     {
+        if (Siege is { } siege)
+            return new SiegeStart(seat.PlayerId, Enumerable.Range(0, siege.Fighters.Count).Select(siege.SeatOf).ToArray(), siege.ChangedWalls(), Style, seat.Key);
         var m = Match!;
         int playerId = seat.PlayerId;
         return new MatchStart(m.Seed, m.Players.Select(x => new PlayerSlot(x.Name, x.IsBot, x.Team, x.Look)).ToArray(), playerId,
@@ -516,6 +564,25 @@ public sealed class ServerSession
             if (_lobbyDirty) BroadcastLobby();
             return;
         }
+        if (Siege != null) TickSiege();
+        else TickBattle();
+
+        _emptyFor = HumanCount == 0 ? _emptyFor + Balance.Dt : 0;
+        if (_emptyFor >= EmptyMatchTimeout)
+        {
+            BackToLobby();
+            return;
+        }
+
+        if (Siege is { Winner: not null } || Match is { IsOver: true })
+        {
+            _overFor += Balance.Dt;
+            if (_overFor >= LobbyAfterMatch) BackToLobby();
+        }
+    }
+
+    private void TickBattle()
+    {
         var m = Match!;
         m.Tick();
         foreach (var e in m.Events)
@@ -536,25 +603,13 @@ public sealed class ServerSession
         m.ClearEvents();
         if (++_tick % SnapshotEvery == 0 || moved)
             foreach (var p in _peers.Where(x => x.PlayerId >= 0)) Send(p, new SnapshotMsg(m.TakeSnapshot(p.PlayerId)));
-
-        _emptyFor = HumanCount == 0 ? _emptyFor + Balance.Dt : 0;
-        if (_emptyFor >= EmptyMatchTimeout)
-        {
-            BackToLobby();
-            return;
-        }
-
-        if (m.IsOver)
-        {
-            _overFor += Balance.Dt;
-            if (_overFor >= LobbyAfterMatch) BackToLobby();
-        }
     }
 
     public void BackToLobby()
     {
         Current = Phase.Lobby;
         Match = null;
+        Siege = null;
         _seats.Clear();
         foreach (var p in _peers) { p.PlayerId = -1; p.Ready = false; p.Seat = null; p.IdleFor = 0; }
         BroadcastLobby();
@@ -572,7 +627,7 @@ public sealed class ServerSession
     }
 
     private LobbyInfo Lobby() => new(ServerName, FillTo,
-        _peers.Where(x => x.Name != null).Select(x => new LobbyPlayer(x.Name!, x.Ready, x == Leader, (x.Commander ?? x).Team, x.Look, x.Commander?.Name ?? "")).ToArray(),
+        _peers.Where(x => x.Name != null).Select(x => new LobbyPlayer(x.Name!, x.Ready, x == Leader, (x.Commander ?? x).Team, x.Look, x.Commander?.Name ?? "", x.Side, x.Group)).ToArray(),
         -1, Style, BotSkill, Mode);
 
     private void Send(Peer p, NetMessage m) => _out.Add((p.Id, m));

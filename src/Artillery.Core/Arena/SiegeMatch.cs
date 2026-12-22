@@ -11,9 +11,11 @@ public readonly record struct Orders(Steps Steps, double Pitch = 0, bool Fire = 
 public sealed class Fighter
 {
     public required int Id { get; init; }
-    public required string Name { get; init; }
+    public required string Name { get; set; }
     public required SiegeSide Side { get; init; }
-    public required bool IsBot { get; init; }
+    /// <summary>0 to <see cref="Balance.GroupsPerSide"/> − 1.</summary>
+    public required int Group { get; init; }
+    public required bool IsBot { get; set; }
     public ArenaBody Body { get; internal set; } = new(Vec3.Zero);
     public double Health { get; internal set; }
     public bool Alive => Health > 0;
@@ -28,7 +30,12 @@ public sealed class Fighter
     public int Kills { get; internal set; }
     public int Deaths { get; internal set; }
     public Orders Orders;
+    /// <summary>The moment (<see cref="SiegeMatch.Now"/>) this person sees the others at; below 0 = the present.</summary>
+    public double Seen = -1;
+    /// <summary>Where they looked when they last appeared.</summary>
+    public double Facing { get; internal set; }
     internal double Cooldown, Unhurt, Bloom;
+    public bool SameGroup(Fighter other) => Side == other.Side && Group == other.Group;
     public Vec3 Eye => Body.Feet + new Vec3(0, Body.Eyes, 0);
     public Vec3 Chest => Body.Feet + new Vec3(0, Body.Height * 0.65, 0);
 }
@@ -58,7 +65,7 @@ public sealed class Ball
 /// The siege: attackers break into the castle and hold the throne, defenders shoot, rebuild the walls and wait for the clock.
 /// Everything is decided here; a client only sends <see cref="Orders"/> and shows what the events tell.
 /// </summary>
-public sealed class SiegeMatch
+public sealed partial class SiegeMatch
 {
     public Palace World { get; } = new();
     public IReadOnlyList<Fighter> Fighters => _fighters;
@@ -71,6 +78,8 @@ public sealed class SiegeMatch
     /// <summary>Building material of the defenders.</summary>
     public double Stone { get; private set; } = Balance.StoneAtStart;
     public SiegeSide? Winner { get; private set; }
+    /// <summary>Ticks since the start.</summary>
+    public int Now { get; private set; }
 
     /// <summary>Who shot, from where to where, and whom it hit (−1 = nobody).</summary>
     public event Action<int, Vec3, Vec3, int, bool>? Shot;
@@ -84,17 +93,43 @@ public sealed class SiegeMatch
 
     private readonly List<Fighter> _fighters = new();
     private readonly List<Ball> _balls = new();
-    private readonly SiegeBots _bots;
+    private readonly SiegeBots? _bots;
     private readonly Rng _rng;
     private int _nextBall;
 
-    public SiegeMatch(ulong seed, IEnumerable<(string Name, SiegeSide Side, bool Bot)> people)
+    /// <summary>The groups fill up in order.</summary>
+    public SiegeMatch(ulong seed, IEnumerable<(string Name, SiegeSide Side, bool Bot)> people) : this(seed, InGroups(people)) { }
+
+    private static List<SiegeSeat> InGroups(IEnumerable<(string Name, SiegeSide Side, bool Bot)> people)
     {
+        var seats = new List<SiegeSeat>();
+        foreach (var (name, side, bot) in people) seats.Add(new SiegeSeat(name, side, seats.Count(s => s.Side == side) / Balance.GroupSize, bot));
+        return seats;
+    }
+
+    public SiegeMatch(ulong seed, IReadOnlyList<SiegeSeat> seats) : this(seed, seats, -1) { }
+
+    private SiegeMatch(ulong seed, IReadOnlyList<SiegeSeat> seats, int you)
+    {
+        You = you;
         _rng = new Rng(Rng.Hash(seed, 0x51E6E));
         Cannons = World.Cannons.Select(c => new CannonState { At = c, Yaw = c.Yaw, Reload = Balance.CannonsReadyIn }).ToArray();
-        foreach (var (name, side, bot) in people) _fighters.Add(new Fighter { Id = _fighters.Count, Name = name, Side = side, IsBot = bot });
+        foreach (var s in seats) _fighters.Add(new Fighter { Id = _fighters.Count, Name = s.Name, Side = s.Side, Group = s.Group, IsBot = s.Bot });
+        if (you >= 0) return;
         _bots = new SiegeBots(this, new Rng(Rng.Hash(seed, 0xB075)));
         foreach (var f in _fighters) Appear(f);
+        Remember();
+    }
+
+    public SiegeSeat SeatOf(int id) => new(_fighters[id].Name, _fighters[id].Side, _fighters[id].Group, _fighters[id].IsBot);
+
+    /// <summary>A person takes the place over from a bot, or leaves it to one. Nothing else about the fighter changes.</summary>
+    public void SetBot(int id, bool bot)
+    {
+        var f = _fighters[id];
+        (f.IsBot, f.Seen) = (bot, -1);
+        f.Orders = new Orders(new Steps(0, 0, f.Orders.Steps.Yaw));
+        _bots?.Seat(id, bot);
     }
 
     private static readonly string[] BotNames =
@@ -106,12 +141,23 @@ public sealed class SiegeMatch
     /// <summary>The local player on one side; bots take all the other places on both.</summary>
     public static SiegeMatch WithBots(ulong seed, string name, SiegeSide side)
     {
-        var names = BotNames.Where(n => n != name).ToArray();
-        var people = new List<(string, SiegeSide, bool)> { (name, side, false) };
-        for (int i = 1; i < Balance.FightersPerSide * 2; i++)
-            people.Add((names[(i - 1) % names.Length], i < Balance.FightersPerSide ? side : side == SiegeSide.Attack ? SiegeSide.Defence : SiegeSide.Attack, true));
-        return new SiegeMatch(seed, people);
+        return WithBots(seed, new[] { new SiegeSeat(name, side, 0, false) });
     }
+
+    /// <summary>These people first, in this order; bots fill every group up.</summary>
+    public static SiegeMatch WithBots(ulong seed, IReadOnlyList<SiegeSeat> people)
+    {
+        var names = new Queue<string>(BotNames.Where(n => people.All(p => !string.Equals(p.Name, n, StringComparison.OrdinalIgnoreCase))));
+        var seats = people.ToList();
+        var first = people.Count > 0 ? people[0].Side : SiegeSide.Defence;
+        foreach (var side in new[] { first, Other(first) })
+            for (int g = 0; g < Balance.GroupsPerSide; g++)
+                for (int n = people.Count(p => p.Side == side && p.Group == g); n < Balance.GroupSize; n++)
+                    seats.Add(new SiegeSeat(names.TryDequeue(out var name) ? name : $"Bot {seats.Count}", side, g, true));
+        return new SiegeMatch(seed, seats);
+    }
+
+    public static SiegeSide Other(SiegeSide side) => side == SiegeSide.Attack ? SiegeSide.Defence : SiegeSide.Attack;
 
     public static Vec3 Direction(double yaw, double pitch) => new(Math.Sin(yaw) * Math.Cos(pitch), Math.Sin(pitch), -Math.Cos(yaw) * Math.Cos(pitch));
 
@@ -119,7 +165,7 @@ public sealed class SiegeMatch
     {
         if (Winner != null) return;
         const double dt = Balance.Dt;
-        _bots.Think();
+        _bots!.Think();
         Stone = Math.Min(Balance.StoneMax, Stone + Balance.StonePerSecond * dt);
         foreach (var c in Cannons) c.Reload = Math.Max(0, c.Reload - dt);
         foreach (var f in _fighters)
@@ -131,6 +177,8 @@ public sealed class SiegeMatch
         Throne();
         TimeLeft -= dt;
         if (Winner == null && TimeLeft <= 0) Winner = SiegeSide.Defence;
+        Now++;
+        Remember();
     }
 
     private void Appear(Fighter f)
@@ -147,6 +195,7 @@ public sealed class SiegeMatch
         }
         f.Body = new ArenaBody(best.Feet);
         f.Orders = new Orders(new Steps(0, 0, best.Yaw));
+        f.Facing = best.Yaw;
         (f.Health, f.Rounds, f.Reloading, f.Cooldown, f.Bloom) = (Balance.BodyHealth, Balance.Magazine, 0, 0, 0);
         Appeared?.Invoke(f.Id);
     }
@@ -159,14 +208,15 @@ public sealed class SiegeMatch
         if (!double.IsFinite(o.Pitch + o.Steps.Yaw + o.Steps.Forward + o.Steps.Right)) o = default;
         double pitch = Math.Clamp(o.Pitch, -1.5, 1.5);
         f.Unhurt += dt;
-        if (f.Unhurt > Balance.HealAfter) f.Health = Math.Min(Balance.BodyHealth, f.Health + Balance.HealPerSecond * dt);
+        if (!IsReplica && f.Unhurt > Balance.HealAfter) f.Health = Math.Min(Balance.BodyHealth, f.Health + Balance.HealPerSecond * dt);
         f.Cooldown = Math.Max(0, f.Cooldown - dt);
         f.Bloom = Math.Max(0, f.Bloom - Balance.RifleBloomFade * dt);
         f.Mending = -1;
         if (o.Use)
         {
             f.Orders = f.Orders with { Use = false };
-            if (f.Cannon >= 0) Leave(f);
+            if (IsReplica) { } // the server says who stands at a cannon
+            else if (f.Cannon >= 0) Leave(f);
             else if (CannonNear(f) is { } free) (f.Cannon, Cannons[free].Gunner) = (free, f.Id);
         }
         if (f.Cannon >= 0)
@@ -179,7 +229,8 @@ public sealed class SiegeMatch
         if (f.Reloading > 0 && (f.Reloading -= dt) <= 0) (f.Reloading, f.Rounds) = (0, Balance.Magazine);
         if (o.Mend && f.Side == SiegeSide.Defence)
         {
-            Mend(f, pitch);
+            if (!IsReplica) Mend(f, pitch);
+            else if (Stone >= 1) f.Mending = MendTarget(f, pitch);
             if (f.Mending >= 0) return;
         }
         if (f.Reloading > 0) return;
@@ -207,6 +258,30 @@ public sealed class SiegeMatch
 
     // ───────────── Rifles ─────────────
 
+    private readonly record struct Stood(Vec3 Feet, double Height);
+
+    /// <summary>Where everyone stood in the last ticks: a person far away sees them a little late, and what they aimed at is what they hit.</summary>
+    private readonly (int Tick, Stood?[] All)[] _past = new (int, Stood?[])[Balance.SiegeRewind + 1];
+
+    private void Remember()
+    {
+        ref var slot = ref _past[Now % _past.Length];
+        slot.Tick = Now;
+        slot.All ??= new Stood?[_fighters.Count];
+        for (int i = 0; i < _fighters.Count; i++) slot.All[i] = _fighters[i] is { Alive: true } f ? new Stood(f.Body.Feet, f.Body.Height) : null;
+    }
+
+    private Stood? Where(Fighter e, double seen)
+    {
+        var now = new Stood(e.Body.Feet, e.Body.Height);
+        if (IsReplica || !(seen >= 0) || seen >= Now) return now;
+        seen = Math.Max(seen, Math.Max(0, Now - Balance.SiegeRewind));
+        int a = (int)seen;
+        if (_past[a % _past.Length] is not { All: { } before } x || x.Tick != a || before[e.Id] is not { } p) return null; // not there yet
+        var q = a + 1 <= Now && _past[(a + 1) % _past.Length].All?[e.Id] is { } next ? next : p;
+        return new Stood((q.Feet - p.Feet).Length < 2 ? Vec3.Lerp(p.Feet, q.Feet, seen - a) : p.Feet, p.Height);
+    }
+
     /// <summary>Half the cone a shot can stray in now, radians.</summary>
     public static double SpreadOf(Fighter f)
     {
@@ -228,28 +303,35 @@ public sealed class SiegeMatch
         for (int panes = 0; ; panes++)
         {
             wall = World.Ray(from, dir, range);
-            if (panes < 6 && wall is { Block: >= 0 } w && World.Blocks[w.Block].Stuff == Stuff.Glass) World.Damage(w.Block, 1);
+            if (!IsReplica && panes < 6 && wall is { Block: >= 0 } w && World.Blocks[w.Block].Stuff == Stuff.Glass) World.Damage(w.Block, 1);
             else break;
         }
         double at = wall?.Distance ?? range;
         Fighter? hit = null;
+        var stood = default(Stood);
         foreach (var e in _fighters)
-            if (e.Alive && e.Side != f.Side && BodyHit(e, from, dir) is var d && d < at) (hit, at) = (e, d);
+            if (e.Alive && e.Side != f.Side && Where(e, f.Seen) is { } was && BodyHit(was, from, dir) is var d && d < at) (hit, at, stood) = (e, d, was);
         var end = from + dir * at;
+        if (IsReplica)
+        {
+            // Shown at once; whom it hit, the server tells
+            if (!_catchingUp) Shot?.Invoke(f.Id, from, end, -1, wall != null && hit == null);
+            return;
+        }
         Shot?.Invoke(f.Id, from, end, hit?.Id ?? -1, wall != null || hit != null);
         if (hit != null)
         {
-            bool head = end.Y > hit.Body.Feet.Y + hit.Body.Height - 0.32;
+            bool head = end.Y > stood.Feet.Y + stood.Height - 0.32;
             Hit(hit, f, Balance.RifleDamage * (head ? Balance.HeadFactor : 1), head);
         }
         else if (wall is { Block: >= 0 } b && World.Blocks[b.Block].Soft) World.Damage(b.Block, Balance.RifleDamage);
     }
 
     /// <summary>Distance along the ray to an upright body, or infinity.</summary>
-    private static double BodyHit(Fighter e, Vec3 from, Vec3 dir)
+    private static double BodyHit(Stood e, Vec3 from, Vec3 dir)
     {
-        double ox = from.X - e.Body.Feet.X, oz = from.Z - e.Body.Feet.Z, a = dir.X * dir.X + dir.Z * dir.Z;
-        double low = e.Body.Feet.Y, high = low + e.Body.Height;
+        double ox = from.X - e.Feet.X, oz = from.Z - e.Feet.Z, a = dir.X * dir.X + dir.Z * dir.Z;
+        double low = e.Feet.Y, high = low + e.Height;
         if (a < 1e-9) return double.PositiveInfinity;
         double b = ox * dir.X + oz * dir.Z, c = ox * ox + oz * oz - Balance.BodyRadius * Balance.BodyRadius, root = b * b - a * c;
         if (root < 0) return double.PositiveInfinity;
@@ -302,7 +384,7 @@ public sealed class SiegeMatch
         double turn = Math.IEEERemainder(o.Steps.Yaw - c.At.Yaw, Math.Tau);
         c.Yaw = c.At.Yaw + Math.Clamp(turn, -Balance.CannonTurn, Balance.CannonTurn);
         c.Pitch = Math.Clamp(pitch, Balance.CannonLow, Balance.CannonHigh);
-        if (!o.Fire || c.Reload > 0) return;
+        if (!o.Fire || c.Reload > 0 || IsReplica) return;
         c.Reload = Balance.CannonReload;
         _balls.Add(new Ball { Id = _nextBall++, By = f.Id, Side = f.Side, From = c.Pivot, At = c.Pivot, Velocity = Direction(c.Yaw, c.Pitch) * Balance.CannonSpeed });
         CannonFired?.Invoke(f.Cannon);
@@ -327,7 +409,7 @@ public sealed class SiegeMatch
         double skip = Math.Max(0, 3.5 - (b.At - b.From).Length), hit = double.PositiveInfinity;
         if (skip < length && World.Ray(b.At + dir * skip, dir, length - skip) is { } wall) hit = skip + wall.Distance;
         foreach (var e in _fighters)
-            if (e.Alive && e.Side != b.Side && BodyHit(e, b.At, dir) is var d && d <= length && d < hit) hit = d;
+            if (e.Alive && e.Side != b.Side && BodyHit(new Stood(e.Body.Feet, e.Body.Height), b.At, dir) is var d && d <= length && d < hit) hit = d;
         if (double.IsInfinity(hit) && b.Age < 12)
         {
             b.At += move;

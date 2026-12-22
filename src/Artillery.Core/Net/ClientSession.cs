@@ -16,7 +16,11 @@ public sealed class ClientSession
     public RejectReason? Reason { get; private set; }
     public LobbyInfo? Lobby { get; private set; }
     public MatchState? Match { get; private set; }
+    /// <summary>The running siege, if that is what is played instead of a <see cref="Match"/>.</summary>
+    public SiegeMatch? Siege { get; private set; }
     public int LocalId { get; private set; } = -1;
+    /// <summary>Landscape and light around the siege.</summary>
+    public MapStyle Style { get; private set; }
     public string Name { get; }
     /// <summary>Secret that takes this player's base back after a lost connection; an account keeps the same one.</summary>
     public ulong RejoinKey { get; private set; }
@@ -32,6 +36,8 @@ public sealed class ClientSession
     /// <summary>Someone of this side moved on foot.</summary>
     public event Action<WalkerMsg>? Walked;
     public event Action<MarkMsg>? Marked;
+    /// <summary>Someone of this client's group in the siege speaks.</summary>
+    public event Action<VoiceMsg>? Heard;
 
     /// <summary>In a match, for its leader only: the other people here.</summary>
     public IReadOnlyList<string> People { get; private set; } = Array.Empty<string>();
@@ -54,6 +60,12 @@ public sealed class ClientSession
     public void SetReady(bool ready) => _out.Add(new SetReady(ready));
     /// <summary>For everything else the lobby and the chat send.</summary>
     public void Send(NetMessage m) => _out.Add(m);
+
+    /// <summary>Siege: one tick with these orders.</summary>
+    public void StepSiege(Orders o)
+    {
+        if (Siege?.Step(o) is { } m) _out.Add(m);
+    }
 
     /// <summary>Messages for the server, intents of the replica included.</summary>
     public List<NetMessage> TakeOutgoing()
@@ -97,6 +109,7 @@ public sealed class ClientSession
             case LobbyInfo l:
                 Lobby = l;
                 Match = null;
+                Siege = null;
                 LocalId = -1;
                 Crew = Alone;
                 People = Array.Empty<string>();
@@ -114,6 +127,28 @@ public sealed class ClientSession
                 RejoinKey = s.RejoinKey;
                 Current = State.Match;
                 MatchStarted?.Invoke();
+                break;
+            case SiegeStart s:
+                Siege = SiegeMatch.Replica(s.Seats, s.You);
+                foreach (var w in s.Walls) Siege.World.Set(w);
+                Match = null;
+                LocalId = s.You;
+                RejoinKey = s.RejoinKey;
+                Style = s.Style;
+                Current = State.Match;
+                MatchStarted?.Invoke();
+                break;
+            case SiegeState s:
+                Siege?.Apply(s);
+                break;
+            case SiegeNews n:
+                Siege?.Apply(n);
+                break;
+            case SeatMsg s:
+                Siege?.Apply(s);
+                break;
+            case VoiceMsg v when Siege != null && v.From >= 0 && v.From < Siege.Fighters.Count:
+                Heard?.Invoke(v);
                 break;
             case EventMsg e:
                 Match?.Apply(e.Event);

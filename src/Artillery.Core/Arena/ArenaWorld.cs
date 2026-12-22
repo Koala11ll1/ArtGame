@@ -171,6 +171,19 @@ public class ArenaWorld
         return true;
     }
 
+    /// <summary>Replica: a block as the server says it is. Nothing else falls with it: the server names every one.</summary>
+    internal void Set(WallState w)
+    {
+        if (w.Block < 0 || w.Block >= _blocks.Count) return;
+        _strength[w.Block] = Math.Clamp(w.Strength, 0, _blocks[w.Block].Strength);
+        if (_gone[w.Block] != w.Stands) { Worn?.Invoke(w.Block); return; }
+        _gone[w.Block] = !w.Stands;
+        Version++;
+        Changed?.Invoke(w.Block, !w.Stands);
+    }
+
+    public WallState StateOf(int block) => new(block, _strength[block], !_gone[block]);
+
     private void Fall(int block)
     {
         _strength[block] = 0;

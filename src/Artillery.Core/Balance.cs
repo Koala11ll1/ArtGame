@@ -179,7 +179,10 @@ public static class Balance
     public const double StepUp = 0.45;
 
     // Siege: one side holds the castle, the other storms it
-    public const int FightersPerSide = 20;
+    /// <summary>A side is divided into groups; each group has its own voice chat.</summary>
+    public const int GroupsPerSide = 4, GroupSize = 5, FightersPerSide = GroupsPerSide * GroupSize;
+    /// <summary>A shot over the network counts against the enemy where the shooter saw them, at most this many ticks ago.</summary>
+    public const int SiegeRewind = 24;
     public const double SiegeSeconds = 600;
     /// <summary>The besiegers must hold the throne this long with no defender near it.</summary>
     public const double CaptureSeconds = 25, CaptureRadius = 9;

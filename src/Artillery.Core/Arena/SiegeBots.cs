@@ -39,7 +39,7 @@ internal sealed class SiegeBots
     {
         _m = match;
         _rng = rng;
-        _minds = match.Fighters.Select(f => f.IsBot ? new Mind { Post = _rng.NextInt(1000), Patience = _rng.Range(8, 45) } : null).ToArray();
+        _minds = match.Fighters.Select(f => f.IsBot ? NewMind() : null).ToArray();
         _throne = _paths.Near(Palace.Throne);
         _camp = _paths.Near(new Vec3(0, 0, 84));
         _posts = new Vec3[]
@@ -56,6 +56,10 @@ internal sealed class SiegeBots
         Way(_throne);
         Way(_throne, through: true);
     }
+
+    private Mind NewMind() => new() { Post = _rng.NextInt(1000), Patience = _rng.Range(8, 45) };
+
+    public void Seat(int id, bool bot) => _minds[id] = bot ? _minds[id] ?? NewMind() : null;
 
     /// <summary>Ways change with every breach; at most one is worked out again per tick, as each takes some milliseconds.</summary>
     private PalacePaths.Field Way(int goal, bool through = false)

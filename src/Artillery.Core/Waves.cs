@@ -1,7 +1,8 @@
 namespace Artillery.Core;
 
-/// <summary>Battle = everyone (or every team) against the others. Waves = all people together against growing bot attacks.</summary>
-public enum GameMode : byte { Battle, Waves }
+/// <summary>Battle = everyone (or every team) against the others. Waves = all people together against growing bot attacks.
+/// Siege = the castle stormed in first person (<see cref="SiegeMatch"/>, not a <see cref="MatchState"/>).</summary>
+public enum GameMode : byte { Battle, Waves, Siege }
 
 /// <param name="Number">1..<see cref="Balance.WaveCount"/>, 0 before the first one.</param>
 /// <param name="Lives">Castles the defenders can still lose and get back.</param>

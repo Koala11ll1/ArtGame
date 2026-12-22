@@ -6,10 +6,10 @@ namespace Artillery.Core;
 /// Compact binary encoding of <see cref="NetMessage"/>s. The first byte is the message type.
 /// <see cref="Decode"/> throws <see cref="InvalidDataException"/> on anything malformed.
 /// </summary>
-public static class NetCodec
+public static partial class NetCodec
 {
     /// <summary>Bump on any change to the messages or the rules, so old builds can't join.</summary>
-    public const int Protocol = 15;
+    public const int Protocol = 16;
 
     public const int MaxNameLength = 16;
     public const int MaxChatLength = 200;
@@ -17,7 +17,7 @@ public static class NetCodec
     /// <summary>Bytes. Nothing a client has to say is longer than this.</summary>
     public const int MaxClientMessage = 2048;
 
-    private enum M : byte { Hello = 1, SetReady, Intent, Rejected, Lobby, Start, Event, Snapshot, Profile, SetUp, StartRequest, Say, Chat, JoinCrew, Station, Aim, Mark, Crew, Walker, Kick, People }
+    private enum M : byte { Hello = 1, SetReady, Intent, Rejected, Lobby, Start, Event, Snapshot, Profile, SetUp, StartRequest, Say, Chat, JoinCrew, Station, Aim, Mark, Crew, Walker, Kick, People, JoinGroup, Orders, Voice, SiegeStart, Seat, SiegeState, SiegeNews }
     private enum E : byte { Shot = 1, Impact, Damaged, Destroyed, Revealed, Repaired, FortStarted, FortDone, Coins, Respawned, Ended, MenKilled, Loaded, Fire, Moved, Spot, WaveStart, WaveEnd, Sighted, Intercept, SquadSeen, SquadHurt, Volley, Guard }
     private enum I : byte { Fire = 1, BuyWeapon, Equip, Upgrade, Crew, Hold, Builder, Fort, Load, Cover, Douse, Move, Restock, TakeCrate, PlaceCrate, AirDefense, HireSquad, RecallSquad }
 
@@ -56,7 +56,7 @@ public static class NetCodec
             case LobbyInfo l:
                 w.Write((byte)M.Lobby); w.Write(l.ServerName); w.Write(l.FillTo); w.Write(l.You);
                 w.Write(l.Players.Length);
-                foreach (var p in l.Players) { w.Write(p.Name); w.Write(p.Ready); w.Write(p.IsLeader); w.Write((byte)p.Team); w.Write(p.Look.ToBytes()); w.Write(p.CrewOf); }
+                foreach (var p in l.Players) { w.Write(p.Name); w.Write(p.Ready); w.Write(p.IsLeader); w.Write((byte)p.Team); w.Write(p.Look.ToBytes()); w.Write(p.CrewOf); w.Write((byte)p.Side); w.Write((byte)p.Group); }
                 Write(w, l.Style);
                 w.Write((byte)l.BotSkill);
                 w.Write((byte)l.Mode);
@@ -74,6 +74,7 @@ public static class NetCodec
                 break;
             case EventMsg e: w.Write((byte)M.Event); Write(w, e.Event); break;
             case SnapshotMsg s: w.Write((byte)M.Snapshot); Write(w, s.State); break;
+            case JoinGroup or OrdersMsg or VoiceMsg or SiegeStart or SeatMsg or SiegeState or SiegeNews: WriteSiege(w, m); break;
             default: throw new ArgumentException($"Unknown message {m.GetType().Name}");
         }
         return ms.ToArray();
@@ -108,6 +109,7 @@ public static class NetCodec
                 M.Start => ReadStart(r),
                 M.Event => new EventMsg(ReadEvent(r)),
                 M.Snapshot => new SnapshotMsg(ReadSnapshot(r)),
+                >= M.JoinGroup and <= M.SiegeNews and var t => ReadSiege(r, t),
                 var t => throw new InvalidDataException($"Unknown message type {t}"),
             };
             if (r.BaseStream.Position != r.BaseStream.Length) throw new InvalidDataException("Trailing bytes");
@@ -180,7 +182,7 @@ public static class NetCodec
 
     private static PeopleMsg ReadPeople(BinaryReader r)
     {
-        var names = new string[Count(r, Balance.MaxPlayers)];
+        var names = new string[Count(r, 64)];
         for (int i = 0; i < names.Length; i++) names[i] = Name(r.ReadString());
         return new PeopleMsg(names);
     }
@@ -207,7 +209,7 @@ public static class NetCodec
         string name = r.ReadString();
         int fill = r.ReadInt32(), you = r.ReadInt32();
         var players = new LobbyPlayer[Count(r, 64)];
-        for (int i = 0; i < players.Length; i++) players[i] = new LobbyPlayer(r.ReadString(), r.ReadBoolean(), r.ReadBoolean(), ReadTeam(r), ReadLook(r), r.ReadString());
+        for (int i = 0; i < players.Length; i++) players[i] = new LobbyPlayer(r.ReadString(), r.ReadBoolean(), r.ReadBoolean(), ReadTeam(r), ReadLook(r), r.ReadString(), ReadSide(r), ReadGroup(r));
         var style = ReadStyle(r);
         return new LobbyInfo(name, fill, players, you, style, ReadSkill(r), ReadMode(r));
     }
