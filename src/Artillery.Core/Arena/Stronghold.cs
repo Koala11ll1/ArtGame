@@ -88,6 +88,8 @@ public sealed class Stronghold : SiegeMap
             foreach (double x in new[] { -3.4, 3.4 }) Put(Stuff.Beam, sx * 20 + x, Middle, 15.8, 0.4, top - Middle, 0.4);
             Box(Stuff.Beam, sx * 20 - 3.8, top, 15.6, sx * 20 + 3.8, top + 0.4, 16);
             foreach (double x in new[] { -0.7, 0.7 }) Box(Stuff.Beam, sx * 20 + x - 0.15, top + 0.4, 14.5, sx * 20 + x + 0.15, top + 0.7, 23.4);
+            // The rope is tied to a bar between the two
+            Box(Stuff.Beam, sx * 20 - 0.55, top + 0.4, 21.85, sx * 20 + 0.55, top + 0.7, 22.15);
             Hang(Stuff.Load, sx * 20, Middle + 5, 22, 2.8, 2);
             Ladder(sx * 22, Rock, Middle, High, Climb.North);
             Powder(sx * 9.5, 0, 19); Powder(sx * 30, Middle, -7); Powder(sx * 13, High, -12.7); Powder(sx * 35, 0, 29); Powder(sx * 9, 0, 53.4); Powder(sx * 16, Middle, 5);

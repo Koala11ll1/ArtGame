@@ -29,7 +29,7 @@ public class SiegeRuinTests
     {
         var w = SiegeMap.Create(id);
         var rock = Level(w);
-        Assert.Empty(All(w).Where(i => w.Stands(i) && w.Blocks[i] is { Strength: > 0, Hangs: false }).Select(i => w.Blocks[i]));
+        Assert.Empty(All(w).Where(i => w.Stands(i) && w.Blocks[i] is { Strength: > 0, Stuff: not Stuff.Awning }).Select(i => w.Blocks[i]));
         // One can walk over what is left
         Assert.True(w.Sees(w.Attack[0].Feet + new Vec3(0, 1.5, 0), new(w.Attack[0].Feet.X, 1.5, -40)) || id == SiegeMapId.Stronghold);
         // And it is built up again from the ground

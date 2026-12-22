@@ -239,9 +239,36 @@ public partial class SiegeMapView
         }
     }
 
+    /// <summary>What lay on a floor that is gone now falls on.</summary>
+    private void Sag()
+    {
+        foreach (var h in _hanging.Values)
+        {
+            if (!h.Falling && !h.Lies) continue;
+            float half = (float)h.Block.Size.Y / 2, floor = (float)_p.FloorAt(h.Rest.X, h.Rest.Z, h.Floor.Y - half + 0.05) + half;
+            if (floor > h.Floor.Y - 0.05f) continue;
+            h.Floor.Y = floor;
+            if (h.Lies) (h.Falling, h.Lies, h.Speed) = (true, false, 0);
+        }
+        for (int i = 0; i < Pieces; i++)
+        {
+            ref var p = ref _pieces[i];
+            if (p.Mesh is not { Visible: true }) continue;
+            var at = p.Mesh.Position;
+            float floor = (float)_p.FloorAt(at.X, at.Z, p.Floor + 0.05);
+            if (floor > p.Floor - 0.05f) continue;
+            p.Floor = floor;
+            if (p.Speed == Vector3.Zero) p.Speed = Vector3.Down * 0.1f;
+        }
+    }
+
     private void Tumble(float dt)
     {
-        if (_fell > 0) Crumbled?.Invoke(_fellAt / _fell, _fell);
+        if (_fell > 0)
+        {
+            Crumbled?.Invoke(_fellAt / _fell, _fell);
+            Sag();
+        }
         (_fell, _thrown, _fellAt) = (0, 0, Vector3.Zero);
         for (int i = 0; i < Pieces; i++)
         {
