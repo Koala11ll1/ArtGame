@@ -11,7 +11,11 @@ namespace NightArtillery.Client.Siege;
 public partial class SiegeHud : Control
 {
     private SiegeMatch _m = null!;
-    private Fighter Me => _m.Fighters[0];
+    private int _me;
+    private bool _online;
+    private Fighter Me => _m.Fighters[_me];
+    private readonly List<(Fighter Who, Label Name, ProgressBar Health)> _group = new();
+    private Label _voice = null!;
     private Label _clock = null!, _goal = null!, _health = null!, _rounds = null!, _stone = null!, _hint = null!, _room = null!, _feed = null!, _dead = null!, _score = null!;
     private ProgressBar _throne = null!, _healthBar = null!, _work = null!;
     private readonly List<(string Text, float Left)> _news = new();
@@ -20,9 +24,9 @@ public partial class SiegeHud : Control
     /// <summary>The wall the player could rebuild now, or −1.</summary>
     public int Mendable = -1;
 
-    public static SiegeHud Create(SiegeMatch m)
+    public static SiegeHud Create(SiegeMatch m, int me, bool online)
     {
-        var h = new SiegeHud { Name = "SiegeHud", _m = m, MouseFilter = MouseFilterEnum.Ignore };
+        var h = new SiegeHud { Name = "SiegeHud", _m = m, _me = me, _online = online, MouseFilter = MouseFilterEnum.Ignore };
         h.SetAnchorsPreset(LayoutPreset.FullRect);
         return h;
     }
@@ -49,6 +53,18 @@ public partial class SiegeHud : Control
         Put(_throne = UiStyle.Bar(SiegeModels.AttackColor.Lightened(0.15f), 12), LayoutPreset.CenterTop, new(-170, 88), new(340, 12));
         _room = Text(LayoutPreset.TopLeft, new(28, 20), new(400, 30), 20, UiStyle.Dim);
         _score = Text(LayoutPreset.TopLeft, new(28, 50), new(400, 30), 18, UiStyle.Dim);
+        // The own group: who is in it, how they are and who speaks
+        Text(LayoutPreset.TopLeft, new(28, 92), new(400, 26), 18, SiegeModels.GroupColor).Text = T("siege.group", Me.Group + 1);
+        float y = 120;
+        foreach (var f in _m.Fighters.Where(f => f.SameGroup(Me)).OrderBy(f => f.Id != _me).ThenBy(f => f.Id))
+        {
+            var name = Text(LayoutPreset.TopLeft, new(28, y), new(260, 24), 17, UiStyle.Text);
+            var bar = UiStyle.Bar(SiegeModels.GroupColor, 4);
+            Put(bar, LayoutPreset.TopLeft, new(28, y + 23), new(150, 4));
+            _group.Add((f, name, bar));
+            y += 31;
+        }
+        _voice = Text(LayoutPreset.TopLeft, new(28, y + 2), new(400, 24), 16, UiStyle.Dim);
         _feed = Text(LayoutPreset.TopRight, new(-528, 40), new(500, 200), 18, UiStyle.Text, right);
         _health = Text(LayoutPreset.BottomLeft, new(28, -92), new(200, 40), 34, UiStyle.Text);
         Put(_healthBar = UiStyle.Bar(UiStyle.Good, 12), LayoutPreset.BottomLeft, new(28, -40), new(260, 12));
@@ -89,6 +105,7 @@ public partial class SiegeHud : Control
         _room.Text = _m.World.RoomAt(Me.Body.Feet) is { } r ? T($"room.{r.Key}") : "";
         _score.Text = T("siege.score", Me.Kills, Me.Deaths);
         _feed.Text = string.Join("\n", _news.Select(n => n.Text));
+        ShowGroup();
         _health.Text = $"{Math.Ceiling(Me.Health):0}";
         _healthBar.Value = Me.Health / Balance.BodyHealth;
         _stone.Text = mine ? T("siege.stone", (int)_m.Stone) : "";
@@ -101,6 +118,21 @@ public partial class SiegeHud : Control
         if (_work.Visible) _work.Value = _m.World.StrengthOf(Mendable) / _m.World.Blocks[Mendable].Strength;
         _dead.Text = Me.Alive || _m.Winner != null ? "" : T("siege.dead", Math.Ceiling(Math.Max(0, Me.RespawnIn)));
         QueueRedraw();
+    }
+
+    private void ShowGroup()
+    {
+        var voice = _online ? Audio.VoiceChat.Instance : null;
+        foreach (var (f, name, bar) in _group)
+        {
+            bool speaks = voice != null && (f.Id == _me ? voice.Talking : voice.Speaks(f.Id));
+            name.Text = (speaks ? "◉ " : "") + f.Name + (_online && f.IsBot ? $"  ({T("siege.bot")})" : "") + (voice != null && voice.IsMuted(f.Name) ? "  ×" : "");
+            name.AddThemeColorOverride("font_color", speaks ? UiStyle.Good : !f.Alive ? UiStyle.Danger : f.IsBot ? UiStyle.Dim : UiStyle.Text);
+            bar.Value = f.Health / Balance.BodyHealth;
+        }
+        if (voice == null) return;
+        _voice.Text = voice.Off ? "" : !voice.Mates.Any() ? T("voice.alone") : voice.MicFailed ? T("voice.no_mic") : voice.Talking ? T("voice.talking") : voice.PushToTalk ? T("voice.hold") : "";
+        _voice.AddThemeColorOverride("font_color", voice.MicFailed ? UiStyle.Danger : voice.Talking ? UiStyle.Good : UiStyle.Dim);
     }
 
     public override void _Draw()
@@ -131,7 +163,7 @@ public partial class SiegeHud : Control
             }
     }
 
-    public void ShowEnd(bool won, Action again, Action other, Action menu)
+    public void ShowEnd(bool won, Action? again, Action? other, Action menu)
     {
         AddChild(UiStyle.Veil(0.6f));
         var center = new CenterContainer();
@@ -177,8 +209,9 @@ public partial class SiegeHud : Control
             b.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
             col.AddChild(b);
         }
-        Do("siege.again", again);
-        Do("siege.swap", other);
-        Do("pause.to_menu", menu);
+        if (again != null) Do("siege.again", again);
+        if (other != null) Do("siege.swap", other);
+        if (_online) Line(T("end.lobby_soon"), 18, UiStyle.Dim); // the server takes everyone there by itself
+        Do(_online ? "end.leave" : "pause.to_menu", menu);
     }
 }

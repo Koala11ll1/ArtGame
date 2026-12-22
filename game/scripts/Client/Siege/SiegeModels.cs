@@ -7,6 +7,8 @@ namespace NightArtillery.Client.Siege;
 /// <summary>The automatic rifle, the cannon and the people of the siege.</summary>
 internal static class SiegeModels
 {
+    /// <summary>The player's own group among their side.</summary>
+    public static readonly Color GroupColor = new(0.45f, 0.95f, 0.45f);
     public static readonly Color DefenceColor = new(0.16f, 0.36f, 0.85f), AttackColor = new(0.8f, 0.16f, 0.1f);
     public static Color ColorOf(SiegeSide s) => s == SiegeSide.Defence ? DefenceColor : AttackColor;
 
@@ -135,13 +137,14 @@ public partial class FighterView : Node3D
     private Soldier _man = null!;
     private Node3D _rifle = null!;
     private Fighter _f = null!;
+    private Label3D? _tag;
     private float _phase, _fallen, _yaw;
     private Vector3 _shown;
     private bool _wasAlive = true, _near;
     private float _late;
     private static readonly System.Collections.Generic.Dictionary<SiegeSide, StandardMaterial3D> Uniforms = new();
 
-    public static FighterView Create(Fighter f, bool friend, PlayerLook look)
+    public static FighterView Create(Fighter f, bool friend, PlayerLook look, bool group = false)
     {
         var color = SiegeModels.ColorOf(f.Side);
         var v = new FighterView { _f = f, Name = $"Fighter{f.Id}" };
@@ -158,8 +161,9 @@ public partial class FighterView : Node3D
         // and nineteen names from all over the castle would cover the view
         if (friend)
         {
-            var tag = BaseView.NameTag(f.Name, color, new Vector3(0, 2.1f, 0));
-            tag.VisibilityRangeEnd = 32;
+            // The own group stands out and is found from afar
+            var tag = v._tag = BaseView.NameTag(f.Name, group ? SiegeModels.GroupColor : color, new Vector3(0, 2.1f, 0));
+            tag.VisibilityRangeEnd = group ? 200 : 32;
             v._man.AddChild(tag);
         }
         v._shown = f.Body.Feet.ToGd();
@@ -172,6 +176,7 @@ public partial class FighterView : Node3D
     {
         float dt = (float)delta;
         var at = _f.Body.Feet.ToGd();
+        if (_tag != null && _tag.Text != _f.Name) _tag.Text = _f.Name; // someone else took the place
         if (_f.Alive && !_wasAlive) (_shown, _fallen) = (at, 0);
         _wasAlive = _f.Alive;
         _shown = _shown.DistanceTo(at) > 4 ? at : _shown.Lerp(at, 1 - Mathf.Exp(-dt * 22));

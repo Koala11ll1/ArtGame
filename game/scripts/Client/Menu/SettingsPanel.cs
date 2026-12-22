@@ -29,10 +29,19 @@ public partial class SettingsPanel : PanelContainer
         AddChild(col);
         col.AddChild(UiStyle.Label(T("settings.title"), 28, UiStyle.Accent));
 
-        var grid = new GridContainer { Columns = 2 };
-        grid.AddThemeConstantOverride("h_separation", 24);
-        grid.AddThemeConstantOverride("v_separation", 12);
-        col.AddChild(grid);
+        // The picture on the left, the sound on the right
+        var halves = new HBoxContainer();
+        halves.AddThemeConstantOverride("separation", 44);
+        col.AddChild(halves);
+        GridContainer Half()
+        {
+            var g = new GridContainer { Columns = 2 };
+            g.AddThemeConstantOverride("h_separation", 24);
+            g.AddThemeConstantOverride("v_separation", 12);
+            halves.AddChild(g);
+            return g;
+        }
+        var grid = Half();
 
         // Language
         var lang = new OptionButton { CustomMinimumSize = new Vector2(260, 0) };
@@ -99,6 +108,7 @@ public partial class SettingsPanel : PanelContainer
         AddRow(grid, "settings.mouse", Slider(0.25, 3, 0.05, _s.MouseSensitivity, v => _s.MouseSensitivity = (float)v, v => $"×{v:0.00}"));
         AddRow(grid, "settings.minimap", Slider(0, 420, 20, _s.MinimapSize, v => _s.MinimapSize = (int)v, v => v > 0 ? $"{v:0}" : T("settings.off")));
 
+        grid = Half();
         // Audio: applied live; the interface slider ticks so you hear the level
         string Pct(double v) => $"{v * 100:0}%";
         void Vol(string key, float value, Action<float> set, bool tick = false) =>
@@ -107,6 +117,29 @@ public partial class SettingsPanel : PanelContainer
         Vol("settings.vol_sfx", _s.SfxVolume, v => _s.SfxVolume = v);
         Vol("settings.vol_ui", _s.UiVolume, v => _s.UiVolume = v, tick: true);
         Vol("settings.vol_ambient", _s.AmbientVolume, v => _s.AmbientVolume = v);
+        Vol("settings.vol_voice", _s.VoiceVolume, v => _s.VoiceVolume = v);
+        AddRow(grid, "settings.voice", MapPicker.Choice(_s.VoiceMode, m => T($"voice.{m}"), m => { _s.VoiceMode = m; Commit(false); }, 100));
+        var mic = new OptionButton { ClipText = true };
+        mic.AddItem(T("settings.mic_default"));
+        foreach (var name in AudioServer.GetInputDeviceList().Where(n => n != "Default")) mic.AddItem(name);
+        for (int i = 1; i < mic.ItemCount; i++) if (mic.GetItemText(i) == _s.Microphone) mic.Selected = i;
+        mic.ItemSelected += i =>
+        {
+            _s.Microphone = i == 0 ? "" : mic.GetItemText((int)i);
+            _s.ApplyMicrophone();
+            Commit(false);
+        };
+        AddRow(grid, "settings.mic", mic);
+        AddRow(grid, "settings.mic_gain", Slider(0.5, 4, 0.1, _s.MicGain, v => _s.MicGain = (float)v, v => $"×{v:0.0}"));
+        var test = new HBoxContainer();
+        test.AddThemeConstantOverride("separation", 12);
+        var hear = new CheckBox { Text = T("settings.mic_hear"), ButtonPressed = Audio.VoiceChat.Instance is { Testing: true } };
+        hear.Toggled += on => { if (Audio.VoiceChat.Instance is { } v) { if (on) v.Testing = true; else v.StopTest(); } };
+        test.AddChild(hear);
+        _level = UiStyle.Bar(UiStyle.Good, 10);
+        (_level.CustomMinimumSize, _level.SizeFlagsVertical) = (new Vector2(110, 10), SizeFlags.ShrinkCenter);
+        test.AddChild(_level);
+        AddRow(grid, "settings.mic_test", test);
 
         col.AddChild(UiStyle.Label(T("settings.next_match"), 14, UiStyle.Dim));
         var logs = UiStyle.Button(T("settings.logs"), CrashLog.OpenFolder, 260);
@@ -117,6 +150,17 @@ public partial class SettingsPanel : PanelContainer
         back.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
         col.AddChild(back);
     }
+
+    private ProgressBar _level = null!;
+
+    public override void _Process(double delta)
+    {
+        if (Audio.VoiceChat.Instance is not { } v) return;
+        _level.Value = v.Testing ? Mathf.Lerp((float)_level.Value, v.Level, 0.3f) : 0;
+        _level.TooltipText = v.MicFailed ? T("voice.no_mic") : "";
+    }
+
+    public override void _ExitTree() => Audio.VoiceChat.Instance?.StopTest();
 
     private void Commit(bool languageChanged)
     {

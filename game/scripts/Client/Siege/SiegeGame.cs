@@ -10,7 +10,7 @@ using static NightArtillery.Client.Localization;
 namespace NightArtillery.Client.Siege;
 
 /// <summary>
-/// The siege in first person against bots: shows a <see cref="SiegeMatch"/> and passes the player's keys to it.
+/// The siege in first person, against bots here or with people over the network: shows a <see cref="SiegeMatch"/> and passes the player's keys to it.
 /// All rules are in Core.
 /// </summary>
 public partial class SiegeGame : Node3D
@@ -23,13 +23,21 @@ public partial class SiegeGame : Node3D
     private SiegeSide _side;
     private ulong _seed;
     private SiegeMatch _m = null!;
-    private Fighter Me => _m.Fighters[0];
+    /// <summary>The network game this one is a part of; null = the rules run here.</summary>
+    private ClientSession? _online;
+    private int _me;
+    private Fighter Me => _m.Fighters[_me];
+    private ChatBox? _chat;
+    private bool Typing => _chat is { Typing: true };
+    /// <summary>How far the view still is from where the server has put the player.</summary>
+    private Vector3 _slip;
     private Node3D _world = null!;
     private Camera3D _cam = null!;
     private Node3D _gun = null!;
     private OmniLight3D _flash = null!;
     private MeshInstance3D _mend = null!, _landing = null!;
-    private readonly List<FighterView> _people = new();
+    /// <summary>By fighter; the player has none.</summary>
+    private readonly List<FighterView?> _people = new();
     private readonly List<(Node3D Turn, Node3D Barrel)> _cannons = new();
     private readonly Dictionary<int, MeshInstance3D> _balls = new();
     private readonly List<(MeshInstance3D Line, float Left)> _tracers = new();
@@ -48,12 +56,16 @@ public partial class SiegeGame : Node3D
     public static SiegeGame Create(App app, SiegeSide side, ulong seed, string? shotsDir = null) =>
         new() { Name = "Siege", _app = app, _side = side, _seed = seed, _shotsDir = shotsDir, ProcessMode = ProcessModeEnum.Pausable };
 
+    public static SiegeGame CreateOnline(App app, ClientSession client) =>
+        new() { Name = "Siege", _app = app, _online = client, _m = client.Siege!, _me = client.LocalId, _side = client.Siege!.Fighters[client.LocalId].Side };
+
     public override void _Ready()
     {
         var s = _app.Settings;
         // The pictures take their quality from the command line
         var (style, fog, trees, quality) = _shotsDir != null ? (_app.Cli.Style, _app.Cli.VolumetricFog, _app.Cli.TreeDensity, _app.Cli.Quality) : (s.Style, s.VolumetricFog, s.TreeDensity, s.Quality);
-        _m = SiegeMatch.WithBots(_seed, s.Name, _side);
+        if (_online != null) style = _online.Style;
+        else _m = SiegeMatch.WithBots(_seed, s.Name, _side);
 
         AddChild(NightEnvironment.Create(fog, style));
         var map = GameMap.Generate(7, style);
@@ -65,11 +77,11 @@ public partial class SiegeGame : Node3D
         AddChild(_world);
         _world.AddChild(PalaceView.Create(_m.World));
         foreach (var c in _m.Cannons) _cannons.Add(SiegeModels.Cannon(_world, c.At));
-        foreach (var f in _m.Fighters.Skip(1))
+        foreach (var f in _m.Fighters)
         {
-            var v = FighterView.Create(f, f.Side == _side, default);
+            var v = f.Id == _me ? null : FighterView.Create(f, f.Side == _side, default, f.SameGroup(Me));
             _people.Add(v);
-            _world.AddChild(v);
+            if (v != null) _world.AddChild(v);
         }
 
         _cam = new Camera3D { Fov = HipFov, Near = 0.05f, Far = 5000 };
@@ -92,9 +104,19 @@ public partial class SiegeGame : Node3D
 
         var ui = new CanvasLayer { Name = "UI" };
         AddChild(ui);
-        ui.AddChild(_hud = SiegeHud.Create(_m));
+        ui.AddChild(_hud = SiegeHud.Create(_m, _me, _online != null));
+        if (_online != null)
+        {
+            ui.AddChild(_chat = ChatBox.Create(_online, inMatch: true));
+            _chat.Position = new Vector2(24, -350);
+            if (Audio.VoiceChat.Instance is { } voice)
+            {
+                voice.Join(_online);
+                voice.Typing = () => Typing;
+            }
+        }
         ui.AddChild(FpsCounter.Create(() => _app.Settings.ShowFps));
-        ui.AddChild(_pause = PauseMenu.Create(_app));
+        ui.AddChild(_pause = PauseMenu.Create(_app, _online != null));
         _pause.SettingsChanged += lang =>
         {
             Graphics.Apply(this, _app.Settings.Quality);
@@ -107,7 +129,7 @@ public partial class SiegeGame : Node3D
         _m.Burst += OnBurst;
         _m.Hurt += OnHurt;
         _m.Died += OnDied;
-        _m.Appeared += id => { if (id == 0) FaceMe(); };
+        _m.Appeared += id => { if (id == _me) FaceMe(); };
         _m.World.Changed += (block, fell) =>
         {
             var b = _m.World.Blocks[block];
@@ -118,7 +140,15 @@ public partial class SiegeGame : Node3D
         if (_shotsDir != null) _ = Pictures(_shotsDir);
     }
 
-    public override void _ExitTree() => Input.MouseMode = Input.MouseModeEnum.Visible;
+    public override void _ExitTree()
+    {
+        Input.MouseMode = Input.MouseModeEnum.Visible;
+        if (_online != null && Audio.VoiceChat.Instance is { } voice)
+        {
+            voice.Leave();
+            voice.Typing = () => false;
+        }
+    }
 
     private static StandardMaterial3D Ghost(Color c, bool through = false) => new()
     {
@@ -128,7 +158,8 @@ public partial class SiegeGame : Node3D
 
     private void FaceMe()
     {
-        (_yaw, _pitch) = ((float)Me.Orders.Steps.Yaw, 0);
+        (_yaw, _pitch) = ((float)Me.Facing, 0);
+        _slip = Vector3.Zero;
         _before = _shown = Me.Body.Feet.ToGd();
     }
 
@@ -148,10 +179,15 @@ public partial class SiegeGame : Node3D
 
     public override void _UnhandledInput(InputEvent e)
     {
-        if (e is not InputEventKey { Pressed: true, Echo: false } key) return;
+        if (e is not InputEventKey { Pressed: true, Echo: false } key || Typing) return;
         if (key.Keycode == Key.Escape && !_pause.Visible)
         {
             _pause.Open();
+            GetViewport().SetInputAsHandled();
+        }
+        else if (_chat != null && !_pause.Visible && key.Keycode is Key.Enter or Key.KpEnter)
+        {
+            _chat!.Open(teamOnly: !key.ShiftPressed);
             GetViewport().SetInputAsHandled();
         }
         else if (key.PhysicalKeycode == Key.E) _use = true;
@@ -175,15 +211,26 @@ public partial class SiegeGame : Node3D
         var mouse = Playing ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible;
         if (_mouse != mouse) Input.MouseMode = (_mouse = mouse).Value;
 
+        if (_m.IsReplica && _m.TakeSlip().ToGd() is var off && off != Vector3.Zero)
+        {
+            // The server had the player elsewhere: the eyes follow gently
+            _before -= off;
+            _slip += off;
+        }
         _due = Math.Min(_due + delta, 0.1);
         while (_due >= Balance.Dt)
         {
             _due -= Balance.Dt;
-            if (Playing) Me.Orders = Keys();
-            else Me.Orders = new Orders(new Steps(0, 0, _yaw), _pitch);
+            var orders = Playing && !Typing ? Keys() : new Orders(new Steps(0, 0, _yaw), _pitch);
             _before = Me.Body.Feet.ToGd();
-            _m.Tick();
+            if (_online != null) _online.StepSiege(orders);
+            else
+            {
+                Me.Orders = orders;
+                _m.Tick();
+            }
         }
+        _slip *= Mathf.Exp(-dt * 12);
         Look(dt);
         Guns(dt);
         Marks();
@@ -192,7 +239,8 @@ public partial class SiegeGame : Node3D
         {
             _ended = true;
             Audio.Sfx.Ui(winner == _side ? Audio.SoundBank.Victory : Audio.SoundBank.Defeat);
-            _hud.ShowEnd(winner == _side, () => _app.StartSiege(_side), () => _app.StartSiege(_side == SiegeSide.Attack ? SiegeSide.Defence : SiegeSide.Attack), () => _app.ShowMenu());
+            if (_online != null) _hud.ShowEnd(winner == _side, null, null, () => _app.ShowMenu());
+            else _hud.ShowEnd(winner == _side, () => _app.StartSiege(_side), () => _app.StartSiege(_side == SiegeSide.Attack ? SiegeSide.Defence : SiegeSide.Attack), () => _app.ShowMenu());
         }
     }
 
@@ -209,7 +257,7 @@ public partial class SiegeGame : Node3D
         _eyes = Mathf.Lerp(_eyes, (float)Me.Body.Eyes, 1 - Mathf.Exp(-dt * 14));
 
         // Between two ticks, and smoothly over the single steps
-        var feet = _before.Lerp(Me.Body.Feet.ToGd(), (float)(_due / Balance.Dt));
+        var feet = _before.Lerp(Me.Body.Feet.ToGd(), (float)(_due / Balance.Dt)) + _slip;
         _shown = new Vector3(feet.X, Mathf.Abs(feet.Y - _shown.Y) > 1.2f ? feet.Y : Mathf.Lerp(_shown.Y, feet.Y, 1 - Mathf.Exp(-dt * 24)), feet.Z);
         float speed = Me.Body.Grounded ? (float)Me.Body.Velocity.HorizontalLength : 0, was = _bob;
         _bob += dt * speed * 1.45f;
@@ -326,22 +374,22 @@ public partial class SiegeGame : Node3D
 
     private void OnShot(int who, Vec3 from, Vec3 to, int hit, bool stopped)
     {
-        var muzzle = who == 0 ? _cam.Transform * _gun.Transform * SiegeModels.Muzzle : _world.ToLocal(_people[who - 1].MuzzleAt);
+        bool mine = who == _me;
+        var muzzle = mine ? _cam.Transform * _gun.Transform * SiegeModels.Muzzle : _world.ToLocal(_people[who]!.MuzzleAt);
         // Forty rifles at once: the near ones are heard one by one, of the far ones only so many as the ear can tell apart
         float away = muzzle.DistanceTo(_cam.Position);
         double now = Time.GetTicksMsec() / 1000.0;
-        if (who == 0 || now - _heard > (away < 15 ? 0.03 : 0.09))
+        if (mine || now - _heard > (away < 15 ? 0.03 : 0.09))
         {
-            if (who != 0) _heard = now;
-            Audio.Sfx.At(_world, Audio.SoundBank.Rifle, _world.ToGlobal(muzzle), who == 0 ? 10 : 14, who == 0 ? -10 : -7, pitchJitter: 0.1f, maxDistance: 700);
+            if (!mine) _heard = now;
+            Audio.Sfx.At(_world, Audio.SoundBank.Rifle, _world.ToGlobal(muzzle), mine ? 10 : 14, mine ? -10 : -7, pitchJitter: 0.1f, maxDistance: 700);
         }
-        if (who == 0)
+        if (mine)
         {
             _recoil = 1;
             _kick += 0.0065f;
             _yaw += (GD.Randf() - 0.5f) * 0.006f;
             _flash.LightEnergy = 3.5f;
-            if (hit >= 0) _hud.Marked(!_m.Fighters[hit].Alive);
         }
         var end = to.ToGd();
         if (++_shots % 2 == 0 && muzzle.DistanceTo(end) > 4) Tracer(muzzle, end);
@@ -372,7 +420,7 @@ public partial class SiegeGame : Node3D
         flash.Position = c.Pivot.ToGd() + dir * 1.7f;
         _world.AddChild(flash);
         Audio.Sfx.At(_world, Audio.SoundBank.FireHeavy, _world.ToGlobal(flash.Position), 45, -3);
-        if (c.Gunner == 0) _shake = Mathf.Max(_shake, 0.7f);
+        if (c.Gunner == _me) _shake = Mathf.Max(_shake, 0.7f);
     }
 
     private void OnBurst(Vec3 at)
@@ -388,7 +436,8 @@ public partial class SiegeGame : Node3D
 
     private void OnHurt(int who, int by, double damage)
     {
-        if (who != 0) return;
+        if (by == _me && who != _me) _hud.Marked(killed: false);
+        if (who != _me) return;
         var from = _m.Fighters[by].Body.Feet - Me.Body.Feet;
         _hud.Hurt((float)Math.IEEERemainder(Math.Atan2(from.X, -from.Z) - _yaw, Math.Tau), (float)damage);
         _shake = Mathf.Max(_shake, 0.25f);
@@ -397,7 +446,9 @@ public partial class SiegeGame : Node3D
     private void OnDied(int who, int by, bool head)
     {
         _hud.Fell(_m.Fighters[by], _m.Fighters[who], head);
-        if (by == 0) Audio.Sfx.Ui(Audio.SoundBank.HitConfirm, -4);
+        if (by != _me || who == _me) return;
+        _hud.Marked(killed: true);
+        Audio.Sfx.Ui(Audio.SoundBank.HitConfirm, -4);
     }
 
     // ───────────── Dev: pictures ─────────────

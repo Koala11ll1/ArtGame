@@ -180,6 +180,7 @@ public partial class LobbyScreen : Node
         var picker = new MapPicker(lobby.Style);
         var skill = lobby.BotSkill;
         var mode = lobby.Mode;
+        HBoxContainer skills = null!;
         void Send()
         {
             Net.Client?.Send(new SetUpMatch(picker.Style, skill, mode));
@@ -192,10 +193,14 @@ public partial class LobbyScreen : Node
         var grid = new GridContainer { Columns = 2 };
         grid.AddThemeConstantOverride("h_separation", 20);
         grid.AddThemeConstantOverride("v_separation", 6);
-        SettingsPanel.AddRow(grid, "menu.mode", MapPicker.Choice(mode, MapPicker.ModeName, v => { mode = v; Send(); }, 160));
+        SettingsPanel.AddRow(grid, "menu.mode", MapPicker.Choice(mode, MapPicker.ModeName, v => { mode = v; ShowSkill(); Send(); }, 160));
         SettingsPanel.AddRow(grid, "menu.landscape", picker.BiomeRow);
         SettingsPanel.AddRow(grid, "menu.daytime", picker.TimeRow);
-        SettingsPanel.AddRow(grid, "menu.difficulty", MapPicker.Choice(skill, MapPicker.SkillName, v => { skill = v; Send(); }, 84));
+        skills = MapPicker.Choice(skill, MapPicker.SkillName, v => { skill = v; Send(); }, 84);
+        SettingsPanel.AddRow(grid, "menu.difficulty", skills);
+        // The bots of the siege are always the same
+        void ShowSkill() => skills.GetParent().GetChild<Control>(skills.GetIndex() - 1).Visible = skills.Visible = mode != GameMode.Siege;
+        ShowSkill();
         _setup.AddChild(grid);
     }
 
@@ -234,23 +239,86 @@ public partial class LobbyScreen : Node
         {
             StartProblem.NotReady => T("lobby.not_all_ready", string.Join(", ", lobby.Players.Where(p => !p.Ready && !p.IsLeader).Select(p => p.Name))),
             StartProblem.NoOpponents => T("lobby.no_opponents"),
+            StartProblem.TooManyPeople => T("lobby.too_many_people", lobby.Places),
             StartProblem.TooManyCastles => T("lobby.too_many_castles", Balance.MaxWaveDefenders),
             _ => T("lobby.can_start"),
         };
         _title.Text = $"{T("lobby.title")}  ·  {lobby.ServerName}";
-        _count.Text = T("lobby.players", lobby.Players.Length, Balance.MaxPlayers);
+        _count.Text = T("lobby.players", lobby.Players.Length, lobby.Places);
         _fill.Text = T("lobby.fill", lobby.FillTo);
         _fill.Visible = lobby.Mode == GameMode.Battle && lobby.FillTo > lobby.Castles.Count();
-        _map.Text = MapPicker.ModeName(lobby.Mode) + "  ·  " + T("lobby.map", MapPicker.Describe(lobby.Style)) + "  ·  " + T("lobby.bot_skill", MapPicker.SkillName(lobby.BotSkill));
+        _map.Text = MapPicker.ModeName(lobby.Mode) + "  ·  " + T("lobby.map", MapPicker.Describe(lobby.Style)) + (lobby.Mode == GameMode.Siege ? "" : "  ·  " + T("lobby.bot_skill", MapPicker.SkillName(lobby.BotSkill)));
 
-        string key = string.Join("|", lobby.Players.Select(p => $"{p.Name}{p.Ready}{p.IsLeader}{p.Team}{p.CrewOf}{p.Look}")) + lobby.You;
+        string key = string.Join("|", lobby.Players.Select(p => $"{p.Name}{p.Ready}{p.IsLeader}{p.Team}{p.CrewOf}{p.Look}{p.Side}{p.Group}")) + lobby.You + (lobby.Mode == GameMode.Siege);
         if (key != _shownPlayers)
         {
             _shownPlayers = key;
             foreach (var c in _players.GetChildren()) c.QueueFree();
-            for (int i = 0; i < lobby.Players.Length; i++) _players.AddChild(PlayerRow(lobby, lobby.Players[i], me, i == lobby.You));
+            if (lobby.Mode == GameMode.Siege) _players.AddChild(Groups(lobby, me));
+            else for (int i = 0; i < lobby.Players.Length; i++) _players.AddChild(PlayerRow(lobby, lobby.Players[i], me, i == lobby.You));
         }
         if (_howTo != null) RefreshHowTo();
+    }
+
+    /// <summary>Siege: the two sides next to each other, four groups each, and who is in them.</summary>
+    private Control Groups(LobbyInfo lobby, LobbyPlayer me)
+    {
+        var all = new VBoxContainer();
+        all.AddThemeConstantOverride("separation", 8);
+        all.AddChild(UiStyle.Label(T("lobby.groups"), 17, UiStyle.Dim));
+        var sides = new GridContainer { Columns = 2 };
+        sides.AddThemeConstantOverride("h_separation", 14);
+        sides.AddThemeConstantOverride("v_separation", 8);
+        all.AddChild(sides);
+        var order = new[] { SiegeSide.Defence, SiegeSide.Attack };
+        foreach (var side in order)
+        {
+            var title = UiStyle.Label(T(side == SiegeSide.Defence ? "siege.defenders" : "siege.attackers"), 22, Siege.SiegeModels.ColorOf(side).Lightened(0.5f));
+            title.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            sides.AddChild(title);
+        }
+        for (int g = 0; g < Balance.GroupsPerSide; g++)
+            foreach (var side in order)
+            {
+                var people = lobby.Players.Where(p => p.Side == side && p.Group == g).ToList();
+                bool mine = me.Side == side && me.Group == g;
+                var card = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 74) };
+                card.AddThemeStyleboxOverride("panel", UiStyle.Box(mine ? new Color(0.22f, 0.16f, 0.07f, 0.8f) : new Color(0.05f, 0.06f, 0.09f, 0.8f), mine ? 2 : 1, 4, 8));
+                var col = Column(card, 2);
+                var head = new HBoxContainer();
+                col.AddChild(head);
+                var name = UiStyle.Label(T("siege.group", g + 1) + $"  ·  {people.Count}/{Balance.GroupSize}", 18, mine ? UiStyle.Accent : UiStyle.Text);
+                name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+                head.AddChild(name);
+                if (!mine && people.Count < Balance.GroupSize)
+                {
+                    int group = g;
+                    var go = UiStyle.Button(T("lobby.join_group"), () => Net.Client?.Send(new JoinGroup(side, group)));
+                    go.AddThemeFontSizeOverride("font_size", 15);
+                    head.AddChild(go);
+                }
+                var names = new HFlowContainer();
+                names.AddThemeConstantOverride("h_separation", 14);
+                col.AddChild(names);
+                foreach (var p in people)
+                {
+                    var one = new HBoxContainer();
+                    one.AddThemeConstantOverride("separation", 4);
+                    one.AddChild(UiStyle.Label("●", 14, p.IsLeader ? UiStyle.Accent : p.Ready ? UiStyle.Good : UiStyle.Danger));
+                    one.AddChild(UiStyle.Label(p.Name, 17, p == me ? UiStyle.Accent : UiStyle.Text));
+                    if (me.IsLeader && p != me)
+                    {
+                        var kick = UiStyle.Button("×", () => _app.AskKick(this, p.Name));
+                        kick.AddThemeFontSizeOverride("font_size", 13);
+                        kick.TooltipText = T("kick.do");
+                        one.AddChild(kick);
+                    }
+                    names.AddChild(one);
+                }
+                if (people.Count < Balance.GroupSize) names.AddChild(UiStyle.Label(T("siege.bots", Balance.GroupSize - people.Count), 16, UiStyle.Dim));
+                sides.AddChild(card);
+            }
+        return all;
     }
 
     /// <summary>Ready lamp, team color, name, team or whose gun they serve, status, crew button.</summary>

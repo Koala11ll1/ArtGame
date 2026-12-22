@@ -53,6 +53,7 @@ public partial class PauseMenu : Control
         Add("menu.settings", OpenSettings);
         Add(_online ? "pause.leave" : "pause.to_menu", () => _app.ShowMenu());
         Add("pause.quit", _app.Quit);
+        if (_online) AddVoices();
         if (_online && _app.Net.Client?.People is { Count: > 0 } people)
         {
             _buttons.AddChild(UiStyle.Label(T("kick.people"), 18, UiStyle.Dim));
@@ -67,6 +68,20 @@ public partial class PauseMenu : Control
                 row.AddChild(kick);
                 _buttons.AddChild(row);
             }
+        }
+    }
+
+    /// <summary>The others in the own group of a siege: whom to listen to.</summary>
+    private void AddVoices()
+    {
+        if (Audio.VoiceChat.Instance is not { } voice || !voice.Mates.Any()) return;
+        _buttons.AddChild(UiStyle.Label(T("voice.listen"), 18, UiStyle.Dim));
+        foreach (var name in voice.Mates.Select(f => f.Name).ToList())
+        {
+            var hear = new CheckButton { Text = name, ButtonPressed = !voice.IsMuted(name) };
+            hear.AddThemeFontSizeOverride("font_size", 20);
+            hear.Toggled += on => voice.Mute(name, !on);
+            _buttons.AddChild(hear);
         }
     }
 

@@ -23,7 +23,11 @@ public sealed class Settings
     public float MouseSensitivity = 1f;
     /// <summary>Side of the minimap in pixels; 0 = none.</summary>
     public int MinimapSize = 260;
-    public float MasterVolume = 0.8f, SfxVolume = 1f, UiVolume = 0.7f, AmbientVolume = 0.6f;
+    public float MasterVolume = 0.8f, SfxVolume = 1f, UiVolume = 0.7f, AmbientVolume = 0.6f, VoiceVolume = 1f;
+    /// <summary>The voice chat of the group in a siege; the microphone's loudness and name (empty = the system's own choice).</summary>
+    public Audio.VoiceMode VoiceMode = Audio.VoiceMode.Push;
+    public float MicGain = 1f;
+    public string Microphone = "";
 
     // Last "new game" choices
     public string Name = "Vlad";
@@ -74,6 +78,10 @@ public sealed class Settings
         s.SfxVolume = Vol("effects", s.SfxVolume);
         s.UiVolume = Vol("interface", s.UiVolume);
         s.AmbientVolume = Vol("ambience", s.AmbientVolume);
+        s.VoiceVolume = Vol("voice", s.VoiceVolume);
+        if (Enum.TryParse<Audio.VoiceMode>((string)cfg.GetValue("audio", "voice_mode", s.VoiceMode.ToString()), out var voice) && Enum.IsDefined(voice)) s.VoiceMode = voice;
+        s.MicGain = Math.Clamp((float)cfg.GetValue("audio", "mic_gain", s.MicGain), 0.5f, 4f);
+        s.Microphone = (string)cfg.GetValue("audio", "microphone", "");
         s.Name = (string)cfg.GetValue("game", "name", s.Name);
         s.Bots = Math.Clamp((int)cfg.GetValue("game", "bots", s.Bots), 1, 9);
         s.RandomSeed = (bool)cfg.GetValue("game", "random_seed", s.RandomSeed);
@@ -120,6 +128,10 @@ public sealed class Settings
         cfg.SetValue("audio", "effects", SfxVolume);
         cfg.SetValue("audio", "interface", UiVolume);
         cfg.SetValue("audio", "ambience", AmbientVolume);
+        cfg.SetValue("audio", "voice", VoiceVolume);
+        cfg.SetValue("audio", "voice_mode", VoiceMode.ToString());
+        cfg.SetValue("audio", "mic_gain", MicGain);
+        cfg.SetValue("audio", "microphone", Microphone);
         cfg.SetValue("game", "name", Name);
         cfg.SetValue("game", "bots", Bots);
         cfg.SetValue("game", "random_seed", RandomSeed);
@@ -146,6 +158,8 @@ public sealed class Settings
     }
 
     /// <summary>Applies window mode and size. Does nothing without a real window (headless).</summary>
+    public void ApplyMicrophone() => AudioServer.InputDevice = Microphone.Length > 0 ? Microphone : "Default";
+
     public void ApplyWindow()
     {
         if (DisplayServer.GetName() == "headless") return;

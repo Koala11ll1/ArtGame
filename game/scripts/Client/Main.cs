@@ -57,6 +57,10 @@ public sealed class GameArgs
     public string? Connect;
     /// <summary>Dev: mark ready in the lobby by itself (network tests).</summary>
     public bool AutoReady;
+    /// <summary>Dev: side and group to join in the lobby of a siege, D1–D4 or A1–A4.</summary>
+    public (SiegeSide Side, int Group)? Group;
+    /// <summary>Dev: a tone in place of the microphone.</summary>
+    public bool Tone;
     /// <summary>Dev: join this player's gun crew in the lobby.</summary>
     public string? Crew;
     /// <summary>Dev: team to join in the lobby.</summary>
@@ -68,7 +72,7 @@ public sealed class GameArgs
     public static GameArgs FromSettings(Settings s) => new()
     {
         Name = s.Name, Bots = s.Bots, Locale = s.Locale, VolumetricFog = s.VolumetricFog, TreeDensity = s.TreeDensity, Quality = s.Quality,
-        RandomSeed = s.RandomSeed, Seed = s.RandomSeed ? NewSeed() : s.Seed, Style = s.Style, BotSkill = s.BotSkill, Mode = s.Mode, Look = s.Look,
+        RandomSeed = s.RandomSeed, Seed = s.RandomSeed ? NewSeed() : s.Seed, Style = s.Style, BotSkill = s.BotSkill, Mode = s.Mode == GameMode.Siege ? GameMode.Battle : s.Mode, Look = s.Look,
     };
 
     public static ulong NewSeed() => (ulong)Random.Shared.Next(1, 1_000_000);
@@ -117,6 +121,8 @@ public sealed class GameArgs
                 case "--password": g.Password = Next(); break;
                 case "--connect": g.Connect = Next(); break;
                 case "--team": if (Enum.TryParse<Team>(Next(), true, out var team) && Enum.IsDefined(team)) g.Team = team; break;
+                case "--group": if (Next() is { Length: 2 } place && place[1] is >= '1' and <= '4') g.Group = (place[0] == 'A' ? SiegeSide.Attack : SiegeSide.Defence, place[1] - '1'); break;
+                case "--tone": g.Tone = true; break;
                 case "--ready": g.AutoReady = true; break;
                 case "--host": g.HostFromCli = true; break;
             }

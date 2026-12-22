@@ -11,12 +11,12 @@ namespace NightArtillery.Net;
 /// Transport for <see cref="ServerSession"/> and <see cref="ClientSession"/> over ENet. Lives under the App for the
 /// whole run, so a connection survives switching between the lobby and matches.
 /// Host: the server runs here and the host's own client talks to it directly (peer 1).
-/// Client: messages go to the server as byte arrays through two RPCs.
+/// Client: messages go to the server as byte arrays through RPCs, sure and fast ones.
 /// </summary>
 public partial class NetNode : Node
 {
     /// <summary>More than there are places: the extra ones are told why they can't come in.</summary>
-    public const int MaxConnections = Balance.MaxPlayers + 6;
+    public const int MaxConnections = Balance.FightersPerSide * 2 + 6;
 
     public ServerSession? Server { get; private set; }
     public ClientSession? Client { get; private set; }
@@ -128,6 +128,7 @@ public partial class NetNode : Node
         Multiplayer.PeerConnected += id =>
         {
             GD.Print($"Peer {id} connected");
+            KeepFast((int)id);
             if (Server != null) Server.Connect((int)id, _peer?.GetPeer((int)id)?.GetRemoteAddress() ?? "");
         };
         Multiplayer.PeerDisconnected += id =>
@@ -140,6 +141,10 @@ public partial class NetNode : Node
         Multiplayer.ConnectionFailed += () => Fail("net.failed");
         Multiplayer.ServerDisconnected += () => Fail("net.lost");
     }
+
+    /// <summary>ENet leaves fast messages out by itself when answers come unevenly, to spare the line. The siege's
+    /// amount is small and steady, so it need not.</summary>
+    private void KeepFast(int id) => _peer?.GetPeer(id)?.ThrottleConfigure(5000, 32, 0);
 
     private void Fail(string key)
     {
@@ -167,12 +172,12 @@ public partial class NetNode : Node
             Server.Tick();
             if (phase != Server.Current)
                 GD.Print(Server.Current == ServerSession.Phase.Match
-                    ? $"Match started: {string.Join(", ", Server.Match!.Players.Select(p => p.Name + (p.IsBot ? " (bot)" : "")))}"
+                    ? $"Match started: {string.Join(", ", Server.Siege is { } siege ? siege.Fighters.Where(f => !f.IsBot).Select(f => $"{f.Name} ({f.Side} {f.Group + 1})") : Server.Match!.Players.Select(p => p.Name + (p.IsBot ? " (bot)" : "")))}"
                     : "Back to the lobby");
             foreach (var (peer, m) in Server.TakeOutgoing())
             {
                 if (peer == ServerSession.HostPeer) Client?.Receive(m);
-                else RpcId(peer, MethodName.ToClient, NetCodec.Encode(m));
+                else RpcId(peer, NetCodec.MayGetLost(m) ? MethodName.ToClientFast : MethodName.ToClient, NetCodec.Encode(m));
             }
             // A client loses what came together with the end of the connection, so the reason gets a head start.
             foreach (var k in Server.TakeKicks())
@@ -189,7 +194,7 @@ public partial class NetNode : Node
             foreach (var m in Client.TakeOutgoing())
             {
                 if (Server != null) Server.Receive(ServerSession.HostPeer, m);
-                else RpcId(1, MethodName.ToServer, NetCodec.Encode(m));
+                else RpcId(1, NetCodec.MayGetLost(m) ? MethodName.ToServerFast : MethodName.ToServer, NetCodec.Encode(m));
             }
         }
     }
@@ -200,6 +205,13 @@ public partial class NetNode : Node
         if (Server == null) return;
         Server.Receive(Multiplayer.GetRemoteSenderId(), data);
     }
+
+    /// <summary>What is no use late (the siege's orders and states, speech) is not sent again when it gets lost.</summary>
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Unreliable)]
+    private void ToServerFast(byte[] data) => ToServer(data);
+
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Unreliable)]
+    private void ToClientFast(byte[] data) => ToClient(data);
 
     [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
     private void ToClient(byte[] data)

@@ -34,6 +34,9 @@ public partial class App : Node
         Localization.Install(_cli.Locale);
         UiStyle.InstallTheme();
         Audio.Sfx.Install(this, Settings);
+        Settings.ApplyMicrophone();
+        AddChild(Audio.VoiceChat.Create(Settings));
+        Audio.VoiceChat.Instance!.Tone = _cli.Tone;
         if (_cli.ExportSoundsDir != null)
         {
             Audio.SoundBank.Export(_cli.ExportSoundsDir);
@@ -211,7 +214,14 @@ public partial class App : Node
         bool Current() => Net.Client == client;
         client.MatchStarted += () => Callable.From(() =>
         {
-            if (!Current() || client.Match == null) return;
+            if (!Current()) return;
+            if (client.Siege is { } siege)
+            {
+                GD.Print($"Siege started: you are {siege.SeatOf(client.LocalId)}");
+                Swap(Siege.SiegeGame.CreateOnline(this, client));
+                return;
+            }
+            if (client.Match == null) return;
             GD.Print($"Match started: {client.Match.Players.Count} players, you are #{client.LocalId}");
             var args = ArgsFromSettings();
             args.TreeDensity = _cli.TreeDensity;
@@ -226,6 +236,7 @@ public partial class App : Node
                 client.SetReady(true);
                 if (_cli.Crew != null && l.You >= 0 && l.Players[l.You].CrewOf != _cli.Crew && l.Players.Any(p => p.Name == _cli.Crew))
                     client.Send(new JoinCrew(_cli.Crew));
+                if (_cli.Group is { } g && l.You >= 0 && (l.Players[l.You].Side, l.Players[l.You].Group) != g) client.Send(new JoinGroup(g.Side, g.Group));
                 if (l.Players.Length > 1 && l.Players[l.You].IsLeader && l.Problem() == StartProblem.None) client.Send(new StartRequest());
             }
             if (_current is not LobbyScreen) Swap(LobbyScreen.Create(this));

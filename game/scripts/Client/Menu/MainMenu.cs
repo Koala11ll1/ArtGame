@@ -201,6 +201,16 @@ public partial class MainMenu : Node
             b.AddThemeFontSizeOverride("font_size", 24);
             col.AddChild(b);
         }
+        col.AddChild(new HSeparator());
+        Text(T("siege.online", Balance.GroupsPerSide, Balance.GroupSize, (int)Balance.FightersPerSide * 2));
+        var together = UiStyle.Button(T("siege.together"), () =>
+        {
+            // The lobby starts out with this mode; it can be changed there
+            _app.Settings.Mode = GameMode.Siege;
+            Toggle(Side.Multiplayer);
+        }, 360);
+        together.AddThemeFontSizeOverride("font_size", 24);
+        col.AddChild(together);
         return panel;
     }
 
@@ -309,7 +319,7 @@ public partial class MainMenu : Node
 
         var rules = UiStyle.Label("", 15, UiStyle.Dim);
         rules.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        var mode = s.Mode;
+        var mode = s.Mode == GameMode.Siege ? GameMode.Battle : s.Mode; // the siege has its own panel
         void ShowMode(GameMode v)
         {
             mode = v;
@@ -318,7 +328,7 @@ public partial class MainMenu : Node
                 : T("menu.rules_waves", Balance.WaveCount, Balance.WaveLives(1));
         }
         ShowMode(mode);
-        Row(grid, "menu.mode", MapPicker.Choice(mode, MapPicker.ModeName, ShowMode, 160));
+        Row(grid, "menu.mode", MapPicker.Choice(mode, MapPicker.ModeName, ShowMode, 160, GameMode.Siege));
         col.AddChild(rules);
 
         void Start()

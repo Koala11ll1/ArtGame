@@ -58,7 +58,11 @@
 - **Ми:** повідомлення друзям зберігаються без наскрізного шифрування, тож технічно маємо до них доступ. Читаємо їх, лише
   якщо треба розібрати скаргу або цього вимагає закон.
 
-Зв'язок з акаунтом іде через HTTPS. З'єднання з ігровим сервером під час матчу **не шифрується**: не пиши в чат матчу
+- **Голосовий чат (штурм замку):** твій голос чують люди з твоєї групи. Він іде через комп'ютер власника сервера; гра його ніде не
+  записує, але технічно власник сервера може його почути. Мікрофон увімкнений, лише коли в групі є інші люди або ти перевіряєш його в налаштуваннях;
+  звук надсилається, поки тримаєш V (або коли говориш, якщо вибрав «Постійно»). Чат можна вимкнути зовсім.
+
+Зв'язок з акаунтом іде через HTTPS. З'єднання з ігровим сервером під час матчу **не шифрується**: не пиши в чат матчу й не кажи в голосовий
 паролів та іншого особистого.
 
 ### Якщо ти сам створюєш сервер
@@ -155,7 +159,11 @@ registering are neither stored nor sent anywhere.
 - **Us:** messages to friends are not end-to-end encrypted, so technically we have access to them. We read them only to look
   into a complaint or when the law requires it.
 
-The account connection uses HTTPS. The connection to a game server during a match is **not encrypted**: do not write
+- **Voice chat (castle siege):** the people of your group hear your voice. It passes through the computer of whoever runs the server; the
+  game records it nowhere, but technically that person could listen. The microphone is on only while there are other people in your group or
+  you test it in the settings; sound is sent while you hold V (or while you speak, if you chose "Always"). The chat can be turned off.
+
+The account connection uses HTTPS. The connection to a game server during a match is **not encrypted**: do not write or say
 passwords or other personal things in match chat.
 
 ### If you host a server

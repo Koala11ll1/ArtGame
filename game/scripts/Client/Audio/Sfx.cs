@@ -6,7 +6,7 @@ namespace NightArtillery.Client.Audio;
 /// <summary>Audio buses, volumes and one-shot helpers. UI sounds play through a node that keeps running while paused.</summary>
 public static class Sfx
 {
-    public const string BusSfx = "Sfx", BusUi = "Ui", BusAmbient = "Ambient";
+    public const string BusSfx = "Sfx", BusUi = "Ui", BusAmbient = "Ambient", BusVoice = "Voice";
     /// <summary>Sound travels this fast; far guns and explosions are heard late, which also hints how far away they are.</summary>
     public const float SpeedOfSound = 343f;
 
@@ -20,6 +20,7 @@ public static class Sfx
             AddBus(BusSfx);
             AddBus(BusUi);
             AddBus(BusAmbient);
+            AddBus(BusVoice);
             // A touch of valley echo on the battlefield, and a limiter so a rocket salvo next door does not clip.
             AudioServer.AddBusEffect(AudioServer.GetBusIndex(BusSfx), new AudioEffectReverb
             {
@@ -44,6 +45,7 @@ public static class Sfx
         Set(BusSfx, s.SfxVolume);
         Set(BusUi, s.UiVolume);
         Set(BusAmbient, s.AmbientVolume);
+        Set(BusVoice, s.VoiceVolume);
     }
 
     private static void Set(string bus, float linear)
