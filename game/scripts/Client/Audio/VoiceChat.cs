@@ -15,7 +15,6 @@ public enum VoiceMode { Push, Open, Off }
 /// </summary>
 public partial class VoiceChat : Node
 {
-    public const Key TalkKey = Key.V;
     private const float OpenLevel = 0.025f, OpenFor = 0.5f;
 
     private sealed class Speaker
@@ -142,7 +141,7 @@ public partial class VoiceChat : Node
         bool talk = Tone || Testing || (_micOn && _s.VoiceMode switch
         {
             VoiceMode.Open => _open > 0,
-            VoiceMode.Push => !Typing() && GetWindow().HasFocus() && Input.IsPhysicalKeyPressed(TalkKey),
+            VoiceMode.Push => !Typing() && GetWindow().HasFocus() && Controls.Down(Act.Talk),
             _ => false,
         });
         if (talk && heard.Length > 0) foreach (var p in _sender.Push(heard, rate, _s.MicGain)) Send(p);

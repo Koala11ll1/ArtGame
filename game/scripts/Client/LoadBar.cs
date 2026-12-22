@@ -46,7 +46,7 @@ public partial class LoadBar : Control
             string name = Localization.T($"load.{i}");
             float w = font.GetStringSize(name, HorizontalAlignment.Left, -1, 15).X;
             DrawString(font, new Vector2(Size.X * (float)Balance.LoadMarks[i] - w / 2, top - 8), name, HorizontalAlignment.Left, -1, 15, c with { A = 1 });
-            if (next && Mine) DrawString(font, new Vector2(Size.X * (float)Balance.LoadMarks[i] - 5, top + 16), "E", HorizontalAlignment.Left, -1, 16, Colors.Black);
+            if (next && Mine) DrawString(font, new Vector2(Size.X * (float)Balance.LoadMarks[i] - 5, top + 16), Controls.Name(Act.Load), HorizontalAlignment.Left, -1, 16, Colors.Black);
         }
         DrawRect(new Rect2(Size.X * now - 2, top - 5, 4, h + 10), Colors.White);
         if (_flash > 0) DrawRect(bar, (_flashGood ? UiStyle.Good : UiStyle.Danger) with { A = (float)_flash * 1.6f });

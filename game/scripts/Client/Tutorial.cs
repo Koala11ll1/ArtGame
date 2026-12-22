@@ -66,6 +66,7 @@ public partial class Tutorial : PanelContainer
     public override void _Process(double delta)
     {
         _shown += delta;
+        _text.Text = T($"tut.{_step}"); // the keys may be changed on the way
         _mapSeen |= _main.Map.Visible;
         _shopSeen |= _main.Shop.Visible;
         _coverSeen |= _main.Host.Match.Player(_main.LocalId).InCover;

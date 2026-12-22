@@ -152,9 +152,9 @@ public sealed partial class SiegeMatch
         var first = people.Count > 0 ? people[0].Side : SiegeSide.Defence;
         foreach (var side in new[] { first, Other(first) })
         {
-            int left = bots.Beside(people.Count(p => p.Side == side), side);
-            for (int g = 0; g < Balance.GroupsPerSide; g++)
-                for (int n = people.Count(p => p.Side == side && p.Group == g); n < Balance.GroupSize && left > 0; n++, left--)
+            var groups = bots.ByGroup(side, Enumerable.Range(0, Balance.GroupsPerSide).Select(g => people.Count(p => p.Side == side && p.Group == g)).ToArray());
+            for (int g = 0; g < groups.Length; g++)
+                for (int n = 0; n < groups[g]; n++)
                     seats.Add(new SiegeSeat(names.TryDequeue(out var name) ? name : $"Bot {seats.Count}", side, g, true));
         }
         return new SiegeMatch(seed, seats, map, skill);

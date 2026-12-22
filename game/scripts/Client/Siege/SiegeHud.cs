@@ -189,7 +189,7 @@ public partial class SiegeHud : Control
         DrawString(ThemeDB.FallbackFont, at + new Vector2(-30, 32), T("siege.metres", (int)OutpostFar), HorizontalAlignment.Center, 60, 14, Colors.White with { A = strong });
     }
 
-    public void ShowEnd(bool won, Action? again, Action? other, Action menu)
+    public void ShowEnd(bool won, Action? again, Action? other, Action menu, Action? lobby = null)
     {
         AddChild(UiStyle.Veil(0.6f));
         var center = new CenterContainer();
@@ -237,6 +237,7 @@ public partial class SiegeHud : Control
         }
         if (again != null) Do("siege.again", again);
         if (other != null) Do("siege.swap", other);
+        if (lobby != null) Do("pause.to_lobby", lobby);
         if (_online) Line(T("end.lobby_soon"), 18, UiStyle.Dim); // the server takes everyone there by itself
         Do(_online ? "end.leave" : "pause.to_menu", menu);
     }

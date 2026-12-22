@@ -1,5 +1,6 @@
 using System.Linq;
 using System;
+using System.Collections.Generic;
 using Artillery.Core;
 using Godot;
 using static NightArtillery.Client.Localization;
@@ -12,7 +13,7 @@ public partial class MainMenu : Node
     private App _app = null!;
     private Control _root = null!;
     private Control? _side;
-    private enum Side { None, NewGame, Siege, Multiplayer, Settings, Achievements, Account, Credits }
+    private enum Side { None, NewGame, Multiplayer, Settings, Achievements, Account, Credits }
     private string? _notice;
     private Side _open = Side.None;
 
@@ -62,7 +63,6 @@ public partial class MainMenu : Node
         col.AddChild(new Control { CustomMinimumSize = new Vector2(0, 30) });
 
         Button first = MenuButton(col, "menu.new_game", () => Toggle(Side.NewGame));
-        MenuButton(col, "menu.siege", () => Toggle(Side.Siege));
         MenuButton(col, "menu.tutorial", StartTutorial);
         MenuButton(col, "menu.multiplayer", () => Toggle(Side.Multiplayer));
         MenuButton(col, "menu.achievements", () => Toggle(Side.Achievements));
@@ -142,14 +142,13 @@ public partial class MainMenu : Node
         Control panel = side switch
         {
             Side.NewGame => NewGamePanel(),
-            Side.Siege => SiegePanel(),
             Side.Multiplayer => MultiplayerPanel(),
             Side.Achievements => AchievementsPanel(),
             Side.Account => AccountPanel.Create(_app, () => Toggle(Side.Achievements)),
             Side.Credits => CreditsPanel(),
             _ => SettingsForm(),
         };
-        panel.Position = side switch { Side.Multiplayer => new Vector2(780, 110), Side.Achievements or Side.Credits => new Vector2(780, 90), Side.Account => new Vector2(1180, 90), _ => new Vector2(600, 330) };
+        panel.Position = side switch { Side.Multiplayer => new Vector2(780, 110), Side.Achievements or Side.Credits => new Vector2(780, 90), Side.Account => new Vector2(1180, 90), Side.Settings => new Vector2(535, 150), _ => new Vector2(600, 330) };
         _root.AddChild(panel);
         _side = panel;
     }
@@ -177,61 +176,6 @@ public partial class MainMenu : Node
         col.AddChild(text);
         col.AddChild(UiStyle.Button(T("acc.privacy_open"), () => OS.ShellOpen(Legal.PrivacyUrl), 320));
         return panel;
-    }
-
-    private Control SiegePanel()
-    {
-        var panel = new PanelContainer { CustomMinimumSize = new Vector2(620, 0) };
-        panel.AddThemeStyleboxOverride("panel", UiStyle.Box(new Color(0.03f, 0.04f, 0.06f, 0.92f), 1, 6, 26));
-        var col = new VBoxContainer();
-        col.AddThemeConstantOverride("separation", 14);
-        panel.AddChild(col);
-        col.AddChild(UiStyle.Label(T("menu.siege").ToUpperInvariant(), 28, UiStyle.Accent));
-        void Text(string text)
-        {
-            var l = UiStyle.Label(text, 17, UiStyle.Dim);
-            l.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            col.AddChild(l);
-        }
-        Text(T("siege.about", Balance.FightersPerSide, (int)Balance.CaptureSeconds, (int)(Balance.SiegeSeconds / 60)));
-        Text(T("siege.keys"));
-        Text(T("siege.dangers"));
-        var about = UiStyle.Label("", 17, UiStyle.Text);
-        about.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        void About() => about.Text = T($"siegemap.{_app.Settings.SiegeMap}.about");
-        About();
-        col.AddChild(MapPicker.Choice(_app.Settings.SiegeMap, MapPicker.SiegeMapName, m => { _app.Settings.SiegeMap = m; _app.Settings.Save(); About(); }, 108));
-        var times = new MapPicker(_app.Settings.Style);
-        times.Changed += st => { _app.Settings.Style = st; _app.Settings.Save(); };
-        col.AddChild(times.TimeRow);
-        col.AddChild(about);
-        var sides = new HBoxContainer();
-        sides.AddThemeConstantOverride("separation", 10);
-        col.AddChild(sides);
-        foreach (var (key, side) in new[] { ("siege.defend", SiegeSide.Defence), ("siege.attack", SiegeSide.Attack) })
-        {
-            var b = UiStyle.Button(T(key), () => _app.StartSiege(side), 360);
-            b.AddThemeFontSizeOverride("font_size", 24);
-            b.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-            sides.AddChild(b);
-        }
-        col.AddChild(new HSeparator());
-        Text(T("siege.online", Balance.GroupsPerSide, Balance.GroupSize, (int)Balance.FightersPerSide * 2));
-        var together = UiStyle.Button(T("siege.together"), () =>
-        {
-            // The lobby starts out with this mode; it can be changed there
-            _app.Settings.Mode = GameMode.Siege;
-            Toggle(Side.Multiplayer);
-        }, 360);
-        together.AddThemeFontSizeOverride("font_size", 24);
-        col.AddChild(together);
-        return panel;
-    }
-
-    /// <summary>Dev (menu screenshots).</summary>
-    public void OpenSiege()
-    {
-        if (_open != Side.Siege) Toggle(Side.Siege);
     }
 
     private Control AchievementsPanel()
@@ -281,11 +225,15 @@ public partial class MainMenu : Node
         return p;
     }
 
+    private enum Reach { Offline, Online }
+
+    /// <summary>One form for every new game: what, and with whom. Only the rows that matter for the choice are shown;
+    /// what the lobby asks is left to the lobby.</summary>
     private Control NewGamePanel()
     {
         var s = _app.Settings;
-        var panel = new PanelContainer { CustomMinimumSize = new Vector2(560, 0) };
-        panel.AddThemeStyleboxOverride("panel", UiStyle.Box(new Color(0.03f, 0.04f, 0.06f, 0.9f), 1, 6, 26));
+        var panel = new PanelContainer { CustomMinimumSize = new Vector2(860, 0) };
+        panel.AddThemeStyleboxOverride("panel", UiStyle.Box(new Color(0.03f, 0.04f, 0.06f, 0.92f), 1, 6, 26));
         var col = new VBoxContainer();
         col.AddThemeConstantOverride("separation", 14);
         panel.AddChild(col);
@@ -295,24 +243,50 @@ public partial class MainMenu : Node
         grid.AddThemeConstantOverride("h_separation", 24);
         grid.AddThemeConstantOverride("v_separation", 12);
         col.AddChild(grid);
+        Label about = null!, error = null!;
+        Button go = null!;
+        var mode = s.Mode;
+        var reach = s.Online ? Reach.Online : Reach.Offline;
+        var rows = new List<(Control Row, Func<bool> Wanted)>();
+        void Some(string key, Control control, Func<bool> wanted)
+        {
+            Row(grid, key, control);
+            rows.Add((control, wanted));
+        }
+        HBoxContainer Count(int from, int to, int value, out HSlider slider)
+        {
+            var row = new HBoxContainer();
+            slider = new HSlider
+            {
+                MinValue = from, MaxValue = to, Step = 1, Value = value, TickCount = to - from + 1, TicksOnBorders = true,
+                CustomMinimumSize = new Vector2(220, 28), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+            };
+            var label = UiStyle.Label(value.ToString(), 22, UiStyle.Accent);
+            label.CustomMinimumSize = new Vector2(40, 0);
+            slider.ValueChanged += v => label.Text = ((int)v).ToString();
+            row.AddChild(slider);
+            row.AddChild(label);
+            return row;
+        }
 
-        var name = new LineEdit { Text = s.Name, MaxLength = 16, CustomMinimumSize = new Vector2(260, 0) };
+        Row(grid, "menu.mode", MapPicker.Choice(mode, MapPicker.ModeName, v => { mode = v; ShowRows(); }, 170));
+        Row(grid, "menu.reach", MapPicker.Choice(reach, v => T($"reach.{v}"), v => { reach = v; ShowRows(); }, 210));
+        var name = new LineEdit
+        {
+            Text = s.Name, MaxLength = NetCodec.MaxNameLength, CustomMinimumSize = new Vector2(260, 0),
+            Editable = !_app.Account.SignedIn, // the account's nick
+        };
         Row(grid, "menu.name", name);
 
-        var bots = new HBoxContainer();
-        var botSlider = new HSlider
-        {
-            MinValue = 1, MaxValue = 9, Step = 1, Value = s.Bots, TickCount = 9, TicksOnBorders = true,
-            CustomMinimumSize = new Vector2(220, 28), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
-        };
-        var botLabel = UiStyle.Label(s.Bots.ToString(), 22, UiStyle.Accent);
-        botLabel.CustomMinimumSize = new Vector2(40, 0);
-        botSlider.ValueChanged += v => botLabel.Text = ((int)v).ToString();
-        bots.AddChild(botSlider);
-        bots.AddChild(botLabel);
-        Row(grid, "menu.bots", bots);
-
+        // Against bots: a battle starts right from here
+        bool Here() => reach == Reach.Offline && mode != GameMode.Siege;
+        Some("menu.bots", Count(1, 9, s.Bots, out var bots), () => Here() && mode == GameMode.Battle);
+        var skill = s.BotSkill;
+        Some("menu.difficulty", MapPicker.Choice(s.BotSkill, MapPicker.SkillName, v => skill = v, 104), Here);
+        var picker = new MapPicker(s.Style);
+        Some("menu.landscape", picker.BiomeRow, Here);
+        Some("menu.daytime", picker.TimeRow, Here);
         var mapRow = new HBoxContainer();
         mapRow.AddThemeConstantOverride("separation", 16);
         var random = new CheckBox { Text = T("menu.random_map"), ButtonPressed = s.RandomSeed };
@@ -324,45 +298,69 @@ public partial class MainMenu : Node
         random.Toggled += on => seed.Editable = !on;
         mapRow.AddChild(random);
         mapRow.AddChild(seed);
-        Row(grid, "menu.map", mapRow);
-        var picker = new MapPicker(s.Style);
-        Row(grid, "menu.landscape", picker.BiomeRow);
-        Row(grid, "menu.daytime", picker.TimeRow);
-        var skill = s.BotSkill;
-        Row(grid, "menu.difficulty", MapPicker.Choice(s.BotSkill, MapPicker.SkillName, v => skill = v, 104));
+        Some("menu.map", mapRow, Here);
 
-        var rules = UiStyle.Label("", 15, UiStyle.Dim);
-        rules.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        var mode = s.Mode == GameMode.Siege ? GameMode.Battle : s.Mode; // the siege has its own panel
-        void ShowMode(GameMode v)
-        {
-            mode = v;
-            botSlider.Editable = v == GameMode.Battle;
-            rules.Text = v == GameMode.Battle ? T("menu.rules", Balance.KillsToWin, Balance.MatchDuration / 60)
-                : T("menu.rules_waves", Balance.WaveCount, Balance.WaveLives(1));
-        }
-        ShowMode(mode);
-        Row(grid, "menu.mode", MapPicker.Choice(mode, MapPicker.ModeName, ShowMode, 160, GameMode.Siege));
-        col.AddChild(rules);
+        // With friends: an own server
+        bool Hosting() => reach == Reach.Online;
+        Some("mp.fill", Count(2, Balance.MaxPlayers, s.FillTo, out var fill), () => Hosting() && mode == GameMode.Battle);
+        var port = new SpinBox { MinValue = 1024, MaxValue = 65535, Value = s.Port, CustomMinimumSize = new Vector2(160, 0) };
+        Some("mp.port", port, Hosting);
+        var password = new LineEdit { MaxLength = NetCodec.MaxPasswordLength, PlaceholderText = T("mp.password_hint") };
+        Some("mp.password", password, Hosting);
+        var listed = new CheckBox { Text = T("mp.public_hint"), AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        Some("mp.public", listed, Hosting);
 
-        void Start()
-        {
-            s.Name = string.IsNullOrWhiteSpace(name.Text) ? "Vlad" : name.Text.Trim();
-            s.Bots = (int)botSlider.Value;
-            s.RandomSeed = random.ButtonPressed;
-            s.Style = picker.Style;
-            s.BotSkill = skill;
-            s.Mode = mode;
-            if (!s.RandomSeed)
-                s.Seed = ulong.TryParse(seed.Text.Trim(), out var v) ? v : StableHash(seed.Text.Trim());
-            s.Save();
-            _app.StartMatch(_app.ArgsFromSettings());
-        }
-        name.TextSubmitted += _ => Start();
-        var go = UiStyle.Button(T("menu.start"), Start, 240);
+        about = UiStyle.Label("", 16, UiStyle.Dim);
+        about.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        col.AddChild(about);
+        error = UiStyle.Label("", 17, UiStyle.Danger);
+        error.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        error.Visible = false;
+        col.AddChild(error);
+        go = UiStyle.Button("", Start, 240);
         go.AddThemeFontSizeOverride("font_size", 26);
         go.SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd;
         col.AddChild(go);
+
+        void ShowRows()
+        {
+            foreach (var (row, wanted) in rows) grid.GetChild<Control>(row.GetIndex() - 1).Visible = row.Visible = wanted();
+            about.Text = (mode switch
+            {
+                GameMode.Battle => T("menu.rules", Balance.KillsToWin, Balance.MatchDuration / 60),
+                GameMode.Waves => T("menu.rules_waves", Balance.WaveCount, Balance.WaveLives(1)),
+                _ => T("menu.siege_setup"),
+            }) + (Hosting() ? "\n" + T("menu.online_setup") : "");
+            go.Text = T(Here() ? "menu.start" : "menu.to_lobby");
+            error.Visible = false;
+            panel.ResetSize();
+        }
+        void Start()
+        {
+            if (!_app.Account.SignedIn) s.Name = NetCodec.Name(string.IsNullOrWhiteSpace(name.Text) ? "Vlad" : name.Text);
+            s.Mode = mode;
+            s.Online = Hosting();
+            s.Bots = (int)bots.Value;
+            s.FillTo = (int)fill.Value;
+            s.RandomSeed = random.ButtonPressed;
+            s.Style = picker.Style;
+            s.BotSkill = skill;
+            s.Port = (int)port.Value;
+            if (!s.RandomSeed)
+                s.Seed = ulong.TryParse(seed.Text.Trim(), out var v) ? v : StableHash(seed.Text.Trim());
+            s.Save();
+            if (Here()) _app.StartMatch(_app.ArgsFromSettings());
+            else if (!Hosting()) _app.OpenSiegeLobby();
+            else
+            {
+                bool pub = listed.ButtonPressed;
+                if (_app.HostGame(s.Name, s.Port, s.FillTo, s.Style, password.Text) == Godot.Error.Ok) { _app.Net.Public = pub; return; }
+                error.Text = T("mp.port_busy", s.Port);
+                error.Visible = true;
+            }
+        }
+        name.TextSubmitted += _ => Start();
+        ShowRows();
         go.CallDeferred(Control.MethodName.GrabFocus);
         return panel;
     }
@@ -478,66 +476,14 @@ public partial class MainMenu : Node
         }
         address.TextSubmitted += Join;
         joinRow.AddChild(UiStyle.Button(T("mp.connect"), () => Join(address.Text), 220));
-        // Host: opened by its button, in place of the server list
-        var hosting = new VBoxContainer { Visible = false };
-        hosting.AddThemeConstantOverride("separation", 12);
-        hosting.AddChild(UiStyle.Label(T("mp.host_title"), 24, UiStyle.Accent));
-        var hostGrid = new GridContainer { Columns = 2 };
-        hostGrid.AddThemeConstantOverride("h_separation", 24);
-        hostGrid.AddThemeConstantOverride("v_separation", 10);
-        hosting.AddChild(hostGrid);
-        var port = new SpinBox { MinValue = 1024, MaxValue = 65535, Value = s.Port, CustomMinimumSize = new Vector2(160, 0) };
-        Row(hostGrid, "mp.port", port);
-        var fill = new HBoxContainer();
-        var fillSlider = new HSlider
-        {
-            MinValue = 2, MaxValue = Balance.MaxPlayers, Step = 1, Value = s.FillTo, TickCount = Balance.MaxPlayers - 1,
-            TicksOnBorders = true, CustomMinimumSize = new Vector2(220, 28), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
-        };
-        var fillLabel = UiStyle.Label(s.FillTo.ToString(), 22, UiStyle.Accent);
-        fillLabel.CustomMinimumSize = new Vector2(40, 0);
-        fillSlider.ValueChanged += v => fillLabel.Text = ((int)v).ToString();
-        fill.AddChild(fillSlider);
-        fill.AddChild(fillLabel);
-        Row(hostGrid, "mp.fill", fill);
-        var hostPicker = new MapPicker(s.Style);
-        Row(hostGrid, "menu.landscape", hostPicker.BiomeRow);
-        Row(hostGrid, "menu.daytime", hostPicker.TimeRow);
-        var hostSkill = s.BotSkill;
-        Row(hostGrid, "menu.difficulty", MapPicker.Choice(s.BotSkill, MapPicker.SkillName, v => hostSkill = v, 104));
-        var password = new LineEdit { MaxLength = NetCodec.MaxPasswordLength, PlaceholderText = T("mp.password_hint") };
-        Row(hostGrid, "mp.password", password);
-        var listed = new CheckBox { Text = T("mp.public_hint") };
-        Row(hostGrid, "mp.public", listed);
-        var create = UiStyle.Button(T("mp.create"), () =>
-        {
-            s.Port = (int)port.Value;
-            s.FillTo = (int)fillSlider.Value;
-            s.Style = hostPicker.Style;
-            s.BotSkill = hostSkill;
-            string n = Name();
-            s.Save();
-            bool pub = listed.ButtonPressed;
-            if (_app.HostGame(n, s.Port, s.FillTo, s.Style, password.Text) != Godot.Error.Ok) Error(T("mp.port_busy", s.Port));
-            else _app.Net.Public = pub;
-        }, 240);
-        create.SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd;
-        hosting.AddChild(create);
-
         col.AddChild(new HSeparator());
         col.AddChild(joining);
-        col.AddChild(hosting);
         col.AddChild(error);
-        Button toggle = null!;
-        toggle = UiStyle.Button(T("mp.host_open"), () =>
+        col.AddChild(UiStyle.Button(T("mp.host_open"), () =>
         {
-            hosting.Visible = !hosting.Visible;
-            joining.Visible = !hosting.Visible;
-            error.Visible = false;
-            toggle.Text = T(hosting.Visible ? "mp.host_back" : "mp.host_open");
-        }, 320);
-        col.AddChild(toggle);
+            s.Online = true;
+            Toggle(Side.NewGame);
+        }, 320));
         timer.EmitSignal(Timer.SignalName.Timeout);
         return panel;
     }

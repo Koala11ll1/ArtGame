@@ -29,6 +29,99 @@ public partial class SettingsPanel : PanelContainer
         AddChild(col);
         col.AddChild(UiStyle.Label(T("settings.title"), 28, UiStyle.Accent));
 
+        var tabs = new HBoxContainer();
+        tabs.AddThemeConstantOverride("separation", 8);
+        col.AddChild(tabs);
+        var group = new ButtonGroup();
+        foreach (var (key, keys) in new[] { ("settings.tab_general", false), ("settings.tab_keys", true) })
+            tabs.AddChild(MapPicker.Toggle(T(key), group, _onKeys == keys, () => { _onKeys = keys; Callable.From(Build).CallDeferred(); }));
+        _waiting = null;
+        if (_onKeys) BuildKeys(col);
+        else BuildGeneral(col);
+        var foot = new HBoxContainer();
+        col.AddChild(foot);
+        foot.AddChild(_onKeys ? UiStyle.Button(T("keys.reset"), () => { Controls.Reset(); Commit(false); Callable.From(Build).CallDeferred(); }, 260) : new Control());
+        foot.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        foot.AddChild(UiStyle.Button(T("menu.back"), () => { _s.Save(); Closed?.Invoke(); }, 200));
+    }
+
+    private bool _onKeys;
+    private (Act Act, Button Button)? _waiting;
+    private Label? _keyNote;
+    private readonly System.Collections.Generic.Dictionary<Act, Button> _keyButtons = new();
+
+    /// <summary>Dev: as if its button was clicked.</summary>
+    public void Listen(Act a) => Wait(a, _keyButtons[a]);
+
+    /// <summary>Dev (menu screenshots).</summary>
+    public void ShowKeys()
+    {
+        _onKeys = true;
+        Build();
+    }
+
+    private void BuildKeys(VBoxContainer col)
+    {
+        col.AddChild(UiStyle.Label(T("keys.how"), 16, UiStyle.Dim));
+        var columns = new HBoxContainer();
+        columns.AddThemeConstantOverride("separation", 36);
+        col.AddChild(columns);
+        var gun = Controls.Of(ActGroup.Gun).ToList();
+        int half = (gun.Count + 1) / 2;
+        foreach (var (title, acts) in new[] { ("keys.Common", Controls.Of(ActGroup.Common).ToList()), ("keys.Gun", gun.Take(half).ToList()), ("", gun.Skip(half).ToList()), ("keys.Siege", Controls.Of(ActGroup.Siege).ToList()) })
+        {
+            var part = new VBoxContainer();
+            part.AddThemeConstantOverride("separation", 8);
+            columns.AddChild(part);
+            part.AddChild(UiStyle.Label(title == "" ? " " : T(title), 20, UiStyle.Accent));
+            var grid = new GridContainer { Columns = 2 };
+            grid.AddThemeConstantOverride("h_separation", 12);
+            grid.AddThemeConstantOverride("v_separation", 6);
+            part.AddChild(grid);
+            foreach (var a in acts)
+            {
+                var name = UiStyle.Label(T($"act.{a}"), 16);
+                name.CustomMinimumSize = new Vector2(176, 0);
+                grid.AddChild(name);
+                Button b = null!;
+                b = _keyButtons[a] = UiStyle.Button(Controls.Name(a), () => Wait(a, b), 108);
+                b.AddThemeFontSizeOverride("font_size", 16);
+                if (!Controls.IsDefault(a)) b.AddThemeColorOverride("font_color", UiStyle.Accent);
+                b.FocusMode = FocusModeEnum.None; // Space and Enter must not press it again
+                grid.AddChild(b);
+            }
+        }
+        _keyNote = UiStyle.Label(" ", 17, UiStyle.Accent);
+        col.AddChild(_keyNote);
+    }
+
+    private void Wait(Act a, Button b)
+    {
+        if (_waiting is { } old) old.Button.Text = Controls.Name(old.Act);
+        _waiting = (a, b);
+        b.Text = T("keys.press");
+        _keyNote!.Text = " ";
+    }
+
+    // Before anything else hears the press: it is an answer here, not a command
+    public override void _Input(InputEvent e)
+    {
+        if (_waiting is not { } w || Controls.Bind(w.Act, e) is not { } done) return;
+        GetViewport().SetInputAsHandled();
+        _waiting = null;
+        string note = done.Result switch
+        {
+            Controls.Result.Done when done.Other is { } o => T("keys.swapped", T($"act.{o}")),
+            Controls.Result.Taken => T("keys.taken", T($"act.{done.Other}")),
+            Controls.Result.NotAllowed => T("keys.not_allowed"),
+            _ => " ",
+        };
+        if (done.Result == Controls.Result.Done) Commit(false);
+        Callable.From(() => { Build(); if (_keyNote != null) _keyNote.Text = note; }).CallDeferred();
+    }
+
+    private void BuildGeneral(VBoxContainer col)
+    {
         // The picture on the left, the sound on the right
         var halves = new HBoxContainer();
         halves.AddThemeConstantOverride("separation", 44);
@@ -146,16 +239,13 @@ public partial class SettingsPanel : PanelContainer
         logs.TooltipText = T("settings.logs_hint");
         logs.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         col.AddChild(logs);
-        var back = UiStyle.Button(T("menu.back"), () => { _s.Save(); Closed?.Invoke(); }, 200);
-        back.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
-        col.AddChild(back);
     }
 
     private ProgressBar _level = null!;
 
     public override void _Process(double delta)
     {
-        if (Audio.VoiceChat.Instance is not { } v) return;
+        if (_onKeys || Audio.VoiceChat.Instance is not { } v) return;
         _level.Value = v.Testing ? Mathf.Lerp((float)_level.Value, v.Level, 0.3f) : 0;
         _level.TooltipText = v.MicFailed ? T("voice.no_mic") : "";
     }

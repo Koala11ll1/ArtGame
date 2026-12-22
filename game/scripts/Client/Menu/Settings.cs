@@ -39,6 +39,12 @@ public sealed class Settings
     public Artillery.Core.BotSkill BotSkill = Artillery.Core.BotSkill.Normal;
     public Artillery.Core.GameMode Mode;
     public Artillery.Core.SiegeMapId SiegeMap;
+    /// <summary>Where the player last stood in the lobby of an own siege, and the bots set there.</summary>
+    public Artillery.Core.SiegeSide SiegeSide;
+    public int SiegeGroup;
+    public Artillery.Core.SiegeBotCount SiegeBots;
+    /// <summary>A new game is for friends too.</summary>
+    public bool Online;
     /// <summary>The first-match hints have been finished or skipped.</summary>
     public bool TutorialDone;
     /// <summary>Achievement id → progress over all matches.</summary>
@@ -94,6 +100,11 @@ public sealed class Settings
             && Enum.IsDefined(skill)) s.BotSkill = skill;
         if (Enum.TryParse<Artillery.Core.GameMode>((string)cfg.GetValue("game", "mode", s.Mode.ToString()), out var mode) && Enum.IsDefined(mode)) s.Mode = mode;
         if (Enum.TryParse<Artillery.Core.SiegeMapId>((string)cfg.GetValue("game", "siege_map", s.SiegeMap.ToString()), out var siege) && Enum.IsDefined(siege)) s.SiegeMap = siege;
+        if (Enum.TryParse<Artillery.Core.SiegeSide>((string)cfg.GetValue("game", "siege_side", s.SiegeSide.ToString()), out var side) && Enum.IsDefined(side)) s.SiegeSide = side;
+        s.SiegeGroup = Math.Clamp((int)cfg.GetValue("game", "siege_group", 0), 0, Artillery.Core.Balance.GroupsPerSide - 1);
+        int SiegeBots(string key) => Math.Clamp((int)cfg.GetValue("game", key, Artillery.Core.Balance.FightersPerSide), 0, Artillery.Core.Balance.FightersPerSide);
+        s.SiegeBots = Artillery.Core.SiegeBotCount.Of(SiegeBots("siege_defenders"), SiegeBots("siege_attackers"));
+        s.Online = (bool)cfg.GetValue("game", "online", false);
         s.TutorialDone = (bool)cfg.GetValue("game", "tutorial_done", false);
         foreach (var a in Artillery.Core.Achievements.All) s.Achievements[a.Id] = Math.Max(0, (double)cfg.GetValue("achievements", a.Id, 0.0));
         s.Port = Math.Clamp((int)cfg.GetValue("net", "port", s.Port), 1024, 65535);
@@ -110,6 +121,7 @@ public sealed class Settings
         if (s.Token != "") s.Name = s.Nick;
         try { Artillery.Core.PlayerLook.TryRead(Convert.FromHexString((string)cfg.GetValue("game", "look", "")), out s.Look); }
         catch (FormatException) { } // edited by hand: keep the default look
+        Controls.Load(cfg);
         if (s.Locale != "uk" && s.Locale != "en") s.Locale = "uk";
         return s;
     }
@@ -125,6 +137,7 @@ public sealed class Settings
         cfg.SetValue("graphics", "quality", Quality.ToString());
         cfg.SetValue("graphics", "show_fps", ShowFps);
         cfg.SetValue("input", "mouse_sensitivity", MouseSensitivity);
+        Controls.Save(cfg);
         cfg.SetValue("game", "minimap", MinimapSize);
         cfg.SetValue("audio", "master", MasterVolume);
         cfg.SetValue("audio", "effects", SfxVolume);
@@ -143,6 +156,11 @@ public sealed class Settings
         cfg.SetValue("game", "bot_skill", BotSkill.ToString());
         cfg.SetValue("game", "mode", Mode.ToString());
         cfg.SetValue("game", "siege_map", SiegeMap.ToString());
+        cfg.SetValue("game", "siege_side", SiegeSide.ToString());
+        cfg.SetValue("game", "siege_group", SiegeGroup);
+        cfg.SetValue("game", "siege_defenders", SiegeBots.Of(Artillery.Core.SiegeSide.Defence));
+        cfg.SetValue("game", "siege_attackers", SiegeBots.Of(Artillery.Core.SiegeSide.Attack));
+        cfg.SetValue("game", "online", Online);
         cfg.SetValue("game", "tutorial_done", TutorialDone);
         cfg.SetValue("net", "port", Port);
         cfg.SetValue("net", "fill_to", FillTo);

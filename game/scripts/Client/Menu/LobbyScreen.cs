@@ -17,7 +17,7 @@ public partial class LobbyScreen : Node
     private string? _connectingTo;
     private MenuBackdrop _backdrop = null!;
     private Control _root = null!, _page = null!, _chatHome = null!;
-    private Label _title = null!, _status = null!, _count = null!, _fill = null!, _map = null!;
+    private Label _title = null!, _status = null!, _count = null!, _fill = null!, _map = null!, _about = null!;
     private VBoxContainer _players = null!, _setup = null!;
     private VBoxContainer? _howTo;
     private CheckButton _ready = null!;
@@ -26,6 +26,8 @@ public partial class LobbyScreen : Node
     private string _shownPlayers = "";
     private string _shownHowTo = "";
     private bool _leading;
+    private HBoxContainer? _sides;
+    private readonly System.Collections.Generic.Dictionary<SiegeSide, Label> _botCounts = new();
     private double _refresh;
 
     public static LobbyScreen Create(App app, string? connectingTo = null) =>
@@ -78,8 +80,11 @@ public partial class LobbyScreen : Node
         left.AddChild(_players);
         _fill = UiStyle.Label("", 18, UiStyle.Dim);
         left.AddChild(_fill);
-        left.AddChild(new HSeparator());
-        left.AddChild(UiStyle.Label(T("chat.title"), 22, UiStyle.Accent));
+        if (!Net.Local)
+        {
+            left.AddChild(new HSeparator());
+            left.AddChild(UiStyle.Label(T("chat.title"), 22, UiStyle.Accent));
+        }
         _chatHome = left;
 
         body.AddChild(new VSeparator());
@@ -90,7 +95,10 @@ public partial class LobbyScreen : Node
         right.AddChild(_map);
         _setup = new VBoxContainer { Visible = false };
         right.AddChild(_setup);
-        if (Net.IsHost)
+        _about = UiStyle.Label("", 17, UiStyle.Dim);
+        _about.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        right.AddChild(_about);
+        if (Net.IsHost && !Net.Local)
         {
             right.AddChild(new HSeparator());
             right.AddChild(UiStyle.Label(T("lobby.addresses"), 22, UiStyle.Accent));
@@ -114,11 +122,18 @@ public partial class LobbyScreen : Node
         _ready.AddThemeFontSizeOverride("font_size", 28);
         _ready.Toggled += on => Net.Client?.SetReady(on);
         footer.AddChild(_ready);
-        _start = UiStyle.Button(T("lobby.start"), () => Net.Client?.Send(new StartRequest()), 320);
+        _start = UiStyle.Button(T("lobby.start"), Start, 320);
         _start.AddThemeFontSizeOverride("font_size", 28);
         _start.Visible = false;
         footer.AddChild(_start);
         Refresh();
+    }
+
+    private void Start()
+    {
+        if (!Net.Local) Net.Client?.Send(new StartRequest());
+        else if (Net.Client?.Lobby is { You: >= 0 } l && l.Problem() == StartProblem.None)
+            _app.StartSiege(new SiegePlan(l.Players[l.You].Side, l.Players[l.You].Group, l.Map, l.Style, l.BotSkill, l.Bots));
     }
 
     private static void Fill(Control c, float margin)
@@ -139,9 +154,12 @@ public partial class LobbyScreen : Node
     /// <summary>Once the server has let us in: the chat, and the customization screen behind its button.</summary>
     private void BuildProfile(LobbyPlayer me)
     {
-        var box = ChatBox.Create(Net.Client!, inMatch: false);
-        box.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
-        _chatHome.AddChild(box);
+        if (!Net.Local)
+        {
+            var box = ChatBox.Create(Net.Client!, inMatch: false);
+            box.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
+            _chatHome.AddChild(box);
+        }
 
         _profile = ProfilePanel.Create(me.Name, me.Team, me.Look);
         _profile.Visible = false;
@@ -174,42 +192,74 @@ public partial class LobbyScreen : Node
     }
 
     /// <summary>The leader picks the map and the bots here; everyone in the lobby sees it at once.</summary>
-    private void BuildSetup(LobbyInfo lobby)
+    private void BuildSetup(LobbyInfo lobby, LobbyPlayer me)
     {
         foreach (var c in _setup.GetChildren()) c.QueueFree();
         var picker = new MapPicker(lobby.Style);
         var skill = lobby.BotSkill;
         var mode = lobby.Mode;
         var castle = lobby.Map;
-        HBoxContainer skills = null!, castles = null!;
+        var bots = lobby.Bots;
+        HBoxContainer castles = null!, defenders = null!, attackers = null!;
         void Send()
         {
-            Net.Client?.Send(new SetUpMatch(picker.Style, skill, mode, castle));
+            Net.Client?.Send(new SetUpMatch(picker.Style, skill, mode, castle, bots));
             _app.Settings.Style = picker.Style;
             _app.Settings.BotSkill = skill;
             _app.Settings.Mode = mode;
             _app.Settings.SiegeMap = castle;
+            _app.Settings.SiegeBots = bots;
             _app.Settings.Save();
         }
         picker.Changed += _ => Send();
         var grid = new GridContainer { Columns = 2 };
         grid.AddThemeConstantOverride("h_separation", 20);
         grid.AddThemeConstantOverride("v_separation", 6);
-        SettingsPanel.AddRow(grid, "menu.mode", MapPicker.Choice(mode, MapPicker.ModeName, v => { mode = v; ShowSkill(); Send(); }, 160));
+        if (!Net.Local) SettingsPanel.AddRow(grid, "menu.mode", MapPicker.Choice(mode, MapPicker.ModeName, v => { mode = v; ShowRows(); Send(); }, 160));
         SettingsPanel.AddRow(grid, "menu.landscape", picker.BiomeRow);
         castles = MapPicker.Choice(castle, MapPicker.SiegeMapName, v => { castle = v; Send(); }, 100);
         SettingsPanel.AddRow(grid, "menu.map", castles);
         SettingsPanel.AddRow(grid, "menu.daytime", picker.TimeRow);
-        skills = MapPicker.Choice(skill, MapPicker.SkillName, v => { skill = v; Send(); }, 84);
-        SettingsPanel.AddRow(grid, "menu.difficulty", skills);
-        // The bots of the siege are always the same, and each of its maps lies in its own land
-        void ShowSkill()
+        _sides = MapPicker.Choice(me.Side, s => T(s == SiegeSide.Defence ? "siege.defend" : "siege.attack"), TakeSide, 210);
+        SettingsPanel.AddRow(grid, "lobby.side", _sides);
+        HBoxContainer Count(SiegeSide side, System.Action<int> set)
         {
-            foreach (var (row, on) in new[] { (skills, mode != GameMode.Siege), (picker.BiomeRow, mode != GameMode.Siege), (castles, mode == GameMode.Siege) })
+            var row = new HBoxContainer();
+            row.AddThemeConstantOverride("separation", 12);
+            var slider = new HSlider
+            {
+                MinValue = 0, MaxValue = Balance.FightersPerSide, Step = 1, Value = bots.Of(side), CustomMinimumSize = new Vector2(220, 28),
+                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+            };
+            slider.ValueChanged += v => { set((int)v); Send(); };
+            var label = UiStyle.Label("", 20, UiStyle.Accent);
+            label.CustomMinimumSize = new Vector2(40, 0);
+            _botCounts[side] = label;
+            row.AddChild(slider);
+            row.AddChild(label);
+            return row;
+        }
+        defenders = Count(SiegeSide.Defence, n => bots = SiegeBotCount.Of(n, bots.Of(SiegeSide.Attack)));
+        SettingsPanel.AddRow(grid, "lobby.bots_defence", defenders);
+        attackers = Count(SiegeSide.Attack, n => bots = SiegeBotCount.Of(bots.Of(SiegeSide.Defence), n));
+        SettingsPanel.AddRow(grid, "lobby.bots_attack", attackers);
+        SettingsPanel.AddRow(grid, "menu.difficulty", MapPicker.Choice(skill, MapPicker.SkillName, v => { skill = v; Send(); }, 100));
+        // Each map of the siege lies in its own land
+        void ShowRows()
+        {
+            foreach (var (row, on) in new[] { (picker.BiomeRow, mode != GameMode.Siege), (castles, mode == GameMode.Siege), (_sides!, mode == GameMode.Siege), (defenders, mode == GameMode.Siege), (attackers, mode == GameMode.Siege) })
                 row.GetParent().GetChild<Control>(row.GetIndex() - 1).Visible = row.Visible = on;
         }
-        ShowSkill();
+        ShowRows();
         _setup.AddChild(grid);
+    }
+
+    /// <summary>To the first group of that side with a free place.</summary>
+    private void TakeSide(SiegeSide side)
+    {
+        if (Net.Client?.Lobby is not { } l) return;
+        for (int g = 0; g < Balance.GroupsPerSide; g++)
+            if (l.Players.Count(p => p.Side == side && p.Group == g) < Balance.GroupSize) { Net.Client.Send(new JoinGroup(side, g)); return; }
     }
 
     public override void _Process(double delta)
@@ -233,7 +283,7 @@ public partial class LobbyScreen : Node
         if (_leading != me.IsLeader)
         {
             _leading = me.IsLeader;
-            if (_leading) BuildSetup(lobby);
+            if (_leading) BuildSetup(lobby, me);
         }
         _setup.Visible = _leading;
         _start.Visible = _leading;
@@ -246,18 +296,26 @@ public partial class LobbyScreen : Node
         _status.Text = !_leading ? T(me.Ready ? "lobby.waiting_ready" : "lobby.waiting") : problem switch
         {
             StartProblem.NotReady => T("lobby.not_all_ready", string.Join(", ", lobby.Players.Where(p => !p.Ready && !p.IsLeader).Select(p => p.Name))),
-            StartProblem.NoOpponents => T("lobby.no_opponents"),
+            StartProblem.NoOpponents => T(lobby.Mode == GameMode.Siege ? "lobby.empty_side" : "lobby.no_opponents"),
             StartProblem.TooManyPeople => T("lobby.too_many_people", lobby.Places),
             StartProblem.TooManyCastles => T("lobby.too_many_castles", Balance.MaxWaveDefenders),
-            _ => T("lobby.can_start"),
+            _ => Net.Local ? "" : T("lobby.can_start"),
         };
         _title.Text = $"{T("lobby.title")}  ·  {lobby.ServerName}";
-        _count.Text = T("lobby.players", lobby.Players.Length, lobby.Places);
+        _count.Text = Net.Local ? "" : T("lobby.players", lobby.Players.Length, lobby.Places);
         _fill.Text = T("lobby.fill", lobby.FillTo);
         _fill.Visible = lobby.Mode == GameMode.Battle && lobby.FillTo > lobby.Castles.Count();
-        _map.Text = MapPicker.ModeName(lobby.Mode) + "  ·  " + T("lobby.map", lobby.Mode == GameMode.Siege ? $"{MapPicker.SiegeMapName(lobby.Map)}, {MapPicker.TimeName(lobby.Style.Time).ToLowerInvariant()}" : MapPicker.Describe(lobby.Style)) + (lobby.Mode == GameMode.Siege ? "" : "  ·  " + T("lobby.bot_skill", MapPicker.SkillName(lobby.BotSkill)));
+        _map.Text = MapPicker.ModeName(lobby.Mode) + "  ·  " + T("lobby.map", lobby.Mode == GameMode.Siege ? $"{MapPicker.SiegeMapName(lobby.Map)}, {MapPicker.TimeName(lobby.Style.Time).ToLowerInvariant()}" : MapPicker.Describe(lobby.Style)) + "  ·  " + T("lobby.bot_skill", MapPicker.SkillName(lobby.BotSkill));
+        _about.Visible = lobby.Mode == GameMode.Siege;
+        if (_about.Visible)
+        {
+            _about.Text = T("siege.about", (int)Balance.CaptureSeconds, (int)(Balance.SiegeSeconds / 60)) + "\n" + T($"siegemap.{lobby.Map}.about") + "\n" + T("siege.dangers");
+            foreach (var (side, label) in _botCounts) label.Text = lobby.BotsOn(side).ToString();
+            foreach (var s in System.Enum.GetValues<SiegeSide>()) _sides?.GetChild<Button>((int)s).SetPressedNoSignal(me.Side == s);
+            if (_leading && (_app.Settings.SiegeSide, _app.Settings.SiegeGroup) != (me.Side, me.Group)) (_app.Settings.SiegeSide, _app.Settings.SiegeGroup) = (me.Side, me.Group);
+        }
 
-        string key = string.Join("|", lobby.Players.Select(p => $"{p.Name}{p.Ready}{p.IsLeader}{p.Team}{p.CrewOf}{p.Look}{p.Side}{p.Group}")) + lobby.You + (lobby.Mode == GameMode.Siege);
+        string key = string.Join("|", lobby.Players.Select(p => $"{p.Name}{p.Ready}{p.IsLeader}{p.Team}{p.CrewOf}{p.Look}{p.Side}{p.Group}")) + lobby.You + (lobby.Mode == GameMode.Siege ? lobby.Bots.ToString() : "");
         if (key != _shownPlayers)
         {
             _shownPlayers = key;
@@ -273,7 +331,7 @@ public partial class LobbyScreen : Node
     {
         var all = new VBoxContainer();
         all.AddThemeConstantOverride("separation", 8);
-        all.AddChild(UiStyle.Label(T("lobby.groups"), 17, UiStyle.Dim));
+        if (!Net.Local) all.AddChild(UiStyle.Label(T("lobby.groups"), 17, UiStyle.Dim));
         var sides = new GridContainer { Columns = 2 };
         sides.AddThemeConstantOverride("h_separation", 14);
         sides.AddThemeConstantOverride("v_separation", 8);
@@ -285,6 +343,7 @@ public partial class LobbyScreen : Node
             title.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
             sides.AddChild(title);
         }
+        var bots = order.ToDictionary(s => s, lobby.BotsByGroup);
         for (int g = 0; g < Balance.GroupsPerSide; g++)
             foreach (var side in order)
             {
@@ -323,7 +382,7 @@ public partial class LobbyScreen : Node
                     }
                     names.AddChild(one);
                 }
-                if (people.Count < Balance.GroupSize) names.AddChild(UiStyle.Label(T("siege.bots", Balance.GroupSize - people.Count), 16, UiStyle.Dim));
+                if (bots[side][g] > 0) names.AddChild(UiStyle.Label(T("siege.bots", bots[side][g]), 16, UiStyle.Dim));
                 sides.AddChild(card);
             }
         return all;

@@ -16,6 +16,8 @@ public class SiegeSetupTests
         var m = SiegeMatch.WithBots(1, people, bots: SiegeBotCount.Of(7, 3));
         Assert.Equal((7, 3), (Bots(m, SiegeSide.Defence), Bots(m, SiegeSide.Attack)));
         Assert.Equal(12, m.Fighters.Count);
+        Assert.Equal(SiegeBotCount.Of(3, 7), SiegeBotCount.Of(7, 3).Swap());
+        Assert.NotEmpty(SiegeBotCount.Of(7, 3).ToString()); // the lobby compares by it
         // People come first: a full side has no room for all twenty
         m = SiegeMatch.WithBots(1, people);
         Assert.Equal((20, 18), (Bots(m, SiegeSide.Defence), Bots(m, SiegeSide.Attack)));

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Artillery.Core;
 using Godot;
@@ -22,6 +23,53 @@ public static class UiShots
                 GD.Print($"Saved {path}");
             }
 
+            async System.Threading.Tasks.Task SiegeLobby()
+            {
+                app.OpenSiegeLobby();
+                await Frames(20);
+                Shot("lobby_siege");
+            }
+            if (app.Cli.ShotsOnly == "siege")
+            {
+                await SiegeFromLobby();
+                app.GetTree().Quit();
+                return;
+            }
+            // Rebinds a key as a player would, then sets a small siege up in the lobby and starts it
+            async System.Threading.Tasks.Task SiegeFromLobby()
+            {
+                app.ShowMenu();
+                await Frames(3);
+                ((MainMenu)app.Current!).OpenForm(settings: true);
+                var form = (SettingsPanel)app.Current!.FindChild("Settings", true, false);
+                form.ShowKeys();
+                await Frames(2);
+                foreach (var (act, key) in new[] { (Act.Use, Key.J), (Act.Jump, Key.J), (Act.Forward, Key.Up), (Act.Fire, Key.Up) })
+                {
+                    form.Listen(act);
+                    Input.ParseInputEvent(new InputEventKey { PhysicalKeycode = key, Keycode = key, Pressed = true });
+                    await Frames(3);
+                    GD.Print($"{act}: {string.Join(", ", Enum.GetValues<Act>().Where(a => !Controls.IsDefault(a)).Select(a => $"{a} = {Controls.Name(a)}"))}");
+                }
+                Shot("menu_keys_changed");
+                await SiegeLobby();
+                var net = app.Net.Client!;
+                net.Send(new JoinGroup(SiegeSide.Attack, 2));
+                net.Send(new SetUpMatch(new MapStyle(default, DayTime.Day), BotSkill.Hard, GameMode.Siege, SiegeMapId.Town, SiegeBotCount.Of(7, 4)));
+                await Frames(20);
+                Shot("lobby_siege_small");
+                foreach (var b in app.Current!.FindChildren("*", "Button", true, false)) if (((Button)b).Text == Localization.T("lobby.start")) b.EmitSignal(BaseButton.SignalName.Pressed);
+                await Frames(30);
+                Shot("siege_small");
+                var game = (Siege.SiegeGame)app.Current!;
+                GD.Print($"Siege: {string.Join(", ", game.Match.Fighters.GroupBy(f => (f.Side, f.IsBot)).Select(g => $"{g.Key} {g.Count()}"))} on {game.Match.World.Id}, server {(app.Net.Active ? "still on" : "off")}");
+                Input.ParseInputEvent(new InputEventKey { PhysicalKeycode = Key.Escape, Keycode = Key.Escape, Pressed = true });
+                await Frames(5);
+                Shot("siege_pause");
+                Controls.Reset();
+                app.Settings.Save();
+            }
+
             app.ShowMenu();
             await Frames(40);
             Shot("menu");
@@ -29,15 +77,21 @@ public static class UiShots
             menu.OpenForm(settings: false);
             await Frames(6);
             Shot("menu_new_game");
-            menu.OpenSiege();
+            app.Settings.Online = true;
+            menu.OpenForm(settings: true);
+            menu.OpenForm(settings: false);
             await Frames(6);
-            Shot("menu_siege");
+            Shot("menu_new_game_online");
+            app.Settings.Online = false;
             menu.OpenAchievements();
             await Frames(6);
             Shot("menu_achievements");
             menu.OpenForm(settings: true);
             await Frames(6);
             Shot("menu_settings");
+            (menu.FindChild("Settings", true, false) as SettingsPanel)!.ShowKeys();
+            await Frames(6);
+            Shot("menu_keys");
             menu.OpenForm(settings: false, multiplayer: true);
             await Frames(30);
             Shot("menu_multiplayer");
@@ -72,6 +126,8 @@ public static class UiShots
                 app.GetNode("Login").QueueFree();
                 await Frames(2);
             }
+
+            await SiegeLobby();
 
             // Host a server and wait for UPnP to give up or succeed
             app.HostGame("Vlad", 7795, 6, new MapStyle(Biome.Desert, DayTime.Day));

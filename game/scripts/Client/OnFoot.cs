@@ -201,13 +201,13 @@ public partial class OnFootWalker : Node3D
         var input = Vector2.Zero;
         if (!InputBlocked())
         {
-            if (Input.IsKeyPressed(Key.W)) input.Y -= 1;
-            if (Input.IsKeyPressed(Key.S)) input.Y += 1;
-            if (Input.IsKeyPressed(Key.A)) input.X -= 1;
-            if (Input.IsKeyPressed(Key.D)) input.X += 1;
+            if (Controls.Down(Act.Forward)) input.Y -= 1;
+            if (Controls.Down(Act.Back)) input.Y += 1;
+            if (Controls.Down(Act.Left)) input.X -= 1;
+            if (Controls.Down(Act.Right)) input.X += 1;
         }
         _crate.Visible = Carrying;
-        bool run = Input.IsKeyPressed(Key.Shift);
+        bool run = Controls.Down(Act.Fast);
         if (input.LengthSquared() > 0)
         {
             // Camera-relative: forward is where the camera looks (azimuth convention: 0 = −Z, clockwise).

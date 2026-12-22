@@ -23,6 +23,8 @@ public partial class NetNode : Node
     public int Port { get; private set; }
     public bool IsHost => Server != null && !Dedicated;
     public bool Dedicated { get; private set; }
+    /// <summary>A lobby for one: nothing listens, nobody can join.</summary>
+    public bool Local { get; private set; }
     public bool Active => Server != null || Client != null;
     /// <summary>Shown in the public list. A dedicated server is told its address; a host learns it from the router.</summary>
     public bool Public { get; set; }
@@ -55,6 +57,17 @@ public partial class NetNode : Node
         _connected = true;
         StartExtras();
         return Error.Ok;
+    }
+
+    /// <summary>The same lobby without a network, to set up a game against bots.</summary>
+    public void HostLocal(string playerName)
+    {
+        Stop();
+        Local = true;
+        Server = new ServerSession(playerName, Balance.MaxPlayers, NewSeed);
+        Server.Connect(ServerSession.HostPeer);
+        Client = new ClientSession(playerName);
+        _connected = true;
     }
 
     /// <summary>Headless server: no local player, whoever joins first leads the lobby.</summary>
@@ -99,6 +112,7 @@ public partial class NetNode : Node
         PublicAddress = null;
         _announceIn = 0;
         Dedicated = false;
+        Local = false;
         _connected = false;
     }
 

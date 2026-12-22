@@ -60,7 +60,7 @@ public sealed class MapPicker
         Changed?.Invoke(s);
     }
 
-    private static Button Toggle(string text, ButtonGroup group, bool on, Action pressed)
+    internal static Button Toggle(string text, ButtonGroup group, bool on, Action pressed)
     {
         var b = new Button
         {

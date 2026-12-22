@@ -13,14 +13,15 @@ public partial class PauseMenu : Control
 {
     private App _app = null!;
     private bool _online;
+    private Action? _toLobby;
     private VBoxContainer _buttons = null!;
     private SettingsPanel? _settings;
     /// <summary>Raised after a settings change, so the match can pick up e.g. mouse sensitivity.</summary>
     public event Action<bool>? SettingsChanged;
 
-    public static PauseMenu Create(App app, bool online = false)
+    public static PauseMenu Create(App app, bool online = false, Action? toLobby = null)
     {
-        var m = new PauseMenu { _app = app, _online = online, Name = "PauseMenu", Visible = false, ProcessMode = ProcessModeEnum.Always };
+        var m = new PauseMenu { _app = app, _online = online, _toLobby = toLobby, Name = "PauseMenu", Visible = false, ProcessMode = ProcessModeEnum.Always };
         m.SetAnchorsPreset(LayoutPreset.FullRect);
         return m;
     }
@@ -51,6 +52,7 @@ public partial class PauseMenu : Control
         _buttons.AddChild(new Control { CustomMinimumSize = new Vector2(0, 20) });
         Add("pause.resume", Close);
         Add("menu.settings", OpenSettings);
+        if (_toLobby != null) Add("pause.to_lobby", _toLobby);
         Add(_online ? "pause.leave" : "pause.to_menu", () => _app.ShowMenu());
         Add("pause.quit", _app.Quit);
         if (_online) AddVoices();

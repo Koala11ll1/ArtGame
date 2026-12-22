@@ -22,8 +22,9 @@ public partial class SiegeGame : Node3D
     private App _app = null!;
     private SiegeSide _side;
     private ulong _seed;
-    private SiegeMapId _map;
+    private SiegePlan? _plan;
     private SiegeMatch _m = null!;
+    public SiegeMatch Match => _m;
     /// <summary>The network game this one is a part of; null = the rules run here.</summary>
     private ClientSession? _online;
     private int _me;
@@ -55,8 +56,8 @@ public partial class SiegeGame : Node3D
     private string? _shotsDir;
     private Input.MouseModeEnum? _mouse;
 
-    public static SiegeGame Create(App app, SiegeSide side, SiegeMapId map, ulong seed, string? shotsDir = null) =>
-        new() { Name = "Siege", _app = app, _side = side, _map = map, _seed = seed, _shotsDir = shotsDir, ProcessMode = ProcessModeEnum.Pausable };
+    public static SiegeGame Create(App app, SiegePlan plan, ulong seed, string? shotsDir = null) =>
+        new() { Name = "Siege", _app = app, _side = plan.Side, _plan = plan, _seed = seed, _shotsDir = shotsDir, ProcessMode = ProcessModeEnum.Pausable };
 
     public static SiegeGame CreateOnline(App app, ClientSession client) =>
         new() { Name = "Siege", _app = app, _online = client, _m = client.Siege!, _me = client.LocalId, _side = client.Siege!.Fighters[client.LocalId].Side };
@@ -65,9 +66,9 @@ public partial class SiegeGame : Node3D
     {
         var s = _app.Settings;
         // The pictures take their quality from the command line
-        var (style, fog, trees, quality) = _shotsDir != null ? (_app.Cli.Style, _app.Cli.VolumetricFog, _app.Cli.TreeDensity, _app.Cli.Quality) : (s.Style, s.VolumetricFog, s.TreeDensity, s.Quality);
+        var (style, fog, trees, quality) = _shotsDir != null ? (_app.Cli.Style, _app.Cli.VolumetricFog, _app.Cli.TreeDensity, _app.Cli.Quality) : (_plan?.Style ?? s.Style, s.VolumetricFog, s.TreeDensity, s.Quality);
         if (_online != null) style = _online.Style;
-        else _m = SiegeMatch.WithBots(_seed, s.Name, _side, _map);
+        else _m = SiegeMatch.WithBots(_seed, new[] { new SiegeSeat(s.Name, _side, _plan!.Group, false) }, _plan.Map, _plan.Bots, _plan.Skill);
         style = style with { Biome = SiegeMap.BiomeOf(_m.World.Id) };
 
         AddChild(NightEnvironment.Create(fog, style));
@@ -120,7 +121,7 @@ public partial class SiegeGame : Node3D
             }
         }
         ui.AddChild(FpsCounter.Create(() => _app.Settings.ShowFps));
-        ui.AddChild(_pause = PauseMenu.Create(_app, _online != null));
+        ui.AddChild(_pause = PauseMenu.Create(_app, _online != null, _online == null ? _app.OpenSiegeLobby : null));
         _pause.SettingsChanged += lang =>
         {
             Graphics.Apply(this, _app.Settings.Quality);
@@ -197,28 +198,30 @@ public partial class SiegeGame : Node3D
 
     public override void _UnhandledInput(InputEvent e)
     {
-        if (e is not InputEventKey { Pressed: true, Echo: false } key || Typing) return;
-        if (key.Keycode == Key.Escape && !_pause.Visible)
+        if (Typing) return;
+        if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape })
         {
+            if (_pause.Visible) return;
             _pause.Open();
             GetViewport().SetInputAsHandled();
+            return;
         }
-        else if (_chat != null && !_pause.Visible && key.Keycode is Key.Enter or Key.KpEnter)
+        var act = Controls.Pressed(e, ActGroup.Siege);
+        if (act == Act.Chat && _chat != null && !_pause.Visible)
         {
-            _chat!.Open(teamOnly: !key.ShiftPressed);
+            _chat.Open(teamOnly: e is InputEventWithModifiers { ShiftPressed: false });
             GetViewport().SetInputAsHandled();
         }
-        else if (key.PhysicalKeycode == Key.E) _use = true;
-        else if (key.Keycode == Key.F12) GetViewport().GetTexture().GetImage().SavePng($"user://screenshot_{Time.GetUnixTimeFromSystem():0}.png");
+        else if (act == Act.Use) _use = true;
+        else if (act == Act.Screenshot) GetViewport().GetTexture().GetImage().SavePng($"user://screenshot_{Time.GetUnixTimeFromSystem():0}.png");
     }
 
     private Orders Keys()
     {
-        static bool Down(Key k) => Input.IsPhysicalKeyPressed(k);
-        double Axis(Key plus, Key minus) => (Down(plus) ? 1 : 0) - (Down(minus) ? 1 : 0);
-        var steps = new Steps(Axis(Key.W, Key.S), Axis(Key.D, Key.A), _yaw, Down(Key.Shift) && _aim < 0.5f, Down(Key.Space), Down(Key.Ctrl) || Down(Key.C));
+        static double Axis(Act plus, Act minus) => (Controls.Down(plus) ? 1 : 0) - (Controls.Down(minus) ? 1 : 0);
+        var steps = new Steps(Axis(Act.Forward, Act.Back), Axis(Act.Right, Act.Left), _yaw, Controls.Down(Act.Fast) && _aim < 0.5f, Controls.Down(Act.Jump), Controls.Down(Act.Crouch));
         bool captured = Input.MouseMode == Input.MouseModeEnum.Captured;
-        var o = new Orders(steps, _pitch + _kick, captured && Input.IsMouseButtonPressed(MouseButton.Left), Down(Key.R), _use, Down(Key.E) && Me.Cannon < 0);
+        var o = new Orders(steps, _pitch + _kick, captured && Controls.Down(Act.Shoot), Controls.Down(Act.Reload), _use, Controls.Down(Act.Use) && Me.Cannon < 0);
         _use = false;
         return o;
     }
@@ -261,7 +264,7 @@ public partial class SiegeGame : Node3D
             _ended = true;
             Audio.Sfx.Ui(winner == _side ? Audio.SoundBank.Victory : Audio.SoundBank.Defeat);
             if (_online != null) _hud.ShowEnd(winner == _side, null, null, () => _app.ShowMenu());
-            else _hud.ShowEnd(winner == _side, () => _app.StartSiege(_side), () => _app.StartSiege(_side == SiegeSide.Attack ? SiegeSide.Defence : SiegeSide.Attack), () => _app.ShowMenu());
+            else _hud.ShowEnd(winner == _side, () => _app.StartSiege(_plan!), () => _app.StartSiege(_plan! with { Side = SiegeMatch.Other(_side), Bots = _plan.Bots.Swap() }), () => _app.ShowMenu(), _app.OpenSiegeLobby);
         }
     }
 
@@ -273,7 +276,7 @@ public partial class SiegeGame : Node3D
         bool serving = Me.Cannon >= 0;
         _kick = Mathf.Max(0, _kick - dt * (_kick * 7 + 0.02f));
         _shake = Mathf.Max(0, _shake - dt * 1.6f);
-        _aim = Mathf.MoveToward(_aim, Playing && !serving && Me.Alive && Me.Reloading <= 0 && Input.IsMouseButtonPressed(MouseButton.Right) ? 1 : 0, dt * 7);
+        _aim = Mathf.MoveToward(_aim, Playing && !serving && Me.Alive && Me.Reloading <= 0 && Controls.Down(Act.Aim) ? 1 : 0, dt * 7);
         _cam.Fov = Mathf.Lerp(HipFov, AimFov, Mathf.SmoothStep(0, 1, _aim));
         _eyes = Mathf.Lerp(_eyes, (float)Me.Body.Eyes, 1 - Mathf.Exp(-dt * 14));
 

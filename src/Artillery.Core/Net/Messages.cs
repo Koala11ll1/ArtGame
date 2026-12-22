@@ -31,6 +31,16 @@ public readonly record struct SiegeBotCount(int FewerDefenders, int FewerAttacke
     public int Of(SiegeSide side) => Balance.FightersPerSide - (side == SiegeSide.Defence ? FewerDefenders : FewerAttackers);
     /// <summary>Bots that really play beside so many people.</summary>
     public int Beside(int people, SiegeSide side) => Math.Clamp(Of(side), 0, Math.Max(0, Balance.FightersPerSide - people));
+    /// <summary>The same by group: they fill one after another. <paramref name="people"/>: how many are in each.</summary>
+    public int[] ByGroup(SiegeSide side, IReadOnlyList<int> people)
+    {
+        int left = Beside(people.Sum(), side);
+        var bots = new int[people.Count];
+        for (int g = 0; g < bots.Length; g++) left -= bots[g] = Math.Clamp(Balance.GroupSize - people[g], 0, left);
+        return bots;
+    }
+    /// <summary>For a player who changes sides: the odds stay as they were.</summary>
+    public SiegeBotCount Swap() => new(FewerAttackers, FewerDefenders);
 }
 /// <summary>Lobby, leader only: start the match if <see cref="LobbyInfo.Problem"/> allows it.</summary>
 public sealed record StartRequest : NetMessage;
@@ -79,6 +89,7 @@ public sealed record LobbyInfo(string ServerName, int FillTo, LobbyPlayer[] Play
     /// <summary>Siege.</summary>
     public int PeopleOn(SiegeSide side) => Players.Count(p => p.Side == side);
     public int BotsOn(SiegeSide side) => Bots.Beside(PeopleOn(side), side);
+    public int[] BotsByGroup(SiegeSide side) => Bots.ByGroup(side, Enumerable.Range(0, Balance.GroupsPerSide).Select(g => Players.Count(p => p.Side == side && p.Group == g)).ToArray());
 
     /// <summary>What keeps the leader from starting. The leader starts the match, so they need not be ready.</summary>
     public StartProblem Problem()

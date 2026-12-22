@@ -72,6 +72,8 @@ Far guns and explosions are heard late (speed of sound, 343 m/s); unrevealed ene
 
 ## Controls
 
+The defaults; every key can be changed under Settings, Controls.
+
 | Key | Action |
 |---|---|
 | A / D | azimuth (Shift = faster) |

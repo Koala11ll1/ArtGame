@@ -8,6 +8,9 @@ using static NightArtillery.Client.Localization;
 
 namespace NightArtillery.Client;
 
+/// <summary>A siege against bots: where the player stands, and who else is there.</summary>
+public sealed record SiegePlan(SiegeSide Side, int Group, SiegeMapId Map, MapStyle Style, BotSkill Skill, SiegeBotCount Bots);
+
 /// <summary>
 /// Root node: loads settings, then shows the main menu or, when the command line asks for it, starts a match at once.
 /// Owns the switch between the menu, the network lobby and matches, and the network connection that outlives them.
@@ -59,7 +62,7 @@ public partial class App : Node
 
         if (_cli.PreviewDir != null) Swap(ModelPreview.Create(_cli.PreviewDir));
         else if (_cli.UiShotsDir != null) _ = UiShots.Run(this, _cli.UiShotsDir);
-        else if (_cli.Siege is { } side) StartSiege(side);
+        else if (_cli.Siege is { } side) StartSiege(new SiegePlan(side, 0, _cli.SiegeMap ?? Settings.SiegeMap, _cli.Style, BotSkill.Normal, default));
         else if (_cli.HostFromCli) HostGame(_cli.Name, _cli.Port, _cli.FillTo, _cli.Style, _cli.Password);
         else if (_cli.Connect != null && LanDiscovery.ParseAddress(_cli.Connect) is { } a) JoinGame(a.Host, a.Port, _cli.Name, _cli.Password);
         else if (_cli.StartsMatch) StartMatch(_cli);
@@ -142,9 +145,26 @@ public partial class App : Node
         Net.Server.SetBotSkill(Settings.BotSkill);
         Net.Server.SetMode(_cli.HostFromCli ? _cli.Mode : Settings.Mode);
         Net.Server.SetSiegeMap(_cli.SiegeMap ?? Settings.SiegeMap);
+        if (!_cli.HostFromCli) Net.Server.SetSiegeBots(Settings.SiegeBots);
         Follow(Net.Client!);
+        if (!_cli.HostFromCli) Net.Client!.Send(new JoinGroup(Settings.SiegeSide, Settings.SiegeGroup));
         Swap(LobbyScreen.Create(this));
         return Error.Ok;
+    }
+
+    /// <summary>The lobby of a siege against bots only, as it was left last time.</summary>
+    public void OpenSiegeLobby()
+    {
+        Net.HostLocal(Settings.Name);
+        var server = Net.Server!;
+        server.SetStyle(Settings.Style);
+        server.SetBotSkill(Settings.BotSkill);
+        server.SetMode(GameMode.Siege);
+        server.SetSiegeMap(Settings.SiegeMap);
+        server.SetSiegeBots(Settings.SiegeBots);
+        Follow(Net.Client!);
+        Net.Client!.Send(new JoinGroup(Settings.SiegeSide, Settings.SiegeGroup));
+        Swap(LobbyScreen.Create(this));
     }
 
     /// <summary>Keys that servers gave us in place of our own, which someone else there already used (one account twice).</summary>
@@ -275,8 +295,17 @@ public partial class App : Node
         Swap(Main.Create(args.Copy(), this));
     }
 
-    /// <summary>The first-person siege, against bots.</summary>
-    public void StartSiege(SiegeSide side) => Swap(Siege.SiegeGame.Create(this, side, _cli.SiegeMap ?? Settings.SiegeMap, GameArgs.NewSeed(), _cli.SiegeShotsDir));
+    /// <summary>The first-person siege against bots. The rules run right here, without the lobby's server, so it can be paused.</summary>
+    public void StartSiege(SiegePlan plan)
+    {
+        Net.Stop();
+        if (_cli.Siege == null) // not a dev run
+        {
+            (Settings.SiegeSide, Settings.SiegeGroup, Settings.SiegeMap, Settings.Style, Settings.BotSkill, Settings.SiegeBots) = (plan.Side, plan.Group, plan.Map, plan.Style, plan.Skill, plan.Bots);
+            Settings.Save();
+        }
+        Swap(Siege.SiegeGame.Create(this, plan, GameArgs.NewSeed(), _cli.SiegeShotsDir));
+    }
 
     /// <summary>Match setup from the saved settings (menu's "new game").</summary>
     public GameArgs ArgsFromSettings()

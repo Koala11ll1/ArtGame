@@ -282,6 +282,7 @@ public partial class Main : Node3D
             ui.AddChild(_tutorial);
         }
         _pause = PauseMenu.Create(_app, Online);
+        _pause.SettingsChanged += _ => Hud.SetOnFoot(OnFoot); // keys in the hints
         _pause.SettingsChanged += lang => { if (lang) Callable.From(_pause.Relabel).CallDeferred(); };
         ui.AddChild(_pause);
 
@@ -447,72 +448,73 @@ public partial class Main : Node3D
             }
         }
 
-        Hud.ScoreboardVisible = Input.IsKeyPressed(Key.Tab);
+        Hud.ScoreboardVisible = Controls.Down(Act.Players);
         // Online the battle goes on behind the pause menu, so the keys must not move the gun there.
         if (Args.ScreenshotDir != null || Shop.Visible || _end != null || OnFoot || Typing || _pause.Visible || _photo != null || !Serves(Station.Gunner)) return;
         float dt = (float)delta;
-        float fast = Input.IsKeyPressed(Key.Shift) ? 4f : 1f;
-        if (Input.IsKeyPressed(Key.A)) Aim.Azimuth -= dt * 0.35 * fast;
-        if (Input.IsKeyPressed(Key.D)) Aim.Azimuth += dt * 0.35 * fast;
-        if (Input.IsKeyPressed(Key.W)) Aim.Distance += dt * 120 * fast;
-        if (Input.IsKeyPressed(Key.S)) Aim.Distance -= dt * 120 * fast;
+        float fast = Controls.Down(Act.Fast) ? 4f : 1f;
+        if (Controls.Down(Act.Left)) Aim.Azimuth -= dt * 0.35 * fast;
+        if (Controls.Down(Act.Right)) Aim.Azimuth += dt * 0.35 * fast;
+        if (Controls.Down(Act.Forward)) Aim.Distance += dt * 120 * fast;
+        if (Controls.Down(Act.Back)) Aim.Distance -= dt * 120 * fast;
     }
 
     public override void _UnhandledInput(InputEvent e)
     {
         if (Args.ScreenshotDir != null || _end != null) return;
-        if (e is InputEventKey { Pressed: true, Echo: false } k)
+        if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape })
         {
-            switch (k.Keycode)
+            if (Map.Visible || Shop.Visible) { Map.Visible = false; Map.Pick = null; Shop.Visible = false; }
+            else if (_end == null)
             {
-                case Key.Enter or Key.KpEnter when _chat != null:
-                    _chat.Open(teamOnly: !k.ShiftPressed && (Host.Match.Player(LocalId).Team != Team.None || _online!.Crew.Mates.Length > 1));
+                CaptureMouse(false); // the battle stops under the pause menu, so _Process won't do it
+                _pause.Open();
+            }
+        }
+        else if (Controls.Pressed(e, ActGroup.Gun) is { } act)
+        {
+            switch (act)
+            {
+                case Act.Chat when _chat != null:
+                    _chat.Open(teamOnly: e is InputEventWithModifiers { ShiftPressed: false } && (Host.Match.Player(LocalId).Team != Team.None || _online!.Crew.Mates.Length > 1));
                     GetViewport().SetInputAsHandled();
                     break;
-                case Key.F: SetOnFoot(!OnFoot); break;
-                case Key.N: Host.Match.Restock(LocalId); break;
-                case Key.Space when !OnFoot: Fire(); break;
-                case Key.M:
+                case Act.OnFoot: SetOnFoot(!OnFoot); break;
+                case Act.Restock: Host.Match.Restock(LocalId); break;
+                case Act.Fire when !OnFoot: Fire(); break;
+                case Act.Map:
                     Map.Visible = !Map.Visible;
                     Map.Pick = null;
                     if (Map.Visible) Map.ShowAll();
                     break;
-                case Key.B:
+                case Act.Shop:
                     Map.Pick = null;
                     Shop.Toggle();
                     break;
-                case Key.E when OnFoot: UseCrate(); break;
-                case Key.E: LoadStep(); break;
-                case Key.Q: Host.Match.SetCover(LocalId, !Host.Match.Player(LocalId).InCover); break;
-                case Key.R when Host.Match.Player(LocalId).Fire > 0:
+                case Act.Load when OnFoot: UseCrate(); break;
+                case Act.Load: LoadStep(); break;
+                case Act.Cover: Host.Match.SetCover(LocalId, !Host.Match.Player(LocalId).InCover); break;
+                case Act.Douse when Host.Match.Player(LocalId).Fire > 0:
                     Host.Match.Douse(LocalId);
                     Audio.Sfx.Ui(Audio.SoundBank.Splash, -5, 0.9f + 0.2f * Random.Shared.NextSingle());
                     break;
-                case Key.H: MoveBase(); break;
-                case Key.T when _online is { } o && o.Crew.Mates.Length > 1:
+                case Act.Move: MoveBase(); break;
+                case Act.Post when _online is { } o && o.Crew.Mates.Length > 1:
                     o.Send(new SetStation((Station)(((int)o.Station + 1) % 3)));
                     break;
-                case Key.V when !OnFoot: Cam.High = !Cam.High; break;
-                case Key.X when _tutorial != null: _tutorial.Finish(); break;
-                case Key.G: Host.Match.SetCrewHold(LocalId, !Host.Match.Player(LocalId).CrewHold); break;
-                case Key.C when !OnFoot: Cam.Mode = Cam.Mode == CameraMode.Shell ? CameraMode.Weapon : CameraMode.Shell; break;
-                case Key.Key1: Host.Match.EquipWeapon(LocalId, WeaponId.Mortar82); break;
-                case Key.Key2: Host.Match.EquipWeapon(LocalId, WeaponId.Mortar120); break;
-                case Key.Key3: Host.Match.EquipWeapon(LocalId, WeaponId.Howitzer152); break;
-                case Key.Key4: Host.Match.EquipWeapon(LocalId, WeaponId.RocketLauncher); break;
-                case Key.Escape:
-                    if (Map.Visible || Shop.Visible) { Map.Visible = false; Map.Pick = null; Shop.Visible = false; }
-                    else if (_end == null)
-                    {
-                        CaptureMouse(false); // the battle stops under the pause menu, so _Process won't do it
-                        _pause.Open();
-                    }
-                    break;
-                case Key.P when !_pause.Visible && !Typing:
+                case Act.HighView when !OnFoot: Cam.High = !Cam.High; break;
+                case Act.SkipHints when _tutorial != null: _tutorial.Finish(); break;
+                case Act.HoldCrew: Host.Match.SetCrewHold(LocalId, !Host.Match.Player(LocalId).CrewHold); break;
+                case Act.ShellCam when !OnFoot: Cam.Mode = Cam.Mode == CameraMode.Shell ? CameraMode.Weapon : CameraMode.Shell; break;
+                case Act.Gun1: Host.Match.EquipWeapon(LocalId, WeaponId.Mortar82); break;
+                case Act.Gun2: Host.Match.EquipWeapon(LocalId, WeaponId.Mortar120); break;
+                case Act.Gun3: Host.Match.EquipWeapon(LocalId, WeaponId.Howitzer152); break;
+                case Act.Gun4: Host.Match.EquipWeapon(LocalId, WeaponId.RocketLauncher); break;
+                case Act.Photo when !_pause.Visible && !Typing:
                     _photo = PhotoCamera.Create(_ui, GetViewport().GetCamera3D(), pauses: _online == null, () => _photo = null);
                     AddChild(_photo); // last child, so it sees input before the match does
                     break;
-                case Key.F12: SaveScreenshot($"user://screenshot_{Time.GetUnixTimeFromSystem():0}.png"); break;
+                case Act.Screenshot: SaveScreenshot($"user://screenshot_{Time.GetUnixTimeFromSystem():0}.png"); break;
             }
         }
         else if (e is InputEventMouseButton mb)
@@ -525,8 +527,8 @@ public partial class Main : Node3D
             }
             else if (mb.ButtonIndex == MouseButton.Left && mb.Pressed && !Map.Visible && !Shop.Visible) Fire();
             else if (!Serves(Station.Gunner)) return;
-            else if (mb.ButtonIndex == MouseButton.WheelUp) Aim.Distance += Input.IsKeyPressed(Key.Shift) ? 100 : 20;
-            else if (mb.ButtonIndex == MouseButton.WheelDown) Aim.Distance -= Input.IsKeyPressed(Key.Shift) ? 100 : 20;
+            else if (mb.ButtonIndex == MouseButton.WheelUp) Aim.Distance += Controls.Down(Act.Fast) ? 100 : 20;
+            else if (mb.ButtonIndex == MouseButton.WheelDown) Aim.Distance -= Controls.Down(Act.Fast) ? 100 : 20;
         }
         else if (e is InputEventMouseMotion mm && _rotating)
         {
